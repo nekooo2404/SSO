@@ -358,11 +358,12 @@ public class ApprovalService {
             return request;
         }
         try {
-            executor.execute(request, actor);
+            ApprovalStatus outcomeStatus = executor.executeWithOutcome(request, actor);
+            ApprovalStatus finalStatus = outcomeStatus != null ? outcomeStatus : ApprovalStatus.EXECUTED;
             ApprovalRequestEntity executed = Objects.requireNonNull(transactionTemplate.execute(status -> {
                 ApprovalRequestEntity reloaded = approvalRequestRepository.findById(request.getId())
                         .orElseThrow(() -> new NotFoundException("Approval request not found: " + request.getId()));
-                reloaded.setStatus(ApprovalStatus.EXECUTED);
+                reloaded.setStatus(finalStatus);
                 reloaded.setUpdatedAt(clock.instant());
                 return approvalRequestRepository.saveAndFlush(reloaded);
             }));
@@ -376,7 +377,7 @@ public class ApprovalService {
                     executed.getActionType().name(),
                     "APPROVAL_REQUEST",
                     executed.getId().toString(),
-                    "EXECUTED",
+                    finalStatus.name(),
                     "{\"executor\":\"" + executor.getClass().getSimpleName() + "\"}"
             ));
             return executed;

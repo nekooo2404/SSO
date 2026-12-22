@@ -11,6 +11,7 @@ import vn.company.sso.management.exception.NotFoundException;
 import vn.company.sso.management.governance.ActionType;
 import vn.company.sso.management.governance.ApprovalActionExecutor;
 import vn.company.sso.management.governance.ApprovalRequestEntity;
+import vn.company.sso.management.governance.ApprovalStatus;
 import vn.company.sso.management.governance.OperationEntity;
 import vn.company.sso.management.governance.OperationRepository;
 import vn.company.sso.management.keycloak.KeycloakOperationException;
@@ -65,6 +66,11 @@ public class TenantCreateApprovalExecutor implements ApprovalActionExecutor {
 
     @Override
     public void execute(ApprovalRequestEntity request, AdminPrincipal actor) {
+        executeWithOutcome(request, actor);
+    }
+
+    @Override
+    public ApprovalStatus executeWithOutcome(ApprovalRequestEntity request, AdminPrincipal actor) {
         TenantEntity tenant = tenantRepository.findById(request.getTenantId())
                 .orElseThrow(() -> new NotFoundException("Tenant not found: " + request.getTenantId()));
 
@@ -119,6 +125,7 @@ public class TenantCreateApprovalExecutor implements ApprovalActionExecutor {
                     "SUCCESS",
                     "{\"slug\":\"" + tenant.getSlug() + "\",\"status\":\"ACTIVE\"}"
             ));
+            return ApprovalStatus.EXECUTED;
         } catch (KeycloakOperationException ex) {
             if (ex.isRetryable()) {
                 transactionTemplate.executeWithoutResult(status -> {
@@ -147,7 +154,7 @@ public class TenantCreateApprovalExecutor implements ApprovalActionExecutor {
                         "PENDING_RECONCILE",
                         "{\"slug\":\"" + tenant.getSlug() + "\",\"httpStatus\":" + ex.getHttpStatus() + "}"
                 ));
-                return;
+                return ApprovalStatus.PENDING_RECONCILE;
             }
 
             transactionTemplate.executeWithoutResult(status -> {

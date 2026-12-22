@@ -103,6 +103,44 @@ public class WorkerJdbcRepository {
     }
 
     /**
+     * Claims a batch of due PENDING outbox events using PostgreSQL row locking
+     * (FOR UPDATE SKIP LOCKED) and marks them PUBLISHING so network I/O runs
+     * outside the DB transaction without concurrent workers double-publishing.
+     * Also recovers stale PUBLISHING rows whose updated_at <= staleBefore.
+     * Caller MUST invoke within an active transaction.
+     */
+    public List<OutboxEventRow> claimPendingOutboxEvents(int batchSize, Instant now, Instant staleBefore) {
+        jdbcTemplate.update(
+                """
+                UPDATE outbox_events
+                SET status = 'PENDING',
+                    next_retry_at = NULL,
+                    updated_at = ?
+                WHERE status = 'PUBLISHING'
+                  AND updated_at <= ?
+                """,
+                Timestamp.from(now),
+                Timestamp.from(staleBefore)
+        );
+        List<OutboxEventRow> rows = lockPendingOutboxEvents(batchSize, now);
+        Timestamp nowTs = Timestamp.from(now);
+        for (OutboxEventRow row : rows) {
+            jdbcTemplate.update(
+                    """
+                    UPDATE outbox_events
+                    SET status = 'PUBLISHING',
+                        updated_at = ?
+                    WHERE id = ?
+                      AND status = 'PENDING'
+                    """,
+                    nowTs,
+                    row.id()
+            );
+        }
+        return rows;
+    }
+
+    /**
      * Locks a batch of due PENDING outbox events using PostgreSQL row locking
      * (FOR UPDATE SKIP LOCKED) so multiple worker replicas never double-publish.
      * Caller MUST invoke within an active transaction.
@@ -139,7 +177,8 @@ public class WorkerJdbcRepository {
         jdbcTemplate.update(
                 """
                 UPDATE outbox_events
-                SET attempts = ?,
+                SET status = 'PENDING',
+                    attempts = ?,
                     next_retry_at = ?,
                     updated_at = ?
                 WHERE id = ?

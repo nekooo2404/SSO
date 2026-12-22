@@ -48,6 +48,7 @@ public class UserAdminService {
     private final IdentityRecordRepository identityRecordRepository;
     private final TenantRepository tenantRepository;
     private final AdminBindingRepository adminBindingRepository;
+    private final TenantAdminGuard tenantAdminGuard;
     private final AdminPrincipalResolver adminPrincipalResolver;
     private final StepUpMfaGuard stepUpMfaGuard;
     private final ApprovalService approvalService;
@@ -61,6 +62,7 @@ public class UserAdminService {
             IdentityRecordRepository identityRecordRepository,
             TenantRepository tenantRepository,
             AdminBindingRepository adminBindingRepository,
+            TenantAdminGuard tenantAdminGuard,
             AdminPrincipalResolver adminPrincipalResolver,
             StepUpMfaGuard stepUpMfaGuard,
             ApprovalService approvalService,
@@ -73,6 +75,7 @@ public class UserAdminService {
         this.identityRecordRepository = Objects.requireNonNull(identityRecordRepository);
         this.tenantRepository = Objects.requireNonNull(tenantRepository);
         this.adminBindingRepository = Objects.requireNonNull(adminBindingRepository);
+        this.tenantAdminGuard = Objects.requireNonNull(tenantAdminGuard);
         this.adminPrincipalResolver = Objects.requireNonNull(adminPrincipalResolver);
         this.stepUpMfaGuard = Objects.requireNonNull(stepUpMfaGuard);
         this.approvalService = Objects.requireNonNull(approvalService);
@@ -588,18 +591,7 @@ public class UserAdminService {
     }
 
     boolean isLastActiveTenantAdmin(IdentityRecordEntity user) {
-        List<AdminBindingEntity> activeBindings = adminBindingRepository
-                .findAllByIssuerAndSubjectAndActiveTrue(user.getIssuer(), user.getSubject());
-        boolean isTenantAdmin = activeBindings.stream()
-                .anyMatch(b -> b.getRole() == AdminRole.TENANT_ADMIN
-                        && user.getTenantId().equals(b.getTenantId()));
-        if (!isTenantAdmin) {
-            return false;
-        }
-        long activeCount = adminBindingRepository.countByTenantIdAndRoleAndActiveTrue(
-                user.getTenantId(), AdminRole.TENANT_ADMIN
-        );
-        return activeCount <= 1;
+        return tenantAdminGuard.isLastActiveTenantAdmin(user.getTenantId(), user.getIssuer(), user.getSubject());
     }
 
     private UUID resolveTargetTenantId(AdminPrincipal actor, UUID requestedTenantId) {

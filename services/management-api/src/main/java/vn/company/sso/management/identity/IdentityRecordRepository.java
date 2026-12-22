@@ -1,6 +1,10 @@
 package vn.company.sso.management.identity;
 
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.util.List;
 import java.util.Optional;
@@ -9,6 +13,17 @@ import java.util.UUID;
 public interface IdentityRecordRepository extends JpaRepository<IdentityRecordEntity, UUID> {
 
     Optional<IdentityRecordEntity> findByTenantIdAndEmployeeCode(UUID tenantId, String employeeCode);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT i FROM IdentityRecordEntity i WHERE i.tenantId = :tenantId AND i.employeeCode = :employeeCode")
+    Optional<IdentityRecordEntity> findByTenantIdAndEmployeeCodeForUpdate(
+            @Param("tenantId") UUID tenantId,
+            @Param("employeeCode") String employeeCode
+    );
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT i FROM IdentityRecordEntity i WHERE i.id = :id")
+    Optional<IdentityRecordEntity> findByIdForUpdate(@Param("id") UUID id);
 
     boolean existsByTenantIdAndEmployeeCode(UUID tenantId, String employeeCode);
 

@@ -7,6 +7,9 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.oauth2.core.oidc.OidcIdToken;
+import org.springframework.security.oauth2.core.oidc.user.DefaultOidcUser;
+import org.springframework.security.oauth2.core.oidc.user.OidcUser;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -49,9 +52,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.oidcLogin;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -769,6 +775,115 @@ class GovernanceSecurityTest {
                                         .audience(List.of("management-api"))
                                         .claim("scope", "hrm:sync"))))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void oidcBffSessionResolvesAdminPrincipalEnforcesCsrfAndForwardsPkceAndStepUpMaxAge() throws Exception {
+        String oidcSub = "ga-oidc-" + UUID.randomUUID();
+        String tenantSlug = "cty-bff-" + UUID.randomUUID().toString().substring(0, 8);
+        UUID tenantId = insertTenant(tenantSlug);
+        jdbcTemplate.update(
+                "UPDATE tenants SET vault_secret_path = ? WHERE id = ?",
+                "sso/tenants/" + tenantSlug + "/clients/admin-portal",
+                tenantId
+        );
+
+        adminBindingRepository.save(new AdminBindingEntity(
+                UUID.randomUUID(), PLATFORM_ISS, oidcSub, "ga-oidc@company.vn",
+                AdminRole.GLOBAL_ADMIN, null, true, Instant.now()
+        ));
+
+        when(secretStore.getSecret("sso/platform/admin-portal"))
+                .thenReturn(Optional.of(Map.of("client_id", "admin-portal", "client_secret", "platform-bff-secret")));
+        when(secretStore.getSecret("sso/tenants/" + tenantSlug + "/clients/admin-portal"))
+                .thenReturn(Optional.of(Map.of("client_id", "admin-portal", "client_secret", "tenant-bff-secret")));
+
+        Instant authTime = Instant.now().minusSeconds(45);
+        OidcIdToken idToken = OidcIdToken.withTokenValue("id-token-value")
+                .issuer(PLATFORM_ISS)
+                .subject(oidcSub)
+                .claim("email", "ga-oidc@company.vn")
+                .claim("auth_time", authTime.getEpochSecond())
+                .issuedAt(authTime)
+                .expiresAt(authTime.plusSeconds(300))
+                .build();
+        OidcUser oidcUser = new DefaultOidcUser(
+                List.of(new SimpleGrantedAuthority("ROLE_USER")),
+                idToken,
+                "sub"
+        );
+
+        // 1. Unauthenticated /api/v1/auth/me MUST return 401 (never 302 redirect)
+        mockMvc.perform(get("/api/v1/auth/me"))
+                .andExpect(status().isUnauthorized());
+
+        // 2. OIDC BFF session GET /api/v1/auth/me resolves AdminPrincipal & emits XSRF-TOKEN cookie
+        mockMvc.perform(get("/api/v1/auth/me")
+                        .with(oidcLogin().oidcUser(oidcUser)))
+                .andExpect(status().isOk())
+                .andExpect(cookie().exists("XSRF-TOKEN"))
+                .andExpect(jsonPath("$.issuer").value(PLATFORM_ISS))
+                .andExpect(jsonPath("$.subject").value(oidcSub))
+                .andExpect(jsonPath("$.role").value("GLOBAL_ADMIN"))
+                .andExpect(jsonPath("$.global").value(true));
+
+        // 3. OIDC BFF session mutating POST WITHOUT CSRF token MUST be rejected with 403
+        mockMvc.perform(post("/api/v1/admin/tenants")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}")
+                        .with(oidcLogin().oidcUser(oidcUser)))
+                .andExpect(status().isForbidden());
+
+        // 4. Logout without CSRF rejected (403); logout WITH CSRF succeeds (200)
+        mockMvc.perform(post("/api/v1/auth/logout")
+                        .with(oidcLogin().oidcUser(oidcUser)))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/api/v1/auth/logout")
+                        .with(oidcLogin().oidcUser(oidcUser))
+                        .with(csrf()))
+                .andExpect(status().isOk());
+
+        // 5. /oauth2/authorization/platform redirects 302 to Keycloak with PKCE S256 & capped max_age
+        var platformRedirect = mockMvc.perform(get("/oauth2/authorization/platform")
+                        .param("max_age", "900")
+                        .header("X-Forwarded-Proto", "https")
+                        .header("X-Forwarded-Host", "admin.sso.local")
+                        .header("X-Forwarded-Port", "443"))
+                .andExpect(status().is3xxRedirection())
+                .andReturn();
+        String platformLoc = platformRedirect.getResponse().getHeader("Location");
+        assertThat(platformLoc)
+                .startsWith(PLATFORM_ISS + "/protocol/openid-connect/auth")
+                .contains("code_challenge_method=S256")
+                .contains("max_age=900")
+                .contains("redirect_uri=https://admin.sso.local/login/oauth2/code/platform");
+
+        // 6. Excessively large max_age is capped to 3600
+        var cappedRedirect = mockMvc.perform(get("/oauth2/authorization/platform")
+                        .param("max_age", "99999"))
+                .andExpect(status().is3xxRedirection())
+                .andReturn();
+        assertThat(cappedRedirect.getResponse().getHeader("Location")).contains("max_age=3600");
+
+        // 7. Non-numeric max_age is ignored cleanly
+        var invalidMaxAgeRedirect = mockMvc.perform(get("/oauth2/authorization/platform")
+                        .param("max_age", "invalid"))
+                .andExpect(status().is3xxRedirection())
+                .andReturn();
+        assertThat(invalidMaxAgeRedirect.getResponse().getHeader("Location")).doesNotContain("max_age=");
+
+        // 8. Dynamic active tenant registration redirects to tenant realm
+        var tenantRedirect = mockMvc.perform(get("/oauth2/authorization/{slug}", tenantSlug)
+                        .header("X-Forwarded-Proto", "https")
+                        .header("X-Forwarded-Host", "admin.sso.local")
+                        .header("X-Forwarded-Port", "443"))
+                .andExpect(status().is3xxRedirection())
+                .andReturn();
+        assertThat(tenantRedirect.getResponse().getHeader("Location"))
+                .startsWith("https://login.sso.local/realms/" + tenantSlug + "/protocol/openid-connect/auth")
+                .contains("code_challenge_method=S256")
+                .contains("redirect_uri=https://admin.sso.local/login/oauth2/code/" + tenantSlug);
     }
 
     private String createGlobalAdminBinding() {

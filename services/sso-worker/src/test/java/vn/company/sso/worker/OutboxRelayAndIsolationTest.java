@@ -10,6 +10,7 @@ import org.springframework.amqp.core.Binding;
 import org.springframework.amqp.core.Message;
 import org.springframework.amqp.core.Queue;
 import org.springframework.amqp.core.TopicExchange;
+import org.springframework.amqp.rabbit.connection.CorrelationData;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.config.YamlPropertiesFactoryBean;
 import org.springframework.core.io.FileSystemResource;
@@ -45,6 +46,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
@@ -120,12 +122,20 @@ class OutboxRelayAndIsolationTest {
                 Timestamp.from(now.minusSeconds(5))
         );
 
+        doAnswer(inv -> {
+            CorrelationData cd = inv.getArgument(3);
+            cd.getFuture().complete(new CorrelationData.Confirm(true, null));
+            return null;
+        }).when(rabbitTemplate).send(
+                eq("sso.lifecycle.exchange"), eq("acme.USER_REVOKED"), any(Message.class), any(CorrelationData.class)
+        );
+
         int published = outboxRelayScheduler.relayPendingBatch();
         assertThat(published).isEqualTo(1);
 
         ArgumentCaptor<Message> msgCaptor = ArgumentCaptor.forClass(Message.class);
         verify(rabbitTemplate, times(1))
-                .send(eq("sso.lifecycle.exchange"), eq("acme.USER_REVOKED"), msgCaptor.capture());
+                .send(eq("sso.lifecycle.exchange"), eq("acme.USER_REVOKED"), msgCaptor.capture(), any(CorrelationData.class));
 
         Message sent = msgCaptor.getValue();
         assertThat(new String(sent.getBody(), StandardCharsets.UTF_8)).isEqualTo("{\"reason\":\"offboarded\"}");
@@ -140,7 +150,7 @@ class OutboxRelayAndIsolationTest {
     }
 
     @Test
-    void outboxRelayRetriesWithBackoffOnAmqpFailureAndMarksFailedAtMaxAttempts() {
+    void outboxRelayRetriesWithBackoffOnBrokerNackTimeoutOrAmqpFailureAndMarksFailedAtMaxAttempts() {
         UUID outboxId = UUID.randomUUID();
         UUID tenantId = UUID.randomUUID();
         Instant now = Instant.now();
@@ -169,7 +179,7 @@ class OutboxRelayAndIsolationTest {
         );
 
         doThrow(new AmqpConnectException(new RuntimeException("broker down")))
-                .when(rabbitTemplate).send(eq("sso.lifecycle.exchange"), eq("globex.USER_SUSPENDED"), any(Message.class));
+                .when(rabbitTemplate).send(eq("sso.lifecycle.exchange"), eq("globex.USER_SUSPENDED"), any(Message.class), any(CorrelationData.class));
 
         // Attempt 1 -> stays PENDING with attempts=1 and future next_retry_at
         outboxRelayScheduler.relayPendingBatch();
@@ -182,28 +192,65 @@ class OutboxRelayAndIsolationTest {
 
         // Immediate poll should skip while next_retry_at is in the future
         outboxRelayScheduler.relayPendingBatch();
-        verify(rabbitTemplate, times(1)).send(eq("sso.lifecycle.exchange"), eq("globex.USER_SUSPENDED"), any(Message.class));
+        verify(rabbitTemplate, times(1))
+                .send(eq("sso.lifecycle.exchange"), eq("globex.USER_SUSPENDED"), any(Message.class), any(CorrelationData.class));
 
-        // Simulate retry timer elapsed for attempt 2
+        // Simulate broker NACK on attempt 2 -> NOT PUBLISHED, reset to PENDING, attempts=2
+        doAnswer(inv -> {
+            CorrelationData cd = inv.getArgument(3);
+            cd.getFuture().complete(new CorrelationData.Confirm(false, "broker nack"));
+            return null;
+        }).when(rabbitTemplate).send(
+                eq("sso.lifecycle.exchange"), eq("globex.USER_SUSPENDED"), any(Message.class), any(CorrelationData.class)
+        );
         jdbcTemplate.update("UPDATE outbox_events SET next_retry_at = ? WHERE id = ?",
                 Timestamp.from(Instant.now().minusSeconds(1)), outboxId);
-        outboxRelayScheduler.relayPendingBatch();
+        assertThat(outboxRelayScheduler.relayPendingBatch()).isZero();
         Map<String, Object> row2 = jdbcTemplate.queryForMap(
                 "SELECT status, attempts FROM outbox_events WHERE id = ?", outboxId
         );
         assertThat(row2.get("status")).isEqualTo("PENDING");
         assertThat(((Number) row2.get("attempts")).intValue()).isEqualTo(2);
 
-        // Simulate retry timer elapsed for attempt 3 (maxAttempts = 3) -> FAILED
+        // Simulate broker confirm timeout on attempt 3 (maxAttempts = 3) -> FAILED
+        OutboxRelayScheduler shortTimeoutScheduler =
+                new OutboxRelayScheduler(repository, rabbitTemplate, properties, transactionManager, 50L);
+        doAnswer(inv -> null).when(rabbitTemplate).send(
+                eq("sso.lifecycle.exchange"), eq("globex.USER_SUSPENDED"), any(Message.class), any(CorrelationData.class)
+        );
         jdbcTemplate.update("UPDATE outbox_events SET next_retry_at = ? WHERE id = ?",
                 Timestamp.from(Instant.now().minusSeconds(1)), outboxId);
-        outboxRelayScheduler.relayPendingBatch();
+        assertThat(shortTimeoutScheduler.relayPendingBatch()).isZero();
         Map<String, Object> row3 = jdbcTemplate.queryForMap(
                 "SELECT status, attempts, next_retry_at FROM outbox_events WHERE id = ?", outboxId
         );
         assertThat(row3.get("status")).isEqualTo("FAILED");
         assertThat(((Number) row3.get("attempts")).intValue()).isEqualTo(3);
         assertThat(row3.get("next_retry_at")).isNull();
+
+        // Stale PUBLISHING row older than 60s is recovered and published on broker ACK
+        UUID staleId = UUID.randomUUID();
+        jdbcTemplate.update(
+                """
+                INSERT INTO outbox_events (
+                    id, event_id, tenant_id, tenant_slug, issuer, subject,
+                    event_type, event_version, payload_json, status, attempts, next_retry_at, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                staleId, "evt-stale-pub", tenantId, "acme", "https://login.sso.local/realms/acme",
+                "user-sub-3", "USER_UPDATED", 2L, "{}", "PUBLISHING", 0, null,
+                Timestamp.from(now.minusSeconds(120)), Timestamp.from(now.minusSeconds(120))
+        );
+        doAnswer(inv -> {
+            CorrelationData cd = inv.getArgument(3);
+            cd.getFuture().complete(new CorrelationData.Confirm(true, null));
+            return null;
+        }).when(rabbitTemplate).send(
+                eq("sso.lifecycle.exchange"), eq("acme.USER_UPDATED"), any(Message.class), any(CorrelationData.class)
+        );
+        assertThat(outboxRelayScheduler.relayPendingBatch()).isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject("SELECT status FROM outbox_events WHERE id = ?", String.class, staleId))
+                .isEqualTo("PUBLISHED");
     }
 
     @Test
@@ -517,6 +564,11 @@ class OutboxRelayAndIsolationTest {
         assertThat(Integer.parseInt(poolSizeProp.trim()))
                 .as("Scheduling pool size must be >= 2 so slow IP probes cannot starve OutboxRelayScheduler")
                 .isGreaterThanOrEqualTo(2);
+        assertThat(loaded.getProperty("spring.rabbitmq.publisher-confirm-type")).isEqualTo("correlated");
+        assertThat(loaded.getProperty("spring.rabbitmq.publisher-returns")).isEqualTo("true");
+        assertThat(OutboxRelayScheduler.class.getDeclaredConstructors()).anyMatch(c ->
+                c.getParameterCount() == 4
+                        && c.isAnnotationPresent(org.springframework.beans.factory.annotation.Autowired.class));
     }
 
     @Test

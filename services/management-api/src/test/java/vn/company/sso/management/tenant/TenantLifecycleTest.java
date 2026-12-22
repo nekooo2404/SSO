@@ -21,7 +21,9 @@ import org.springframework.web.client.RestClient;
 import vn.company.sso.management.audit.AuditLogEntity;
 import vn.company.sso.management.audit.AuditLogRepository;
 import vn.company.sso.management.exception.ConflictException;
+import vn.company.sso.management.exception.StepUpRequiredException;
 import vn.company.sso.management.governance.ApprovalRequestEntity;
+import vn.company.sso.management.governance.ApprovalRequestRepository;
 import vn.company.sso.management.governance.ApprovalService;
 import vn.company.sso.management.governance.ApprovalStatus;
 import vn.company.sso.management.governance.OperationEntity;
@@ -93,6 +95,9 @@ class TenantLifecycleTest {
 
     @Autowired
     private ApprovalService approvalService;
+
+    @Autowired
+    private ApprovalRequestRepository approvalRequestRepository;
 
     @Autowired
     private OperationRepository operationRepository;
@@ -288,12 +293,15 @@ class TenantLifecycleTest {
                 )
         );
 
-        approvalService.approve(
+        ApprovalRequestEntity pendingApproval = approvalService.approve(
                 submission.approvalRequest().getId(),
                 securityApprover,
                 submission.approvalRequest().getVersion(),
                 "Approve create (transient 503 expected)"
         );
+        assertThat(pendingApproval.getStatus()).isEqualTo(ApprovalStatus.PENDING_RECONCILE);
+        assertThat(approvalRequestRepository.findById(submission.approvalRequest().getId()).orElseThrow().getStatus())
+                .isEqualTo(ApprovalStatus.PENDING_RECONCILE);
 
         // Tenant remains PROVISIONING and OperationEntity is PENDING_RECONCILE
         TenantEntity stillProvisioning = tenantRepository.findById(submission.tenant().getId()).orElseThrow();
@@ -320,6 +328,8 @@ class TenantLifecycleTest {
         OperationEntity completedOp = operationRepository.findById(opId).orElseThrow();
         assertThat(completedOp.getStatus()).isEqualTo("SUCCEEDED");
         assertThat(completedOp.getAttempts()).isEqualTo(2);
+        assertThat(approvalRequestRepository.findById(submission.approvalRequest().getId()).orElseThrow().getStatus())
+                .isEqualTo(ApprovalStatus.EXECUTED);
     }
 
     @Test
@@ -343,12 +353,13 @@ class TenantLifecycleTest {
                 )
         );
 
-        approvalService.approve(
+        ApprovalRequestEntity pendingApproval = approvalService.approve(
                 submission.approvalRequest().getId(),
                 securityApprover,
                 submission.approvalRequest().getVersion(),
                 "Approve create"
         );
+        assertThat(pendingApproval.getStatus()).isEqualTo(ApprovalStatus.PENDING_RECONCILE);
 
         // Attempts = 1 after executor; run reconciler until maxAttempts (5) is reached
         for (int i = 0; i < 4; i++) {
@@ -358,6 +369,8 @@ class TenantLifecycleTest {
         OperationEntity failedOp = operationRepository.findById(opId).orElseThrow();
         assertThat(failedOp.getStatus()).isEqualTo("FAILED");
         assertThat(failedOp.getAttempts()).isEqualTo(failedOp.getMaxAttempts());
+        assertThat(approvalRequestRepository.findById(submission.approvalRequest().getId()).orElseThrow().getStatus())
+                .isEqualTo(ApprovalStatus.FAILED);
 
         TenantEntity failedTenant = tenantRepository.findById(submission.tenant().getId()).orElseThrow();
         assertThat(failedTenant.getStatus()).isEqualTo(TenantStatus.FAILED);
@@ -459,6 +472,7 @@ class TenantLifecycleTest {
                 .isEqualTo(TenantStatus.DECOMMISSIONING);
         verify(keycloakAdminGateway, never()).deleteRealm(anyString());
         verify(secretStore, never()).deleteSecret(anyString());
+        verify(secretStore, never()).destroySecret(anyString());
 
         // Mark delivery ACKED
         EventDeliveryEntity delivery = deliveries.get(0);
@@ -468,14 +482,15 @@ class TenantLifecycleTest {
         eventDeliveryRepository.saveAndFlush(delivery);
         assertThat(outboxService.areAllDeliveriesAcked(disabledEvent.getEventId())).isTrue();
 
-        // Finalize AFTER delivery ACKED -> deletes realm + Vault secret + sets DELETED with tombstoneAt
+        // Finalize AFTER delivery ACKED -> deletes realm + destroys ALL Vault secrets + sets DELETED with tombstoneAt
         TenantService.FinalizeDecommissionResult doneResult =
                 tenantService.finalizeDecommission(globalMaker, tenant.getId());
         assertThat(doneResult.finalized()).isTrue();
         assertThat(doneResult.outcome()).isEqualTo("DELETED");
 
         verify(keycloakAdminGateway).deleteRealm(slug);
-        verify(secretStore).deleteSecret("sso/tenants/" + slug + "/clients/admin-portal");
+        verify(secretStore).destroySecret("sso/tenants/" + slug + "/clients/admin-portal");
+        verify(secretStore).destroySecret("sso/tenants/" + slug + "/clients/" + slug + "-erp-prod");
 
         TenantEntity deletedTenant = tenantRepository.findById(tenant.getId()).orElseThrow();
         assertThat(deletedTenant.getStatus()).isEqualTo(TenantStatus.DELETED);
@@ -1069,6 +1084,107 @@ class TenantLifecycleTest {
                 .isEqualTo(TenantStatus.DELETED);
         assertThat(outboxService.listOutboxEvents(tenant.getId())).hasSize(1);
         verify(keycloakAdminGateway, times(1)).setRealmEnabled(slug, false);
+    }
+
+    @Test
+    void updateTenantLegalHoldRequiresFreshStepUpMfa() {
+        TenantEntity tenant = createActiveTenant("cty-mfa-hold-" + shortId(), "MFA Hold Co");
+        AdminPrincipal staleGlobalAdmin = new AdminPrincipal(
+                globalMaker.issuer(),
+                globalMaker.subject(),
+                globalMaker.email(),
+                AdminRole.GLOBAL_ADMIN,
+                null,
+                Instant.now().minusSeconds(1800)
+        );
+
+        assertThatThrownBy(() -> tenantService.updateTenant(
+                staleGlobalAdmin,
+                tenant.getId(),
+                new TenantService.UpdateTenantCmd(null, true, tenant.getVersion())
+        )).isInstanceOf(StepUpRequiredException.class);
+        assertThat(tenantRepository.findById(tenant.getId()).orElseThrow().isLegalHold()).isFalse();
+    }
+
+    @Test
+    void keycloakAdminHttpGatewayUsesSafeGetModifyPutForSetClientEnabledAndSetRealmEnabled() {
+        KeycloakProperties kcProps = new KeycloakProperties();
+        kcProps.setBaseUrl("http://kc.local:8080");
+        kcProps.setPublicBaseUrl("https://login.sso.local");
+        kcProps.setTokenRealm("master");
+        kcProps.setAdminSecretPath("sso/keycloak/admin");
+
+        when(secretStore.getSecret("sso/keycloak/admin")).thenReturn(Optional.of(Map.of(
+                "client_id", "admin-cli",
+                "username", "kc_admin",
+                "password", "kc_pass"
+        )));
+
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        KeycloakAdminHttpGateway gateway = new KeycloakAdminHttpGateway(builder, secretStore, kcProps);
+
+        // Token fetch
+        server.expect(requestTo("http://kc.local:8080/realms/master/protocol/openid-connect/token"))
+                .andExpect(method(HttpMethod.POST))
+                .andRespond(withSuccess("{\"access_token\":\"kc-tok-put\",\"expires_in\":300}", MediaType.APPLICATION_JSON));
+
+        // setClientEnabled: find client -> GET full repr -> PUT full repr with enabled=true
+        server.expect(requestTo("http://kc.local:8080/admin/realms/acme/clients?clientId=acme-erp"))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("[{\"id\":\"cid-123\",\"clientId\":\"acme-erp\"}]", MediaType.APPLICATION_JSON));
+        server.expect(requestTo("http://kc.local:8080/admin/realms/acme/clients/cid-123"))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("""
+                        {
+                          "id": "cid-123",
+                          "clientId": "acme-erp",
+                          "enabled": false,
+                          "redirectUris": ["https://erp.acme.vn/cb"],
+                          "attributes": {"pkce.code.challenge.method": "S256"},
+                          "protocolMappers": [{"name": "acme-erp-audience"}]
+                        }
+                        """, MediaType.APPLICATION_JSON));
+        server.expect(requestTo("http://kc.local:8080/admin/realms/acme/clients/cid-123"))
+                .andExpect(method(HttpMethod.PUT))
+                .andExpect(content().json("""
+                        {
+                          "id": "cid-123",
+                          "clientId": "acme-erp",
+                          "enabled": true,
+                          "redirectUris": ["https://erp.acme.vn/cb"],
+                          "attributes": {"pkce.code.challenge.method": "S256"},
+                          "protocolMappers": [{"name": "acme-erp-audience"}]
+                        }
+                        """))
+                .andRespond(withStatus(HttpStatus.NO_CONTENT));
+
+        // setRealmEnabled: GET full repr -> PUT full repr with enabled=false
+        server.expect(requestTo("http://kc.local:8080/admin/realms/acme"))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("""
+                        {
+                          "realm": "acme",
+                          "displayName": "Acme Corp",
+                          "browserFlow": "browser-mandatory-mfa",
+                          "enabled": true
+                        }
+                        """, MediaType.APPLICATION_JSON));
+        server.expect(requestTo("http://kc.local:8080/admin/realms/acme"))
+                .andExpect(method(HttpMethod.PUT))
+                .andExpect(content().json("""
+                        {
+                          "realm": "acme",
+                          "displayName": "Acme Corp",
+                          "browserFlow": "browser-mandatory-mfa",
+                          "enabled": false
+                        }
+                        """))
+                .andRespond(withStatus(HttpStatus.NO_CONTENT));
+
+        gateway.setClientEnabled("acme", "acme-erp", true);
+        gateway.setRealmEnabled("acme", false);
+        server.verify();
     }
 
     private TenantEntity createActiveTenant(String slug, String displayName) {

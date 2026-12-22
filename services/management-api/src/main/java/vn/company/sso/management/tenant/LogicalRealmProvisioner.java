@@ -5,6 +5,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
+import vn.company.sso.management.app.AppClientProvisioningHelper;
+import vn.company.sso.management.app.ApplicationEntity;
+import vn.company.sso.management.app.ApplicationRepository;
 import vn.company.sso.management.keycloak.KeycloakAdminGateway;
 import vn.company.sso.management.keycloak.KeycloakUserRequest;
 import vn.company.sso.management.secret.SecretStore;
@@ -37,6 +40,7 @@ public class LogicalRealmProvisioner implements TenantProvisioner {
     private final KeycloakAdminGateway keycloakAdminGateway;
     private final SecretStore secretStore;
     private final AdminBindingRepository adminBindingRepository;
+    private final ApplicationRepository applicationRepository;
     private final ObjectMapper objectMapper;
     private final String realmTemplate;
 
@@ -44,11 +48,13 @@ public class LogicalRealmProvisioner implements TenantProvisioner {
             KeycloakAdminGateway keycloakAdminGateway,
             SecretStore secretStore,
             AdminBindingRepository adminBindingRepository,
+            ApplicationRepository applicationRepository,
             ObjectMapper objectMapper
     ) {
         this.keycloakAdminGateway = Objects.requireNonNull(keycloakAdminGateway);
         this.secretStore = Objects.requireNonNull(secretStore);
         this.adminBindingRepository = Objects.requireNonNull(adminBindingRepository);
+        this.applicationRepository = Objects.requireNonNull(applicationRepository);
         this.objectMapper = Objects.requireNonNull(objectMapper);
         this.realmTemplate = loadTemplate();
     }
@@ -118,10 +124,17 @@ public class LogicalRealmProvisioner implements TenantProvisioner {
     public void decommission(TenantEntity tenant) {
         Objects.requireNonNull(tenant, "tenant must not be null");
         keycloakAdminGateway.deleteRealm(tenant.getSlug());
+        List<ApplicationEntity> apps = applicationRepository.findByTenantIdOrderByCreatedAtDesc(tenant.getId());
+        for (ApplicationEntity app : apps) {
+            String appVaultPath = StringUtils.hasText(app.getVaultSecretPath())
+                    ? app.getVaultSecretPath()
+                    : AppClientProvisioningHelper.clientSecretPath(tenant.getSlug(), app.getClientId());
+            secretStore.destroySecret(appVaultPath);
+        }
         String vaultPath = StringUtils.hasText(tenant.getVaultSecretPath())
                 ? tenant.getVaultSecretPath()
                 : adminPortalSecretPath(tenant.getSlug());
-        secretStore.deleteSecret(vaultPath);
+        secretStore.destroySecret(vaultPath);
     }
 
     public static String adminPortalSecretPath(String slug) {

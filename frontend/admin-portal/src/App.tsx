@@ -1,16 +1,18 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import {
   AppWindow,
   Building2,
   FlaskConical,
   Globe,
+  KeyRound,
   LayoutDashboard,
+  LogOut,
   ScrollText,
   ShieldAlert,
   ShieldCheck,
   Users
 } from "lucide-react";
-import { apiClient } from "./api/client";
+import { ApiError, apiClient } from "./api/client";
 import type { AdminMeResponse } from "./api/types";
 import { messages, type Locale } from "./i18n/messages";
 import { ApprovalsPage } from "./pages/ApprovalsPage";
@@ -30,12 +32,33 @@ type NavKey =
   | "audit"
   | "hrm-simulator";
 
+type SessionStatus = "loading" | "authenticated" | "unauthenticated" | "error";
+
+const TENANT_SLUG_REGEX = /^[a-z0-9][a-z0-9-]{1,48}$/;
+
+export function extractRealmSlugFromIssuer(issuer?: string | null): string {
+  if (!issuer) {
+    return "platform";
+  }
+  const match = issuer.match(/\/realms\/([^/]+)\/?$/);
+  return match && match[1] ? match[1] : "platform";
+}
+
 export function App() {
   const [locale, setLocale] = useState<Locale>("vi");
   const [activeNav, setActiveNav] = useState<NavKey>("dashboard");
   const [currentUser, setCurrentUser] = useState<AdminMeResponse | null>(null);
+  const [sessionStatus, setSessionStatus] = useState<SessionStatus>("loading");
   const [sessionError, setSessionError] = useState<string | null>(null);
   const [stepUpMaxAge, setStepUpMaxAge] = useState<number | null>(null);
+  const [tenantSlugInput, setTenantSlugInput] = useState("");
+  const [tenantSlugError, setTenantSlugError] = useState<string | null>(null);
+  const [authErrorFromUrl] = useState(() => {
+    if (typeof window === "undefined") {
+      return false;
+    }
+    return new URLSearchParams(window.location.search).get("auth_error") === "1";
+  });
 
   const m = messages[locale];
 
@@ -53,23 +76,65 @@ export function App() {
       .then((me) => {
         if (active) {
           setCurrentUser(me);
+          setSessionStatus("authenticated");
           setSessionError(null);
         }
       })
       .catch((err) => {
-        if (active) {
-          setSessionError(err instanceof Error ? err.message : "SESSION_ERROR");
+        if (!active) {
+          return;
         }
+        if (err instanceof ApiError && err.status === 401) {
+          setCurrentUser(null);
+          setSessionStatus("unauthenticated");
+          setSessionError(null);
+          return;
+        }
+        setSessionStatus("error");
+        setSessionError(err instanceof Error ? err.message : "SESSION_ERROR");
       });
     return () => {
       active = false;
     };
   }, []);
 
-  function handleStepUpReauth() {
+  function navigateTo(url: string) {
     if (typeof window !== "undefined") {
-      const target = `/oauth2/authorization/keycloak?acr_values=urn:company:loa:mfa&max_age=${stepUpMaxAge ?? 900}`;
-      window.location.assign(target);
+      window.location.assign(url);
+    }
+  }
+
+  function handleStepUpReauth() {
+    const realmSlug = extractRealmSlugFromIssuer(currentUser?.issuer);
+    const maxAge = stepUpMaxAge ?? 900;
+    navigateTo(`/oauth2/authorization/${encodeURIComponent(realmSlug)}?max_age=${maxAge}`);
+  }
+
+  function handlePlatformLogin() {
+    navigateTo("/oauth2/authorization/platform");
+  }
+
+  function handleTenantLogin(e: FormEvent) {
+    e.preventDefault();
+    const normalized = tenantSlugInput.trim().toLowerCase();
+    if (!TENANT_SLUG_REGEX.test(normalized)) {
+      setTenantSlugError(m.app.loginTenantInvalid);
+      return;
+    }
+    setTenantSlugError(null);
+    navigateTo(`/oauth2/authorization/${encodeURIComponent(normalized)}`);
+  }
+
+  async function handleLogout() {
+    try {
+      await apiClient.logout();
+    } catch {
+      // Clear local session view even if session already expired
+    } finally {
+      setCurrentUser(null);
+      setStepUpMaxAge(null);
+      setSessionStatus("unauthenticated");
+      setSessionError(null);
     }
   }
 
@@ -83,23 +148,22 @@ export function App() {
     { key: "hrm-simulator", label: m.nav.hrmSimulator, icon: FlaskConical }
   ];
 
-  return (
-    <div className="min-h-screen bg-[#f4f7fb] text-slate-900 flex flex-col">
-      {/* Top Enterprise Header */}
-      <header className="sticky top-0 z-30 border-b border-[#0a3860] bg-[#0f4c81] text-white shadow-xs">
-        <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-4 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-white/15 font-bold tracking-tight">
-              SSO
-            </div>
-            <div>
-              <div className="text-sm font-semibold leading-tight">{m.app.brandTitle}</div>
-              <div className="text-xs text-sky-100/90">{m.app.brandSubtitle}</div>
-            </div>
+  const headerBar = (
+    <header className="sticky top-0 z-30 border-b border-[#0a3860] bg-[#0f4c81] text-white shadow-xs">
+      <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-4 px-4 py-3 sm:px-6">
+        <div className="flex items-center gap-3">
+          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-white/15 font-bold tracking-tight">
+            SSO
           </div>
+          <div>
+            <div className="text-sm font-semibold leading-tight">{m.app.brandTitle}</div>
+            <div className="text-xs text-sky-100/90">{m.app.brandSubtitle}</div>
+          </div>
+        </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            {currentUser && (
+        <div className="flex flex-wrap items-center gap-2.5">
+          {currentUser && (
+            <>
               <div
                 data-testid="session-badge"
                 className="flex items-center gap-2 rounded-lg bg-white/10 px-3 py-1.5 text-xs"
@@ -116,20 +180,139 @@ export function App() {
                   ({currentUser.email ?? currentUser.subject})
                 </span>
               </div>
+              <button
+                type="button"
+                data-testid="logout-btn"
+                onClick={() => void handleLogout()}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-white/25 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/20"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                {m.app.logout}
+              </button>
+            </>
+          )}
+
+          <button
+            type="button"
+            data-testid="locale-switcher"
+            onClick={() => setLocale((prev) => (prev === "vi" ? "en" : "vi"))}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-white/25 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/20"
+          >
+            <Globe className="h-3.5 w-3.5" />
+            {m.app.switchLang}
+          </button>
+        </div>
+      </div>
+    </header>
+  );
+
+  if (sessionStatus === "loading") {
+    return (
+      <div className="min-h-screen bg-[#f4f7fb] text-slate-900 flex flex-col">
+        {headerBar}
+        <main className="flex flex-1 items-center justify-center p-6">
+          <div className="rounded-xl border border-slate-200 bg-white px-6 py-4 text-sm text-slate-600 shadow-xs">
+            {m.app.loadingSession}
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  if (sessionStatus === "unauthenticated") {
+    return (
+      <div className="min-h-screen bg-[#f4f7fb] text-slate-900 flex flex-col">
+        {headerBar}
+        <main className="flex flex-1 items-center justify-center px-4 py-12">
+          <section
+            data-testid="login-view"
+            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 shadow-sm"
+          >
+            <div className="flex items-center gap-3">
+              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#e6eff8] text-[#0f4c81]">
+                <KeyRound className="h-5 w-5" />
+              </div>
+              <div>
+                <h1 className="text-lg font-semibold text-slate-900">{m.app.loginTitle}</h1>
+                <p className="text-xs text-slate-500">{m.app.loginSubtitle}</p>
+              </div>
+            </div>
+
+            {authErrorFromUrl && (
+              <div
+                role="alert"
+                data-testid="login-auth-error"
+                className="mt-5 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800"
+              >
+                {m.app.loginAuthError}
+              </div>
             )}
 
             <button
               type="button"
-              data-testid="locale-switcher"
-              onClick={() => setLocale((prev) => (prev === "vi" ? "en" : "vi"))}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-white/25 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/20"
+              data-testid="login-platform-btn"
+              onClick={handlePlatformLogin}
+              className="mt-6 flex w-full items-center justify-center gap-2 rounded-lg bg-[#0f4c81] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#0a3860]"
             >
-              <Globe className="h-3.5 w-3.5" />
-              {m.app.switchLang}
+              <ShieldCheck className="h-4 w-4" />
+              {m.app.loginPlatformButton}
             </button>
-          </div>
-        </div>
-      </header>
+
+            <div className="my-6 flex items-center gap-3 text-xs text-slate-400">
+              <div className="h-px flex-1 bg-slate-200" />
+              <span>{m.app.loginDivider}</span>
+              <div className="h-px flex-1 bg-slate-200" />
+            </div>
+
+            <form onSubmit={handleTenantLogin} className="space-y-3" noValidate>
+              <div>
+                <label
+                  htmlFor="tenant-slug-input"
+                  className="block text-xs font-medium text-slate-700"
+                >
+                  {m.app.loginTenantLabel}
+                </label>
+                <input
+                  id="tenant-slug-input"
+                  data-testid="tenant-slug-input"
+                  type="text"
+                  autoComplete="organization"
+                  value={tenantSlugInput}
+                  onChange={(e) => {
+                    setTenantSlugInput(e.target.value);
+                    if (tenantSlugError) {
+                      setTenantSlugError(null);
+                    }
+                  }}
+                  placeholder={m.app.loginTenantPlaceholder}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#0f4c81] focus:outline-none focus:ring-2 focus:ring-[#0f4c81]/20"
+                />
+                {tenantSlugError && (
+                  <p className="mt-1 text-xs text-rose-700">{tenantSlugError}</p>
+                )}
+              </div>
+              <button
+                type="submit"
+                data-testid="login-tenant-btn"
+                className="flex w-full items-center justify-center gap-2 rounded-lg border border-[#0f4c81] bg-white px-4 py-2.5 text-sm font-semibold text-[#0f4c81] transition-colors hover:bg-[#e6eff8]"
+              >
+                <Building2 className="h-4 w-4" />
+                {m.app.loginTenantButton}
+              </button>
+            </form>
+
+            <p className="mt-6 rounded-lg bg-slate-50 px-3 py-2 text-[11px] leading-relaxed text-slate-500">
+              {m.app.loginSecurityNote}
+            </p>
+          </section>
+        </main>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-[#f4f7fb] text-slate-900 flex flex-col">
+      {headerBar}
 
       {/* Step-Up MFA Re-Authentication Banner */}
       {stepUpMaxAge !== null && (
@@ -151,6 +334,7 @@ export function App() {
             <div className="flex items-center gap-2">
               <button
                 type="button"
+                data-testid="step-up-reauth-btn"
                 onClick={handleStepUpReauth}
                 className="rounded-lg bg-[#0f4c81] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#0a3860]"
               >

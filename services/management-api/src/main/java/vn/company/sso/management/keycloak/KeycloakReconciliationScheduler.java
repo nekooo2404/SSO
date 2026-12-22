@@ -11,6 +11,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 import vn.company.sso.management.audit.AuditRecordCmd;
 import vn.company.sso.management.audit.AuditService;
 import vn.company.sso.management.governance.ActionType;
+import vn.company.sso.management.governance.ApprovalRequestRepository;
+import vn.company.sso.management.governance.ApprovalStatus;
 import vn.company.sso.management.governance.OperationEntity;
 import vn.company.sso.management.governance.OperationRepository;
 import vn.company.sso.management.outbox.OutboxService;
@@ -34,6 +36,7 @@ public class KeycloakReconciliationScheduler {
     private static final String STATUS_PENDING_RECONCILE = "PENDING_RECONCILE";
 
     private final OperationRepository operationRepository;
+    private final ApprovalRequestRepository approvalRequestRepository;
     private final TenantRepository tenantRepository;
     private final Map<IsolationMode, TenantProvisioner> provisionersByMode;
     private final KeycloakAdminGateway keycloakAdminGateway;
@@ -45,6 +48,7 @@ public class KeycloakReconciliationScheduler {
 
     public KeycloakReconciliationScheduler(
             OperationRepository operationRepository,
+            ApprovalRequestRepository approvalRequestRepository,
             TenantRepository tenantRepository,
             List<TenantProvisioner> provisioners,
             KeycloakAdminGateway keycloakAdminGateway,
@@ -55,6 +59,7 @@ public class KeycloakReconciliationScheduler {
             PlatformTransactionManager transactionManager
     ) {
         this.operationRepository = Objects.requireNonNull(operationRepository);
+        this.approvalRequestRepository = Objects.requireNonNull(approvalRequestRepository);
         this.tenantRepository = Objects.requireNonNull(tenantRepository);
         this.keycloakAdminGateway = Objects.requireNonNull(keycloakAdminGateway);
         this.outboxService = Objects.requireNonNull(outboxService);
@@ -151,6 +156,7 @@ public class KeycloakReconciliationScheduler {
                 managedOp.setNextRetryAt(null);
                 managedOp.setUpdatedAt(now);
                 operationRepository.saveAndFlush(managedOp);
+                syncApprovalStatus(op.getOperationId(), ApprovalStatus.EXECUTED, now);
             });
 
             auditService.record(new AuditRecordCmd(
@@ -213,6 +219,7 @@ public class KeycloakReconciliationScheduler {
                     managedOp.setNextRetryAt(null);
                     managedOp.setUpdatedAt(now);
                     operationRepository.saveAndFlush(managedOp);
+                    syncApprovalStatus(op.getOperationId(), ApprovalStatus.FAILED, now);
                     return true;
                 }
                 managedTenant.setStatus(TenantStatus.DECOMMISSIONING);
@@ -246,6 +253,7 @@ public class KeycloakReconciliationScheduler {
                 managedOp.setNextRetryAt(null);
                 managedOp.setUpdatedAt(now);
                 operationRepository.saveAndFlush(managedOp);
+                syncApprovalStatus(op.getOperationId(), ApprovalStatus.EXECUTED, now);
                 return false;
             }));
 
@@ -286,6 +294,7 @@ public class KeycloakReconciliationScheduler {
             if (exhausted) {
                 managedOp.setStatus("FAILED");
                 managedOp.setNextRetryAt(null);
+                syncApprovalStatus(op.getOperationId(), ApprovalStatus.FAILED, now);
                 if (tenant != null && ActionType.TENANT_CREATE.name().equals(op.getActionType())) {
                     tenantRepository.findById(tenant.getId()).ifPresent(managedTenant -> {
                         if (managedTenant.getStatus() == TenantStatus.PROVISIONING) {
@@ -331,6 +340,7 @@ public class KeycloakReconciliationScheduler {
             if (exhausted) {
                 managedOp.setStatus("FAILED");
                 managedOp.setNextRetryAt(null);
+                syncApprovalStatus(op.getOperationId(), ApprovalStatus.FAILED, now);
                 if (op.getTenantId() != null && ActionType.TENANT_CREATE.name().equals(op.getActionType())) {
                     tenantRepository.findById(op.getTenantId()).ifPresent(managedTenant -> {
                         if (managedTenant.getStatus() == TenantStatus.PROVISIONING) {
@@ -371,6 +381,7 @@ public class KeycloakReconciliationScheduler {
             managedOp.setNextRetryAt(null);
             managedOp.setUpdatedAt(now);
             operationRepository.saveAndFlush(managedOp);
+            syncApprovalStatus(op.getOperationId(), ApprovalStatus.FAILED, now);
 
             if (tenant != null && ActionType.TENANT_CREATE.name().equals(op.getActionType())) {
                 tenantRepository.findById(tenant.getId()).ifPresent(managedTenant -> {
@@ -381,6 +392,17 @@ public class KeycloakReconciliationScheduler {
                     }
                 });
             }
+        });
+    }
+
+    private void syncApprovalStatus(String operationId, ApprovalStatus status, Instant now) {
+        if (operationId == null || operationId.isBlank()) {
+            return;
+        }
+        approvalRequestRepository.findByOperationId(operationId).ifPresent(req -> {
+            req.setStatus(status);
+            req.setUpdatedAt(now);
+            approvalRequestRepository.saveAndFlush(req);
         });
     }
 }

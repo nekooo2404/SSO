@@ -1,9 +1,20 @@
 server:
   port: ${SERVER_PORT:8081}
+  forward-headers-strategy: framework
+  servlet:
+    session:
+      cookie:
+        http-only: true
+        secure: true
+        same-site: lax
 
 spring:
   application:
     name: management-api
+  task:
+    scheduling:
+      pool:
+        size: 4
   datasource:
     url: ${MGMT_DB_URL:jdbc:postgresql://127.0.0.1:5432/management}
     username: ${MGMT_DB_USER:mgmt_user}

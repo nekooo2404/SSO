@@ -10,4 +10,6 @@ public interface SecretStore {
     Optional<Map<String, String>> getSecret(String path);
 
     void deleteSecret(String path);
+
+    void destroySecret(String path);
 }

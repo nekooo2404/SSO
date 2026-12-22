@@ -961,6 +961,107 @@ class IdentityLifecycleTest {
         assertThat(afterDeletedRace.getEmail()).doesNotContain("resurrect@cty-a.vn");
     }
 
+    @Test
+    void sequentialDeletionOfTwoTenantAdminsBlocksSecondWithLastAdminAndHrmDeleteBlocksSoleAdmin() {
+        TenantEntity twoAdminTenant = createTenant("cty-seq-" + shortId(), TenantStatus.ACTIVE);
+        IdentityRecordEntity adminA = createHrmIdentity(twoAdminTenant, "EMP-SEQ-A", "a@cty-seq.vn", "Admin A");
+        IdentityRecordEntity adminB = createHrmIdentity(twoAdminTenant, "EMP-SEQ-B", "b@cty-seq.vn", "Admin B");
+
+        adminBindingRepository.saveAndFlush(new AdminBindingEntity(
+                UUID.randomUUID(), adminA.getIssuer(), adminA.getSubject(),
+                adminA.getEmail(), AdminRole.TENANT_ADMIN, twoAdminTenant.getId(), true, Instant.now()
+        ));
+        adminBindingRepository.saveAndFlush(new AdminBindingEntity(
+                UUID.randomUUID(), adminB.getIssuer(), adminB.getSubject(),
+                adminB.getEmail(), AdminRole.TENANT_ADMIN, twoAdminTenant.getId(), true, Instant.now()
+        ));
+
+        AdminPrincipal peerGlobalAdmin = createAdminPrincipal(
+                PLATFORM_ISS, "ga-seq-peer-" + shortId(), "ga-peer@company.vn", AdminRole.GLOBAL_ADMIN, null
+        );
+
+        // Request and approve deletion of admin A -> status becomes DELETING (binding still active until finalize)
+        UserAdminService.UserApprovalSubmission subA =
+                userAdminService.requestDelete(globalAdmin, adminA.getId(), "op-seq-a-" + shortId());
+        approvalService.approve(
+                subA.approvalRequest().getId(),
+                peerGlobalAdmin,
+                subA.approvalRequest().getVersion(),
+                "Approve deleting first admin"
+        );
+        assertThat(identityRecordRepository.findById(adminA.getId()).orElseThrow().getStatus())
+                .isEqualTo(IdentityStatus.DELETING);
+
+        // Now admin B is the sole effective active TENANT_ADMIN -> requestDelete MUST reject with 409 LAST_ADMIN
+        assertThatThrownBy(() -> userAdminService.requestDelete(
+                globalAdmin, adminB.getId(), "op-seq-b-" + shortId()
+        ))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("LAST_ADMIN");
+
+        // HRM USER_DELETED targeting admin B (sole remaining active TENANT_ADMIN) MUST also reject with 409 LAST_ADMIN
+        reset(keycloakAdminGateway);
+        String hrmDelOpId = "op-hrm-last-admin-" + shortId();
+        assertThatThrownBy(() -> hrmSyncService.processEvent(
+                new HrmIdentityEventRequest(hrmDelOpId, twoAdminTenant.getSlug(), "EMP-SEQ-B", 10L,
+                        HrmEventType.USER_DELETED, null, null, null),
+                "idem-" + hrmDelOpId
+        ))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("LAST_ADMIN");
+
+        verifyNoInteractions(keycloakAdminGateway);
+        assertThat(auditLogRepository.findByOperationIdOrderByCreatedAtDesc(hrmDelOpId))
+                .anySatisfy(a -> {
+                    assertThat(a.getOutcome()).isEqualTo("DENIED");
+                    assertThat(a.getDetailsJson()).contains("LAST_ADMIN");
+                });
+        assertThat(identityRecordRepository.findById(adminB.getId()).orElseThrow().getStatus())
+                .isEqualTo(IdentityStatus.ACTIVE);
+    }
+
+    @Test
+    void staleConcurrentUserDisabledV2RacingWithUserEnabledV3ReconcilesBothDbAndKeycloakToActive() {
+        IdentityRecordEntity user = createHrmIdentity(tenantA, "EMP-TOCTOU-V", "toctouv@cty-a.vn", "Toctou Version");
+        assertThat(user.getSourceVersion()).isEqualTo(1L);
+        assertThat(user.getStatus()).isEqualTo(IdentityStatus.ACTIVE);
+
+        java.util.concurrent.atomic.AtomicBoolean keycloakEnabled = new java.util.concurrent.atomic.AtomicBoolean(true);
+
+        // Simulate USER_ENABLED v3 winning the DB commit while USER_DISABLED v2 is calling Keycloak
+        doAnswer(invocation -> {
+            boolean enabled = invocation.getArgument(2);
+            keycloakEnabled.set(enabled);
+            if (!enabled) {
+                IdentityRecordEntity winner = identityRecordRepository.findById(user.getId()).orElseThrow();
+                if (winner.getSourceVersion() < 3L) {
+                    winner.setStatus(IdentityStatus.ACTIVE);
+                    winner.setSourceVersion(3L);
+                    winner.setUpdatedAt(Instant.now());
+                    identityRecordRepository.saveAndFlush(winner);
+                    keycloakEnabled.set(true);
+                }
+            }
+            return null;
+        }).when(keycloakAdminGateway).setUserEnabled(eq(tenantA.getSlug()), eq(user.getSubject()), any(Boolean.class));
+
+        HrmSyncResult result = hrmSyncService.processEvent(
+                new HrmIdentityEventRequest("op-stale-disable-v2", tenantA.getSlug(), "EMP-TOCTOU-V", 2L,
+                        HrmEventType.USER_DISABLED, null, null, null),
+                "idem-stale-disable-v2"
+        );
+
+        assertThat(result.outcome()).isEqualTo(HrmSyncResult.OUTCOME_IGNORED_STALE);
+        assertThat(result.status()).isEqualTo(IdentityStatus.ACTIVE);
+        assertThat(result.sourceVersion()).isEqualTo(3L);
+
+        IdentityRecordEntity persisted = identityRecordRepository.findById(user.getId()).orElseThrow();
+        assertThat(persisted.getStatus()).isEqualTo(IdentityStatus.ACTIVE);
+        assertThat(persisted.getSourceVersion()).isEqualTo(3L);
+        assertThat(keycloakEnabled.get()).isTrue();
+        verify(keycloakAdminGateway).setUserEnabled(tenantA.getSlug(), user.getSubject(), true);
+    }
+
     private TenantEntity createTenant(String slug, TenantStatus status) {
         Instant now = Instant.now();
         return tenantRepository.saveAndFlush(new TenantEntity(

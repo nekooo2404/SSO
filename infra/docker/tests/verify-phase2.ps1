@@ -251,6 +251,21 @@ try {
     $unauthApiRes = Invoke-Http -Method "GET" -Url "$httpsBase/api/v1/auth/me" -HostHeader $adminHost
     Assert-Equal "https://admin.sso.local/api/v1/auth/me without token returns 401" $unauthApiRes.Status 401
 
+    # BFF OIDC Authorization Code + PKCE S256 redirect check (no -L)
+    $bffHeaders = (& curl.exe -sk -D - -o NUL -H "Host: $adminHost" "$httpsBase/oauth2/authorization/platform?max_age=900") -join "`n"
+    $bffStatusMatch = [regex]::Match($bffHeaders, '^HTTP/\S+\s+(\d{3})')
+    $bffStatus = if ($bffStatusMatch.Success) { [int]$bffStatusMatch.Groups[1].Value } else { 0 }
+    $bffLocMatch = [regex]::Match($bffHeaders, '(?im)^Location:\s*(.+?)\r?$')
+    $bffLocation = if ($bffLocMatch.Success) { $bffLocMatch.Groups[1].Value.Trim() } else { "" }
+    Assert-Equal "BFF /oauth2/authorization/platform returns 302 redirect" $bffStatus 302
+    $bffDecodedLoc = [System.Uri]::UnescapeDataString($bffLocation)
+    Assert-True "BFF Location redirects to Keycloak platform /auth with PKCE S256, max_age=900 & exact redirect_uri" `
+        ($bffLocation.StartsWith("https://login.sso.local/realms/platform/protocol/openid-connect/auth") `
+            -and $bffLocation -match "code_challenge_method=S256" `
+            -and $bffLocation -match "max_age=900" `
+            -and $bffDecodedLoc -match "redirect_uri=https://admin\.sso\.local/login/oauth2/code/platform") `
+        "Location=$bffLocation"
+
     $erpPlaceholder = Invoke-Http -Method "GET" -Url "$httpsBase/" -HostHeader "erp.sso.local"
     Assert-Equal "https://erp.sso.local/ remains 503 placeholder until Phase 3" $erpPlaceholder.Status 503
 
@@ -555,6 +570,25 @@ DELETE FROM applications WHERE client_id = '$e2eAppClientId';
     Assert-True "Original ACTIVE IP 10.20.10.15/32 remains intact after rollback" `
         ($null -ne $rollbackRes.Json.activeIpConfig -and ($rollbackRes.Json.activeIpConfig.serviceCidrs -contains "10.20.10.15/32")) `
         "ACTIVE IP lost after rollback"
+
+    # Live Keycloak 26 GET-modify-PUT check: promote demo-erp-e2e to PILOT (setClientEnabled(true))
+    $promotePilotBody = @{ expectedVersion = [long]$rollbackRes.Json.version } | ConvertTo-Json -Compress
+    $promotePilotRes = Invoke-Http -Method "POST" -Url "$httpsBase/api/v1/admin/apps/$e2eAppId/promote-pilot" -HostHeader $adminHost -BearerToken $admin1.Token -BodyJson $promotePilotBody
+    Assert-Equal "POST /api/v1/admin/apps/{id}/promote-pilot returns 200" $promotePilotRes.Status 200
+    Assert-Equal "Promoted app status is PILOT" $promotePilotRes.Json.status "PILOT"
+
+    $kcPromotedRes = Invoke-Http -Method "GET" -Url "$httpsBase/admin/realms/cty-b/clients?clientId=$e2eAppClientId" -HostHeader $kcHost -BearerToken $masterToken
+    $kcPromoted = @($kcPromotedRes.Json)[0]
+    Assert-Equal "Keycloak 26 promoted client enabled=true" $kcPromoted.enabled $true
+    Assert-True "Keycloak 26 promoted client preserved redirectUris" `
+        (@($kcPromoted.redirectUris) -contains "https://erp-e2e.cty-b.sso.local/login/oauth2/code/sso") `
+        "redirectUris=$($kcPromoted.redirectUris -join ',')"
+    Assert-Equal "Keycloak 26 promoted client preserved pkce.code.challenge.method=S256" `
+        $kcPromoted.attributes.'pkce.code.challenge.method' "S256"
+    $audMapper = @($kcPromoted.protocolMappers) | Where-Object { $_.name -eq "$e2eAppClientId-audience" } | Select-Object -First 1
+    Assert-True "Keycloak 26 promoted client preserved audience protocolMapper" `
+        ($null -ne $audMapper -and $audMapper.config.'included.custom.audience' -eq $e2eAppClientId) `
+        "protocolMappers=$($kcPromoted.protocolMappers | ConvertTo-Json -Compress)"
 }
 finally {
     Write-Host "`n--- 7. Cleanup Temporary Phase 2 E2E Resources ---"

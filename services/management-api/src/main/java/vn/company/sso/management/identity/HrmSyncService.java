@@ -41,6 +41,7 @@ public class HrmSyncService {
 
     private final TenantRepository tenantRepository;
     private final IdentityRecordRepository identityRecordRepository;
+    private final TenantAdminGuard tenantAdminGuard;
     private final KeycloakAdminGateway keycloakAdminGateway;
     private final OutboxService outboxService;
     private final AuditService auditService;
@@ -50,6 +51,7 @@ public class HrmSyncService {
     public HrmSyncService(
             TenantRepository tenantRepository,
             IdentityRecordRepository identityRecordRepository,
+            TenantAdminGuard tenantAdminGuard,
             KeycloakAdminGateway keycloakAdminGateway,
             OutboxService outboxService,
             AuditService auditService,
@@ -58,6 +60,7 @@ public class HrmSyncService {
     ) {
         this.tenantRepository = Objects.requireNonNull(tenantRepository);
         this.identityRecordRepository = Objects.requireNonNull(identityRecordRepository);
+        this.tenantAdminGuard = Objects.requireNonNull(tenantAdminGuard);
         this.keycloakAdminGateway = Objects.requireNonNull(keycloakAdminGateway);
         this.outboxService = Objects.requireNonNull(outboxService);
         this.auditService = Objects.requireNonNull(auditService);
@@ -279,15 +282,16 @@ public class HrmSyncService {
         );
 
         PersistedWithOutbox persisted = Objects.requireNonNull(transactionTemplate.execute(status -> {
-            IdentityRecordEntity managed = identityRecordRepository.findById(existing.getId())
+            IdentityRecordEntity managed = identityRecordRepository.findByIdForUpdate(existing.getId())
                     .orElseThrow(() -> new NotFoundException("Identity not found: " + existing.getId()));
             if (managed.getStatus() == IdentityStatus.DELETED || managed.getStatus() == IdentityStatus.DELETING) {
-                throw new ConflictException(
+                return PersistedWithOutbox.conflict(
+                        managed,
                         "Identity " + employeeCode + " is in " + managed.getStatus() + " status and cannot be updated"
                 );
             }
             if (managed.getSourceVersion() >= request.sourceVersion()) {
-                return new PersistedWithOutbox(managed, null);
+                return PersistedWithOutbox.stale(managed);
             }
             managed.setEmail(updatedEmail);
             managed.setFullName(updatedFullName);
@@ -309,10 +313,15 @@ public class HrmSyncService {
                     eventVersion,
                     buildIdentityOutboxPayload(managed, tenant, operationId, "hrm_user_updated")
             );
-            return new PersistedWithOutbox(managed, outboxEvent);
+            return PersistedWithOutbox.processed(managed, outboxEvent);
         }));
 
+        if (persisted.conflictMessage() != null) {
+            reconcileKeycloakEnabledFromState(tenant.getSlug(), persisted.entity());
+            throw new ConflictException(persisted.conflictMessage());
+        }
         if (persisted.outboxEvent() == null) {
+            reconcileKeycloakProfileFromState(tenant.getSlug(), persisted.entity());
             return toStaleResult(operationId, persisted.entity());
         }
 
@@ -342,15 +351,16 @@ public class HrmSyncService {
         keycloakAdminGateway.revokeUserSessions(tenant.getSlug(), existing.getSubject());
 
         PersistedWithOutbox persisted = Objects.requireNonNull(transactionTemplate.execute(status -> {
-            IdentityRecordEntity managed = identityRecordRepository.findById(existing.getId())
+            IdentityRecordEntity managed = identityRecordRepository.findByIdForUpdate(existing.getId())
                     .orElseThrow(() -> new NotFoundException("Identity not found: " + existing.getId()));
             if (managed.getStatus() == IdentityStatus.DELETED) {
-                throw new ConflictException(
+                return PersistedWithOutbox.conflict(
+                        managed,
                         "Identity " + employeeCode + " is already DELETED and cannot be disabled"
                 );
             }
             if (managed.getSourceVersion() >= request.sourceVersion()) {
-                return new PersistedWithOutbox(managed, null);
+                return PersistedWithOutbox.stale(managed);
             }
             if (managed.getStatus() != IdentityStatus.DELETING) {
                 managed.setStatus(IdentityStatus.DISABLED);
@@ -373,10 +383,14 @@ public class HrmSyncService {
                     eventVersion,
                     buildIdentityOutboxPayload(managed, tenant, operationId, "hrm_user_disabled")
             );
-            return new PersistedWithOutbox(managed, outboxEvent);
+            return PersistedWithOutbox.processed(managed, outboxEvent);
         }));
 
+        if (persisted.conflictMessage() != null) {
+            throw new ConflictException(persisted.conflictMessage());
+        }
         if (persisted.outboxEvent() == null) {
+            reconcileKeycloakEnabledFromState(tenant.getSlug(), persisted.entity());
             return toStaleResult(operationId, persisted.entity());
         }
 
@@ -410,15 +424,16 @@ public class HrmSyncService {
         keycloakAdminGateway.setUserEnabled(tenant.getSlug(), existing.getSubject(), true);
 
         PersistedWithOutbox persisted = Objects.requireNonNull(transactionTemplate.execute(status -> {
-            IdentityRecordEntity managed = identityRecordRepository.findById(existing.getId())
+            IdentityRecordEntity managed = identityRecordRepository.findByIdForUpdate(existing.getId())
                     .orElseThrow(() -> new NotFoundException("Identity not found: " + existing.getId()));
             if (managed.getStatus() == IdentityStatus.DELETED || managed.getStatus() == IdentityStatus.DELETING) {
-                throw new ConflictException(
+                return PersistedWithOutbox.conflict(
+                        managed,
                         "Identity " + employeeCode + " is in " + managed.getStatus() + " status and cannot be re-enabled"
                 );
             }
             if (managed.getSourceVersion() >= request.sourceVersion()) {
-                return new PersistedWithOutbox(managed, null);
+                return PersistedWithOutbox.stale(managed);
             }
             managed.setStatus(IdentityStatus.ACTIVE);
             managed.setSourceVersion(request.sourceVersion());
@@ -439,10 +454,15 @@ public class HrmSyncService {
                     eventVersion,
                     buildIdentityOutboxPayload(managed, tenant, operationId, "hrm_user_enabled")
             );
-            return new PersistedWithOutbox(managed, outboxEvent);
+            return PersistedWithOutbox.processed(managed, outboxEvent);
         }));
 
+        if (persisted.conflictMessage() != null) {
+            reconcileKeycloakEnabledFromState(tenant.getSlug(), persisted.entity());
+            throw new ConflictException(persisted.conflictMessage());
+        }
         if (persisted.outboxEvent() == null) {
+            reconcileKeycloakEnabledFromState(tenant.getSlug(), persisted.entity());
             return toStaleResult(operationId, persisted.entity());
         }
 
@@ -477,23 +497,40 @@ public class HrmSyncService {
             );
         }
 
+        if (tenantAdminGuard.isLastActiveTenantAdmin(tenant.getId(), existing.getIssuer(), existing.getSubject())) {
+            recordAudit(correlationId, operationId, actor, tenant.getId(),
+                    "HRM_USER_DELETED", existing.getId().toString(), "DENIED",
+                    Map.of("reason", "LAST_ADMIN", "employeeCode", employeeCode));
+            throw new ConflictException(
+                    "LAST_ADMIN: cannot delete last active TENANT_ADMIN"
+            );
+        }
+
         keycloakAdminGateway.setUserEnabled(tenant.getSlug(), existing.getSubject(), false);
         keycloakAdminGateway.revokeUserSessions(tenant.getSlug(), existing.getSubject());
 
         PersistedWithOutbox persisted = Objects.requireNonNull(transactionTemplate.execute(status -> {
-            IdentityRecordEntity managed = identityRecordRepository.findById(existing.getId())
+            IdentityRecordEntity managed = identityRecordRepository.findByIdForUpdate(existing.getId())
                     .orElseThrow(() -> new NotFoundException("Identity not found: " + existing.getId()));
             if (managed.getStatus() == IdentityStatus.DELETED) {
-                throw new ConflictException(
+                return PersistedWithOutbox.conflict(
+                        managed,
                         "Identity " + employeeCode + " is already DELETED"
                 );
             }
             if (managed.getSourceVersion() >= request.sourceVersion()) {
-                return new PersistedWithOutbox(managed, null);
+                return PersistedWithOutbox.stale(managed);
             }
             if (managed.isLegalHold()) {
-                throw new ConflictException(
+                return PersistedWithOutbox.conflict(
+                        managed,
                         "LEGAL_HOLD: Identity " + employeeCode + " is under legal hold and cannot be deleted"
+                );
+            }
+            if (tenantAdminGuard.isLastActiveTenantAdmin(tenant.getId(), managed.getIssuer(), managed.getSubject())) {
+                return PersistedWithOutbox.conflict(
+                        managed,
+                        "LAST_ADMIN: cannot delete last active TENANT_ADMIN"
                 );
             }
             managed.setStatus(IdentityStatus.DELETING);
@@ -515,10 +552,22 @@ public class HrmSyncService {
                     eventVersion,
                     buildIdentityOutboxPayload(managed, tenant, operationId, "hrm_user_deleted")
             );
-            return new PersistedWithOutbox(managed, outboxEvent);
+            return PersistedWithOutbox.processed(managed, outboxEvent);
         }));
 
+        if (persisted.conflictMessage() != null) {
+            reconcileKeycloakEnabledFromState(tenant.getSlug(), persisted.entity());
+            if (persisted.conflictMessage().startsWith("LAST_ADMIN")
+                    || persisted.conflictMessage().startsWith("LEGAL_HOLD")) {
+                recordAudit(correlationId, operationId, actor, tenant.getId(),
+                        "HRM_USER_DELETED", persisted.entity().getId().toString(), "DENIED",
+                        Map.of("reason", persisted.conflictMessage().startsWith("LAST_ADMIN") ? "LAST_ADMIN" : "LEGAL_HOLD",
+                                "employeeCode", employeeCode));
+            }
+            throw new ConflictException(persisted.conflictMessage());
+        }
         if (persisted.outboxEvent() == null) {
+            reconcileKeycloakEnabledFromState(tenant.getSlug(), persisted.entity());
             return toStaleResult(operationId, persisted.entity());
         }
 
@@ -681,9 +730,57 @@ public class HrmSyncService {
         return value == null ? "" : value.trim();
     }
 
+    private void reconcileKeycloakEnabledFromState(String tenantSlug, IdentityRecordEntity managed) {
+        if (managed.getStatus() == IdentityStatus.DELETED) {
+            return;
+        }
+        keycloakAdminGateway.setUserEnabled(
+                tenantSlug,
+                managed.getSubject(),
+                managed.getStatus() == IdentityStatus.ACTIVE
+        );
+    }
+
+    private void reconcileKeycloakProfileFromState(String tenantSlug, IdentityRecordEntity managed) {
+        if (managed.getStatus() == IdentityStatus.DELETED) {
+            return;
+        }
+        keycloakAdminGateway.updateUser(
+                tenantSlug,
+                managed.getSubject(),
+                new KeycloakUserRequest(
+                        managed.getEmployeeCode(),
+                        managed.getEmail(),
+                        firstPart(managed.getFullName()),
+                        lastPart(managed.getFullName()),
+                        managed.getStatus() == IdentityStatus.ACTIVE,
+                        null
+                )
+        );
+    }
+
     private record ActorInfo(String issuer, String subject) {
     }
 
-    private record PersistedWithOutbox(IdentityRecordEntity entity, OutboxEventEntity outboxEvent) {
+    private record PersistedWithOutbox(
+            IdentityRecordEntity entity,
+            OutboxEventEntity outboxEvent,
+            String conflictMessage
+    ) {
+        PersistedWithOutbox(IdentityRecordEntity entity, OutboxEventEntity outboxEvent) {
+            this(entity, outboxEvent, null);
+        }
+
+        static PersistedWithOutbox processed(IdentityRecordEntity entity, OutboxEventEntity outboxEvent) {
+            return new PersistedWithOutbox(entity, outboxEvent, null);
+        }
+
+        static PersistedWithOutbox stale(IdentityRecordEntity entity) {
+            return new PersistedWithOutbox(entity, null, null);
+        }
+
+        static PersistedWithOutbox conflict(IdentityRecordEntity entity, String message) {
+            return new PersistedWithOutbox(entity, null, message);
+        }
     }
 }

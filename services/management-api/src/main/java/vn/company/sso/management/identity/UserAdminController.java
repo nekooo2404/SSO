@@ -5,8 +5,7 @@ import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -41,9 +40,9 @@ public class UserAdminController {
     @GetMapping
     public List<UserResponse> listUsers(
             @RequestParam(value = "tenantId", required = false) UUID tenantId,
-            @AuthenticationPrincipal Jwt jwt
+            Authentication authentication
     ) {
-        AdminPrincipal principal = adminPrincipalResolver.resolve(jwt);
+        AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
         return userAdminService.listUsers(principal, tenantId).stream()
                 .map(UserResponse::from)
                 .toList();
@@ -52,9 +51,9 @@ public class UserAdminController {
     @PostMapping("/local")
     public ResponseEntity<UserResponse> createLocalUser(
             @Valid @RequestBody CreateLocalUserRequest request,
-            @AuthenticationPrincipal Jwt jwt
+            Authentication authentication
     ) {
-        AdminPrincipal principal = adminPrincipalResolver.resolve(jwt);
+        AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
         IdentityRecordEntity created = userAdminService.createLocalUser(
                 principal,
                 new UserAdminService.CreateLocalUserCmd(
@@ -72,9 +71,9 @@ public class UserAdminController {
     public UserResponse updateUser(
             @PathVariable("id") UUID id,
             @Valid @RequestBody UpdateUserRequest request,
-            @AuthenticationPrincipal Jwt jwt
+            Authentication authentication
     ) {
-        AdminPrincipal principal = adminPrincipalResolver.resolve(jwt);
+        AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
         IdentityRecordEntity updated = userAdminService.updateUser(
                 principal,
                 id,
@@ -92,18 +91,18 @@ public class UserAdminController {
     @PostMapping("/{id}/revoke-sessions")
     public UserAdminService.RevokeSessionsResult revokeSessions(
             @PathVariable("id") UUID id,
-            @AuthenticationPrincipal Jwt jwt
+            Authentication authentication
     ) {
-        AdminPrincipal principal = adminPrincipalResolver.resolve(jwt);
+        AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
         return userAdminService.revokeSessions(principal, id);
     }
 
     @PostMapping("/{id}/reset-mfa")
     public UserAdminService.ResetMfaResult resetMfa(
             @PathVariable("id") UUID id,
-            @AuthenticationPrincipal Jwt jwt
+            Authentication authentication
     ) {
-        AdminPrincipal principal = adminPrincipalResolver.resolve(jwt);
+        AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
         return userAdminService.resetMfa(principal, id);
     }
 
@@ -111,9 +110,9 @@ public class UserAdminController {
     public ResponseEntity<UserApprovalResponse> requestDelete(
             @PathVariable("id") UUID id,
             @RequestBody(required = false) DeleteUserRequest request,
-            @AuthenticationPrincipal Jwt jwt
+            Authentication authentication
     ) {
-        AdminPrincipal principal = adminPrincipalResolver.resolve(jwt);
+        AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
         String operationId = request != null ? request.operationId() : null;
         UserAdminService.UserApprovalSubmission submission =
                 userAdminService.requestDelete(principal, id, operationId);
@@ -123,9 +122,9 @@ public class UserAdminController {
     @PostMapping("/{id}/finalize-delete")
     public ResponseEntity<FinalizeUserDeleteResponse> finalizeDelete(
             @PathVariable("id") UUID id,
-            @AuthenticationPrincipal Jwt jwt
+            Authentication authentication
     ) {
-        AdminPrincipal principal = adminPrincipalResolver.resolve(jwt);
+        AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
         UserAdminService.FinalizeUserDeleteResult result = userAdminService.finalizeDelete(principal, id);
         HttpStatus status = result.finalized() ? HttpStatus.OK : HttpStatus.ACCEPTED;
         return ResponseEntity.status(status).body(new FinalizeUserDeleteResponse(

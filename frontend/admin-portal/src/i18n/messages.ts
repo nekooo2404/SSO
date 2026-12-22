@@ -13,6 +13,17 @@ export interface Messages {
     stepUpDescription: (maxAge: number) => string;
     stepUpReauthButton: string;
     dismiss: string;
+    logout: string;
+    loginTitle: string;
+    loginSubtitle: string;
+    loginPlatformButton: string;
+    loginDivider: string;
+    loginTenantLabel: string;
+    loginTenantPlaceholder: string;
+    loginTenantButton: string;
+    loginTenantInvalid: string;
+    loginAuthError: string;
+    loginSecurityNote: string;
   };
   nav: {
     dashboard: string;
@@ -209,7 +220,18 @@ export const messages: Record<Locale, Messages> = {
           maxAge / 60
         )} phút). Vui lòng xác thực lại để tiếp tục.`,
       stepUpReauthButton: "Xác thực lại MFA",
-      dismiss: "Đóng"
+      dismiss: "Đóng",
+      logout: "Đăng xuất",
+      loginTitle: "Đăng nhập Cổng Quản Trị SSO",
+      loginSubtitle: "Xác thực qua Keycloak OIDC + PKCE (S256) với phiên máy chủ an toàn (BFF).",
+      loginPlatformButton: "Đăng nhập Global Admin (Platform)",
+      loginDivider: "hoặc đăng nhập quản trị đơn vị",
+      loginTenantLabel: "Mã đơn vị (Tenant Slug)",
+      loginTenantPlaceholder: "Ví dụ: cty-b",
+      loginTenantButton: "Đăng nhập Tenant Admin",
+      loginTenantInvalid: "Mã đơn vị chỉ gồm chữ thường, số và dấu gạch ngang (2-49 ký tự).",
+      loginAuthError: "Đăng nhập OIDC không thành công. Vui lòng thử lại hoặc liên hệ quản trị viên.",
+      loginSecurityNote: "Không lưu token trong trình duyệt. Phiên làm việc sử dụng HttpOnly cookie và bảo vệ CSRF."
     },
     nav: {
       dashboard: "Tổng quan",
@@ -405,7 +427,18 @@ export const messages: Record<Locale, Messages> = {
           maxAge / 60
         )} minutes). Please re-authenticate to continue.`,
       stepUpReauthButton: "Re-authenticate MFA",
-      dismiss: "Dismiss"
+      dismiss: "Dismiss",
+      logout: "Logout",
+      loginTitle: "Sign in to SSO Admin Portal",
+      loginSubtitle: "Authenticate via Keycloak OIDC + PKCE (S256) backed by a server-side BFF session.",
+      loginPlatformButton: "Sign in as Global Admin (Platform)",
+      loginDivider: "or sign in as tenant admin",
+      loginTenantLabel: "Company Code (Tenant Slug)",
+      loginTenantPlaceholder: "e.g. cty-b",
+      loginTenantButton: "Sign in as Tenant Admin",
+      loginTenantInvalid: "Tenant slug must be lowercase letters, digits, or hyphens (2-49 chars).",
+      loginAuthError: "OIDC sign-in failed. Please try again or contact your administrator.",
+      loginSecurityNote: "No tokens are stored in browser storage. Sessions use HttpOnly cookies with CSRF protection."
     },
     nav: {
       dashboard: "Overview",

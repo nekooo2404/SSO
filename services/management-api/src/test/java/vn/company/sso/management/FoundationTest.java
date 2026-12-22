@@ -4,7 +4,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.config.YamlPropertiesFactoryBean;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
@@ -20,14 +22,17 @@ import vn.company.sso.management.audit.AuditRecordCmd;
 import vn.company.sso.management.audit.AuditService;
 import vn.company.sso.management.config.GovernanceProperties;
 import vn.company.sso.management.config.GovernanceStartupGuard;
+import vn.company.sso.management.keycloak.KeycloakAdminHttpGateway;
 import vn.company.sso.management.secret.SecretRedactor;
 import vn.company.sso.management.secret.VaultProperties;
 import vn.company.sso.management.secret.VaultSecretStore;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Properties;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -256,6 +261,16 @@ class FoundationTest {
                 .andExpect(header("X-Vault-Token", "test-token-123"))
                 .andRespond(withStatus(HttpStatus.NO_CONTENT));
 
+        server.expect(requestTo("http://vault.local:8200/v1/secret/metadata/sso/apps/demo-erp"))
+                .andExpect(method(HttpMethod.DELETE))
+                .andExpect(header("X-Vault-Token", "test-token-123"))
+                .andRespond(withStatus(HttpStatus.NO_CONTENT));
+
+        server.expect(requestTo("http://vault.local:8200/v1/secret/metadata/sso/apps/missing"))
+                .andExpect(method(HttpMethod.DELETE))
+                .andExpect(header("X-Vault-Token", "test-token-123"))
+                .andRespond(withStatus(HttpStatus.NOT_FOUND));
+
         store.putSecret("sso/apps/demo-erp", Map.of("client_id", "demo-erp", "client_secret", "s3cr3t"));
 
         Optional<Map<String, String>> fetched = store.getSecret("sso/apps/demo-erp");
@@ -266,8 +281,26 @@ class FoundationTest {
         assertThat(store.getSecret("sso/apps/missing")).isEmpty();
 
         store.deleteSecret("sso/apps/demo-erp");
+        store.destroySecret("sso/apps/demo-erp");
+        store.destroySecret("sso/apps/missing");
 
         server.verify();
+    }
+
+    @Test
+    void schedulingPoolAndExplicitHttpTimeoutsAreConfigured() {
+        YamlPropertiesFactoryBean yaml = new YamlPropertiesFactoryBean();
+        yaml.setResources(new ClassPathResource("application.yml"));
+        Properties props = yaml.getObject();
+
+        assertThat(props).isNotNull();
+        assertThat(props.getProperty("spring.task.scheduling.pool.size")).isEqualTo("4");
+        assertThat(KeycloakAdminHttpGateway.CONNECT_TIMEOUT).isEqualTo(Duration.ofSeconds(5));
+        assertThat(KeycloakAdminHttpGateway.READ_TIMEOUT).isEqualTo(Duration.ofSeconds(10));
+        assertThat(VaultSecretStore.CONNECT_TIMEOUT).isEqualTo(Duration.ofSeconds(5));
+        assertThat(VaultSecretStore.READ_TIMEOUT).isEqualTo(Duration.ofSeconds(10));
+        assertThat(KeycloakAdminHttpGateway.createTimeoutRequestFactory()).isNotNull();
+        assertThat(VaultSecretStore.createTimeoutRequestFactory()).isNotNull();
     }
 
     @Test

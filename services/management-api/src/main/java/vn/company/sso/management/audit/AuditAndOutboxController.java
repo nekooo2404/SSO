@@ -2,8 +2,7 @@ package vn.company.sso.management.audit;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.core.Authentication;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -85,8 +84,8 @@ public class AuditAndOutboxController {
 
     @GetMapping("/dashboard/summary")
     @Transactional(readOnly = true)
-    public DashboardSummaryResponse dashboardSummary(@AuthenticationPrincipal Jwt jwt) {
-        AdminPrincipal principal = adminPrincipalResolver.resolve(jwt);
+    public DashboardSummaryResponse dashboardSummary(Authentication authentication) {
+        AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
         if (principal.isGlobal()) {
             long totalTenants = tenantRepository.countByStatusNot(TenantStatus.DELETED);
             long activeTenants = tenantRepository.countByStatus(TenantStatus.ACTIVE);
@@ -144,9 +143,9 @@ public class AuditAndOutboxController {
             @RequestParam(value = "operationId", required = false) String operationId,
             @RequestParam(value = "correlationId", required = false) String correlationId,
             @RequestParam(value = "tenantId", required = false) UUID tenantId,
-            @AuthenticationPrincipal Jwt jwt
+            Authentication authentication
     ) {
-        AdminPrincipal principal = adminPrincipalResolver.resolve(jwt);
+        AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
         List<AuditLogEntity> logs;
 
         if (principal.isGlobal()) {
@@ -200,9 +199,9 @@ public class AuditAndOutboxController {
     public List<OutboxEventResponse> listOutbox(
             @RequestParam(value = "tenantId", required = false) UUID tenantId,
             @RequestParam(value = "status", required = false) String statusFilter,
-            @AuthenticationPrincipal Jwt jwt
+            Authentication authentication
     ) {
-        AdminPrincipal principal = adminPrincipalResolver.resolve(jwt);
+        AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
         List<OutboxEventEntity> events;
 
         if (principal.isGlobal()) {
@@ -250,9 +249,9 @@ public class AuditAndOutboxController {
     @PostMapping("/outbox/{eventId}/retry")
     public OutboxEventResponse retryOutboxEvent(
             @PathVariable("eventId") String eventId,
-            @AuthenticationPrincipal Jwt jwt
+            Authentication authentication
     ) {
-        AdminPrincipal principal = adminPrincipalResolver.resolve(jwt);
+        AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
 
         // 1. Role check
         if (principal.role() != AdminRole.GLOBAL_ADMIN && principal.role() != AdminRole.TENANT_ADMIN) {

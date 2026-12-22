@@ -6,8 +6,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -39,8 +38,8 @@ public class TenantController {
     }
 
     @GetMapping
-    public List<TenantResponse> listTenants(@AuthenticationPrincipal Jwt jwt) {
-        AdminPrincipal principal = adminPrincipalResolver.resolve(jwt);
+    public List<TenantResponse> listTenants(Authentication authentication) {
+        AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
         return tenantService.listTenants(principal).stream()
                 .map(TenantResponse::from)
                 .toList();
@@ -49,9 +48,9 @@ public class TenantController {
     @PostMapping
     public ResponseEntity<TenantApprovalResponse> createTenant(
             @Valid @RequestBody CreateTenantRequest request,
-            @AuthenticationPrincipal Jwt jwt
+            Authentication authentication
     ) {
-        AdminPrincipal principal = adminPrincipalResolver.resolve(jwt);
+        AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
         TenantService.TenantApprovalSubmission submission = tenantService.requestCreateTenant(
                 principal,
                 new TenantService.CreateTenantCmd(
@@ -70,9 +69,9 @@ public class TenantController {
     public TenantResponse updateTenant(
             @PathVariable("id") UUID id,
             @Valid @RequestBody UpdateTenantRequest request,
-            @AuthenticationPrincipal Jwt jwt
+            Authentication authentication
     ) {
-        AdminPrincipal principal = adminPrincipalResolver.resolve(jwt);
+        AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
         TenantEntity updated = tenantService.updateTenant(
                 principal,
                 id,
@@ -89,9 +88,9 @@ public class TenantController {
     public ResponseEntity<TenantApprovalResponse> decommissionTenant(
             @PathVariable("id") UUID id,
             @RequestBody(required = false) DecommissionRequest request,
-            @AuthenticationPrincipal Jwt jwt
+            Authentication authentication
     ) {
-        AdminPrincipal principal = adminPrincipalResolver.resolve(jwt);
+        AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
         String operationId = request != null ? request.operationId() : null;
         TenantService.TenantApprovalSubmission submission =
                 tenantService.requestDecommission(principal, id, operationId);
@@ -101,9 +100,9 @@ public class TenantController {
     @PostMapping("/{id}/finalize-decommission")
     public ResponseEntity<FinalizeDecommissionResponse> finalizeDecommission(
             @PathVariable("id") UUID id,
-            @AuthenticationPrincipal Jwt jwt
+            Authentication authentication
     ) {
-        AdminPrincipal principal = adminPrincipalResolver.resolve(jwt);
+        AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
         TenantService.FinalizeDecommissionResult result = tenantService.finalizeDecommission(principal, id);
         HttpStatus status = result.finalized() ? HttpStatus.OK : HttpStatus.ACCEPTED;
         return ResponseEntity.status(status).body(new FinalizeDecommissionResponse(

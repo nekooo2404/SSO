@@ -1,9 +1,12 @@
 package vn.company.sso.management.keycloak;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
@@ -15,6 +18,7 @@ import org.springframework.web.client.RestClientResponseException;
 import vn.company.sso.management.secret.SecretStore;
 
 import java.net.URI;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -27,6 +31,11 @@ import java.util.function.Supplier;
 public class KeycloakAdminHttpGateway implements KeycloakAdminGateway {
 
     private static final List<String> HARDENED_DEFAULT_CLIENT_SCOPES = List.of("basic", "profile", "email", "acr");
+    private static final ParameterizedTypeReference<Map<String, Object>> MAP_TYPE_REF =
+            new ParameterizedTypeReference<>() {
+            };
+    public static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(5);
+    public static final Duration READ_TIMEOUT = Duration.ofSeconds(10);
 
     private final RestClient restClient;
     private final SecretStore secretStore;
@@ -35,6 +44,14 @@ public class KeycloakAdminHttpGateway implements KeycloakAdminGateway {
 
     private volatile String cachedAccessToken;
     private volatile Instant tokenExpiresAt = Instant.EPOCH;
+
+    @Autowired
+    public KeycloakAdminHttpGateway(
+            SecretStore secretStore,
+            KeycloakProperties properties
+    ) {
+        this(RestClient.builder().requestFactory(createTimeoutRequestFactory()), secretStore, properties);
+    }
 
     public KeycloakAdminHttpGateway(
             RestClient.Builder restClientBuilder,
@@ -47,6 +64,13 @@ public class KeycloakAdminHttpGateway implements KeycloakAdminGateway {
         this.restClient = Objects.requireNonNull(restClientBuilder, "restClientBuilder must not be null")
                 .baseUrl(baseUrl)
                 .build();
+    }
+
+    public static SimpleClientHttpRequestFactory createTimeoutRequestFactory() {
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(CONNECT_TIMEOUT);
+        factory.setReadTimeout(READ_TIMEOUT);
+        return factory;
     }
 
     @Override
@@ -105,13 +129,29 @@ public class KeycloakAdminHttpGateway implements KeycloakAdminGateway {
 
     @Override
     public void setRealmEnabled(String realmSlug, boolean enabled) {
-        executeVoidWithClassification("setRealmEnabled(" + realmSlug + "," + enabled + ")", () -> restClient.put()
-                .uri("/admin/realms/{realm}", realmSlug)
-                .header(HttpHeaders.AUTHORIZATION, bearerToken())
-                .contentType(MediaType.APPLICATION_JSON)
-                .body(Map.of("enabled", enabled))
-                .retrieve()
-                .toBodilessEntity());
+        executeVoidWithClassification("setRealmEnabled(" + realmSlug + "," + enabled + ")", () -> {
+            Map<String, Object> existing = restClient.get()
+                    .uri("/admin/realms/{realm}", realmSlug)
+                    .header(HttpHeaders.AUTHORIZATION, bearerToken())
+                    .retrieve()
+                    .body(MAP_TYPE_REF);
+            if (existing == null) {
+                throw new KeycloakOperationException(
+                        "Realm not found in Keycloak: realm=" + realmSlug,
+                        404,
+                        false
+                );
+            }
+            Map<String, Object> updated = new LinkedHashMap<>(existing);
+            updated.put("enabled", enabled);
+            restClient.put()
+                    .uri("/admin/realms/{realm}", realmSlug)
+                    .header(HttpHeaders.AUTHORIZATION, bearerToken())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(updated)
+                    .retrieve()
+                    .toBodilessEntity();
+        });
     }
 
     @Override
@@ -301,11 +341,25 @@ public class KeycloakAdminHttpGateway implements KeycloakAdminGateway {
                             404,
                             false
                     ));
+            Map<String, Object> existing = restClient.get()
+                    .uri("/admin/realms/{realm}/clients/{id}", realmSlug, internalId)
+                    .header(HttpHeaders.AUTHORIZATION, bearerToken())
+                    .retrieve()
+                    .body(MAP_TYPE_REF);
+            if (existing == null) {
+                throw new KeycloakOperationException(
+                        "Client representation not found in Keycloak: realm=" + realmSlug + ", clientId=" + clientId,
+                        404,
+                        false
+                );
+            }
+            Map<String, Object> updated = new LinkedHashMap<>(existing);
+            updated.put("enabled", enabled);
             restClient.put()
                     .uri("/admin/realms/{realm}/clients/{id}", realmSlug, internalId)
                     .header(HttpHeaders.AUTHORIZATION, bearerToken())
                     .contentType(MediaType.APPLICATION_JSON)
-                    .body(Map.of("enabled", enabled))
+                    .body(updated)
                     .retrieve()
                     .toBodilessEntity();
         });

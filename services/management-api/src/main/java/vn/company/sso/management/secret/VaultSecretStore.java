@@ -1,12 +1,15 @@
 package vn.company.sso.management.secret;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Collections;
 import java.util.Iterator;
@@ -19,6 +22,8 @@ import java.util.Optional;
 public class VaultSecretStore implements SecretStore {
 
     private static final String VAULT_TOKEN_HEADER = "X-Vault-Token";
+    public static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(5);
+    public static final Duration READ_TIMEOUT = Duration.ofSeconds(10);
 
     private final RestClient restClient;
     private final VaultProperties properties;
@@ -27,12 +32,24 @@ public class VaultSecretStore implements SecretStore {
     private volatile String cachedAppRoleToken;
     private volatile Instant tokenExpiresAt = Instant.EPOCH;
 
+    @Autowired
+    public VaultSecretStore(VaultProperties properties) {
+        this(RestClient.builder().requestFactory(createTimeoutRequestFactory()), properties);
+    }
+
     public VaultSecretStore(RestClient.Builder restClientBuilder, VaultProperties properties) {
         this.properties = Objects.requireNonNull(properties, "properties must not be null");
         String baseUrl = stripTrailingSlashes(properties.getUri());
         this.restClient = Objects.requireNonNull(restClientBuilder, "restClientBuilder must not be null")
                 .baseUrl(baseUrl)
                 .build();
+    }
+
+    public static SimpleClientHttpRequestFactory createTimeoutRequestFactory() {
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(CONNECT_TIMEOUT);
+        factory.setReadTimeout(READ_TIMEOUT);
+        return factory;
     }
 
     @Override
@@ -95,6 +112,20 @@ public class VaultSecretStore implements SecretStore {
         }
     }
 
+    @Override
+    public void destroySecret(String path) {
+        String uriPath = kvMetadataPath(path);
+        try {
+            restClient.delete()
+                    .uri(uriPath)
+                    .header(VAULT_TOKEN_HEADER, resolveToken())
+                    .retrieve()
+                    .toBodilessEntity();
+        } catch (HttpClientErrorException.NotFound ignored) {
+            // Idempotent destroy
+        }
+    }
+
     private String resolveToken() {
         if (StringUtils.hasText(properties.getToken())) {
             return properties.getToken();
@@ -141,6 +172,14 @@ public class VaultSecretStore implements SecretStore {
     }
 
     private String kvDataPath(String rawPath) {
+        return buildKvPath("data", rawPath);
+    }
+
+    private String kvMetadataPath(String rawPath) {
+        return buildKvPath("metadata", rawPath);
+    }
+
+    private String buildKvPath(String segment, String rawPath) {
         if (!StringUtils.hasText(rawPath)) {
             throw new IllegalArgumentException("Vault secret path must not be blank");
         }
@@ -149,16 +188,19 @@ public class VaultSecretStore implements SecretStore {
         );
         String cleanPath = stripLeadingAndTrailingSlashes(rawPath);
         String mountDataPrefix = mount + "/data/";
+        String mountMetadataPrefix = mount + "/metadata/";
         String mountPrefix = mount + "/";
         if (cleanPath.startsWith(mountDataPrefix)) {
             cleanPath = cleanPath.substring(mountDataPrefix.length());
+        } else if (cleanPath.startsWith(mountMetadataPrefix)) {
+            cleanPath = cleanPath.substring(mountMetadataPrefix.length());
         } else if (cleanPath.startsWith(mountPrefix)) {
             cleanPath = cleanPath.substring(mountPrefix.length());
         }
         if (!StringUtils.hasText(cleanPath)) {
             throw new IllegalArgumentException("Vault secret path must not resolve to empty path");
         }
-        return "/v1/" + mount + "/data/" + cleanPath;
+        return "/v1/" + mount + "/" + segment + "/" + cleanPath;
     }
 
     private static String stripTrailingSlashes(String value) {

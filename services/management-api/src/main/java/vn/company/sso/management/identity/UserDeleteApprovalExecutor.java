@@ -15,17 +15,13 @@ import vn.company.sso.management.governance.ApprovalRequestEntity;
 import vn.company.sso.management.keycloak.KeycloakAdminGateway;
 import vn.company.sso.management.outbox.OutboxEventEntity;
 import vn.company.sso.management.outbox.OutboxService;
-import vn.company.sso.management.security.AdminBindingEntity;
-import vn.company.sso.management.security.AdminBindingRepository;
 import vn.company.sso.management.security.AdminPrincipal;
-import vn.company.sso.management.security.AdminRole;
 import vn.company.sso.management.security.CorrelationIdFilter;
 import vn.company.sso.management.tenant.TenantEntity;
 import vn.company.sso.management.tenant.TenantRepository;
 
 import java.time.Instant;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -35,7 +31,7 @@ public class UserDeleteApprovalExecutor implements ApprovalActionExecutor {
 
     private final IdentityRecordRepository identityRecordRepository;
     private final TenantRepository tenantRepository;
-    private final AdminBindingRepository adminBindingRepository;
+    private final TenantAdminGuard tenantAdminGuard;
     private final KeycloakAdminGateway keycloakAdminGateway;
     private final OutboxService outboxService;
     private final AuditService auditService;
@@ -45,7 +41,7 @@ public class UserDeleteApprovalExecutor implements ApprovalActionExecutor {
     public UserDeleteApprovalExecutor(
             IdentityRecordRepository identityRecordRepository,
             TenantRepository tenantRepository,
-            AdminBindingRepository adminBindingRepository,
+            TenantAdminGuard tenantAdminGuard,
             KeycloakAdminGateway keycloakAdminGateway,
             OutboxService outboxService,
             AuditService auditService,
@@ -54,7 +50,7 @@ public class UserDeleteApprovalExecutor implements ApprovalActionExecutor {
     ) {
         this.identityRecordRepository = Objects.requireNonNull(identityRecordRepository);
         this.tenantRepository = Objects.requireNonNull(tenantRepository);
-        this.adminBindingRepository = Objects.requireNonNull(adminBindingRepository);
+        this.tenantAdminGuard = Objects.requireNonNull(tenantAdminGuard);
         this.keycloakAdminGateway = Objects.requireNonNull(keycloakAdminGateway);
         this.outboxService = Objects.requireNonNull(outboxService);
         this.auditService = Objects.requireNonNull(auditService);
@@ -100,7 +96,7 @@ public class UserDeleteApprovalExecutor implements ApprovalActionExecutor {
             );
         }
 
-        if (isLastActiveTenantAdmin(user)) {
+        if (tenantAdminGuard.isLastActiveTenantAdmin(user.getTenantId(), user.getIssuer(), user.getSubject())) {
             auditService.record(new AuditRecordCmd(
                     correlationId,
                     request.getOperationId(),
@@ -128,51 +124,64 @@ public class UserDeleteApprovalExecutor implements ApprovalActionExecutor {
         keycloakAdminGateway.setUserEnabled(tenant.getSlug(), user.getSubject(), false);
         keycloakAdminGateway.revokeUserSessions(tenant.getSlug(), user.getSubject());
 
-        OutboxEventEntity outboxEvent = Objects.requireNonNull(transactionTemplate.execute(status -> {
-            Instant now = Instant.now();
-            IdentityRecordEntity managed = identityRecordRepository.findById(userId)
-                    .orElseThrow(() -> new NotFoundException("Identity not found: " + userId));
-            if (managed.isLegalHold()) {
-                throw new ConflictException(
-                        "LEGAL_HOLD: Identity " + managed.getEmployeeCode() + " is under legal hold"
+        OutboxEventEntity outboxEvent;
+        try {
+            outboxEvent = Objects.requireNonNull(transactionTemplate.execute(status -> {
+                Instant now = Instant.now();
+                IdentityRecordEntity managed = identityRecordRepository.findByIdForUpdate(userId)
+                        .orElseThrow(() -> new NotFoundException("Identity not found: " + userId));
+                if (managed.isLegalHold()) {
+                    throw new ConflictException(
+                            "LEGAL_HOLD: Identity " + managed.getEmployeeCode() + " is under legal hold"
+                    );
+                }
+                if (tenantAdminGuard.isLastActiveTenantAdmin(managed.getTenantId(), managed.getIssuer(), managed.getSubject())) {
+                    throw new ConflictException(
+                            "LAST_ADMIN: Cannot delete the last active TENANT_ADMIN of tenant " + managed.getTenantId()
+                    );
+                }
+                if (managed.getStatus() == IdentityStatus.DELETED) {
+                    throw new ConflictException("Identity " + managed.getEmployeeCode() + " is already DELETED");
+                }
+                managed.setStatus(IdentityStatus.DELETING);
+                managed.setUpdatedAt(now);
+                identityRecordRepository.saveAndFlush(managed);
+
+                Map<String, Object> payload = new LinkedHashMap<>();
+                payload.put("identityId", managed.getId().toString());
+                payload.put("tenantId", tenant.getId().toString());
+                payload.put("tenantSlug", tenant.getSlug());
+                payload.put("employeeCode", managed.getEmployeeCode());
+                payload.put("issuer", managed.getIssuer());
+                payload.put("subject", managed.getSubject());
+                payload.put("operationId", request.getOperationId());
+                payload.put("reason", "user_delete");
+
+                long floorVersion = Math.max(
+                        managed.getSourceVersion(),
+                        managed.getVersion() != null ? managed.getVersion() : 0L
                 );
+                long eventVersion = outboxService.nextEventVersionForSubject(
+                        managed.getIssuer(),
+                        managed.getSubject(),
+                        floorVersion
+                );
+                return outboxService.enqueueEvent(
+                        tenant.getId(),
+                        tenant.getSlug(),
+                        managed.getIssuer(),
+                        managed.getSubject(),
+                        "USER_DISABLED",
+                        eventVersion,
+                        payload
+                );
+            }));
+        } catch (ConflictException ex) {
+            if (user.getStatus() == IdentityStatus.ACTIVE) {
+                keycloakAdminGateway.setUserEnabled(tenant.getSlug(), user.getSubject(), true);
             }
-            if (managed.getStatus() == IdentityStatus.DELETED) {
-                throw new ConflictException("Identity " + managed.getEmployeeCode() + " is already DELETED");
-            }
-            managed.setStatus(IdentityStatus.DELETING);
-            managed.setUpdatedAt(now);
-            identityRecordRepository.saveAndFlush(managed);
-
-            Map<String, Object> payload = new LinkedHashMap<>();
-            payload.put("identityId", managed.getId().toString());
-            payload.put("tenantId", tenant.getId().toString());
-            payload.put("tenantSlug", tenant.getSlug());
-            payload.put("employeeCode", managed.getEmployeeCode());
-            payload.put("issuer", managed.getIssuer());
-            payload.put("subject", managed.getSubject());
-            payload.put("operationId", request.getOperationId());
-            payload.put("reason", "user_delete");
-
-            long floorVersion = Math.max(
-                    managed.getSourceVersion(),
-                    managed.getVersion() != null ? managed.getVersion() : 0L
-            );
-            long eventVersion = outboxService.nextEventVersionForSubject(
-                    managed.getIssuer(),
-                    managed.getSubject(),
-                    floorVersion
-            );
-            return outboxService.enqueueEvent(
-                    tenant.getId(),
-                    tenant.getSlug(),
-                    managed.getIssuer(),
-                    managed.getSubject(),
-                    "USER_DISABLED",
-                    eventVersion,
-                    payload
-            );
-        }));
+            throw ex;
+        }
 
         auditService.record(new AuditRecordCmd(
                 correlationId,
@@ -190,20 +199,6 @@ public class UserDeleteApprovalExecutor implements ApprovalActionExecutor {
                         "eventId", outboxEvent.getEventId()
                 ))
         ));
-    }
-
-    private boolean isLastActiveTenantAdmin(IdentityRecordEntity user) {
-        List<AdminBindingEntity> activeBindings = adminBindingRepository
-                .findAllByIssuerAndSubjectAndActiveTrue(user.getIssuer(), user.getSubject());
-        boolean isTenantAdmin = activeBindings.stream()
-                .anyMatch(b -> b.getRole() == AdminRole.TENANT_ADMIN
-                        && user.getTenantId().equals(b.getTenantId()));
-        if (!isTenantAdmin) {
-            return false;
-        }
-        return adminBindingRepository.countByTenantIdAndRoleAndActiveTrue(
-                user.getTenantId(), AdminRole.TENANT_ADMIN
-        ) <= 1;
     }
 
     private UUID parseUserId(String targetId) {

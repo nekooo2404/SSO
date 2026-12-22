@@ -2,7 +2,11 @@ package vn.company.sso.management.security;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
+import org.springframework.security.oauth2.core.oidc.user.OidcUser;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.stereotype.Component;
 import vn.company.sso.management.audit.AuditRecordCmd;
 import vn.company.sso.management.audit.AuditService;
@@ -31,15 +35,53 @@ public class AdminPrincipalResolver {
         this.objectMapper = objectMapper;
     }
 
+    public AdminPrincipal resolve(Authentication authentication) {
+        if (authentication == null) {
+            throw new ForbiddenException("Missing authentication principal");
+        }
+        if (authentication instanceof JwtAuthenticationToken jwtAuth) {
+            return resolve(jwtAuth.getToken());
+        }
+        if (authentication instanceof OAuth2AuthenticationToken oauth2Auth
+                && oauth2Auth.getPrincipal() instanceof OidcUser oidcUser) {
+            return resolve(oidcUser);
+        }
+        Object principal = authentication.getPrincipal();
+        if (principal instanceof Jwt jwt) {
+            return resolve(jwt);
+        }
+        if (principal instanceof OidcUser oidcUser) {
+            return resolve(oidcUser);
+        }
+        throw new ForbiddenException("Unsupported authentication principal");
+    }
+
+    public AdminPrincipal resolve(OidcUser oidcUser) {
+        if (oidcUser == null) {
+            throw new ForbiddenException("Missing OIDC user principal");
+        }
+        String issuer = oidcUser.getIssuer() != null
+                ? oidcUser.getIssuer().toString()
+                : oidcUser.getClaimAsString("iss");
+        String subject = oidcUser.getSubject();
+        Instant authTime = extractAuthTime(oidcUser.getClaim("auth_time"));
+        return resolveByClaims(issuer, subject, authTime);
+    }
+
     public AdminPrincipal resolve(Jwt jwt) {
         if (jwt == null) {
             throw new ForbiddenException("Missing JWT principal");
         }
         String issuer = jwt.getIssuer() != null ? jwt.getIssuer().toString() : jwt.getClaimAsString("iss");
         String subject = jwt.getSubject();
+        Instant authTime = extractAuthTime(jwt.getClaim("auth_time"));
+        return resolveByClaims(issuer, subject, authTime);
+    }
+
+    private AdminPrincipal resolveByClaims(String issuer, String subject, Instant authTime) {
         if (issuer == null || issuer.isBlank() || subject == null || subject.isBlank()) {
             recordDenied(issuer, subject, null, "ADMIN_AUTH", "ADMIN_BINDING", subject, null, "missing_iss_or_sub");
-            throw new ForbiddenException("JWT missing issuer or subject claim");
+            throw new ForbiddenException("Principal missing issuer or subject claim");
         }
 
         Optional<AdminBindingEntity> bindingOpt =
@@ -55,7 +97,6 @@ public class AdminPrincipalResolver {
             throw new ForbiddenException("TENANT_ADMIN binding is missing tenant_id");
         }
 
-        Instant authTime = extractAuthTime(jwt);
         return new AdminPrincipal(
                 binding.getIssuer(),
                 binding.getSubject(),
@@ -95,8 +136,7 @@ public class AdminPrincipalResolver {
         }
     }
 
-    private Instant extractAuthTime(Jwt jwt) {
-        Object claim = jwt.getClaim("auth_time");
+    private Instant extractAuthTime(Object claim) {
         if (claim == null) {
             return null;
         }
@@ -117,7 +157,7 @@ public class AdminPrincipalResolver {
                 }
             }
         }
-        return jwt.getClaimAsInstant("auth_time");
+        return null;
     }
 
     private void recordDenied(

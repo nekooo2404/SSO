@@ -1,15 +1,24 @@
 package vn.company.sso.management.config;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.OAuth2TokenValidator;
@@ -22,13 +31,26 @@ import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.server.resource.InvalidBearerTokenException;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationProvider;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.security.oauth2.server.resource.authentication.JwtIssuerAuthenticationManagerResolver;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.intercept.AuthorizationFilter;
+import org.springframework.security.web.authentication.HttpStatusEntryPoint;
+import org.springframework.security.web.authentication.logout.HttpStatusReturningLogoutSuccessHandler;
+import org.springframework.security.web.authentication.www.BasicAuthenticationFilter;
+import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.security.web.csrf.CsrfToken;
+import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
+import org.springframework.web.filter.OncePerRequestFilter;
 import vn.company.sso.management.audit.AuditService;
+import vn.company.sso.management.secret.SecretStore;
+import vn.company.sso.management.security.DynamicOidcClientRegistrationRepository;
 import vn.company.sso.management.security.HrmHmacFilter;
 import vn.company.sso.management.security.HrmHmacVerifier;
+import vn.company.sso.management.security.StepUpOAuth2AuthorizationRequestResolver;
+import vn.company.sso.management.tenant.TenantRepository;
 
+import java.io.IOException;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
@@ -68,27 +90,89 @@ public class SecurityConfig {
     }
 
     @Bean
+    public ClientRegistrationRepository clientRegistrationRepository(
+            SecurityProperties securityProperties,
+            TenantRepository tenantRepository,
+            SecretStore secretStore
+    ) {
+        return new DynamicOidcClientRegistrationRepository(securityProperties, tenantRepository, secretStore);
+    }
+
+    @Bean
     @Order(2)
     public SecurityFilterChain adminSecurityFilterChain(
             HttpSecurity http,
             SecurityProperties securityProperties,
-            JdbcTemplate jdbcTemplate
+            JdbcTemplate jdbcTemplate,
+            ClientRegistrationRepository clientRegistrationRepository
     ) throws Exception {
         JwtIssuerAuthenticationManagerResolver resolver =
                 buildMultiIssuerResolver(securityProperties, jdbcTemplate);
 
-        http.csrf(AbstractHttpConfigurer::disable)
-                .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+        StepUpOAuth2AuthorizationRequestResolver authorizationRequestResolver =
+                new StepUpOAuth2AuthorizationRequestResolver(clientRegistrationRepository, "/oauth2/authorization");
+
+        CookieCsrfTokenRepository csrfTokenRepository = CookieCsrfTokenRepository.withHttpOnlyFalse();
+        CsrfTokenRequestAttributeHandler csrfHandler = new CsrfTokenRequestAttributeHandler();
+        csrfHandler.setCsrfRequestAttributeName(null);
+
+        http.csrf(csrf -> csrf
+                        .csrfTokenRepository(csrfTokenRepository)
+                        .csrfTokenRequestHandler(csrfHandler)
+                        .ignoringRequestMatchers(request -> {
+                            String authHeader = request.getHeader(HttpHeaders.AUTHORIZATION);
+                            if (authHeader != null && authHeader.regionMatches(true, 0, "Bearer ", 0, 7)) {
+                                return true;
+                            }
+                            Authentication current = SecurityContextHolder.getContext().getAuthentication();
+                            return current instanceof JwtAuthenticationToken;
+                        })
+                )
+                .addFilterAfter(new CsrfCookieFilter(), BasicAuthenticationFilter.class)
+                .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED))
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
-                        .requestMatchers("/api/v1/admin/**", "/api/v1/auth/me").authenticated()
+                        .requestMatchers("/actuator/health", "/actuator/health/**", "/oauth2/**", "/login/oauth2/**").permitAll()
+                        .requestMatchers("/api/v1/admin/**", "/api/v1/auth/me", "/api/v1/auth/logout").authenticated()
                         .anyRequest().denyAll()
+                )
+                .exceptionHandling(ex -> ex
+                        .defaultAuthenticationEntryPointFor(
+                                new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED),
+                                request -> request.getRequestURI().startsWith("/api/")
+                        )
+                )
+                .oauth2Login(oauth2 -> oauth2
+                        .authorizationEndpoint(ae -> ae.authorizationRequestResolver(authorizationRequestResolver))
+                        .defaultSuccessUrl("/", true)
+                        .failureUrl("/?auth_error=1")
+                )
+                .logout(logout -> logout
+                        .logoutUrl("/api/v1/auth/logout")
+                        .invalidateHttpSession(true)
+                        .clearAuthentication(true)
+                        .deleteCookies("JSESSIONID", "XSRF-TOKEN")
+                        .logoutSuccessHandler(new HttpStatusReturningLogoutSuccessHandler(HttpStatus.OK))
                 )
                 .oauth2ResourceServer(oauth2 -> oauth2
                         .authenticationManagerResolver(resolver)
                 );
 
         return http.build();
+    }
+
+    private static final class CsrfCookieFilter extends OncePerRequestFilter {
+        @Override
+        protected void doFilterInternal(
+                HttpServletRequest request,
+                HttpServletResponse response,
+                FilterChain filterChain
+        ) throws ServletException, IOException {
+            CsrfToken csrfToken = (CsrfToken) request.getAttribute(CsrfToken.class.getName());
+            if (csrfToken != null) {
+                csrfToken.getToken();
+            }
+            filterChain.doFilter(request, response);
+        }
     }
 
     private JwtDecoder lazyHrmPlatformJwtDecoder(SecurityProperties securityProperties) {

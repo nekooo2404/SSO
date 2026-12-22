@@ -2,8 +2,7 @@ package vn.company.sso.management.governance;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -32,8 +31,8 @@ public class ApprovalController {
     }
 
     @GetMapping("/api/v1/auth/me")
-    public AdminMeResponse me(@AuthenticationPrincipal Jwt jwt) {
-        AdminPrincipal principal = adminPrincipalResolver.resolve(jwt);
+    public AdminMeResponse me(Authentication authentication) {
+        AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
         return new AdminMeResponse(
                 principal.issuer(),
                 principal.subject(),
@@ -46,8 +45,8 @@ public class ApprovalController {
     }
 
     @GetMapping("/api/v1/admin/approvals")
-    public List<ApprovalRequestResponse> listApprovals(@AuthenticationPrincipal Jwt jwt) {
-        AdminPrincipal viewer = adminPrincipalResolver.resolve(jwt);
+    public List<ApprovalRequestResponse> listApprovals(Authentication authentication) {
+        AdminPrincipal viewer = adminPrincipalResolver.resolve(authentication);
         return approvalService.listRequests(viewer).stream()
                 .map(ApprovalRequestResponse::from)
                 .toList();
@@ -57,9 +56,9 @@ public class ApprovalController {
     public ApprovalRequestResponse approve(
             @PathVariable("id") UUID id,
             @Valid @RequestBody ApprovalDecisionRequest body,
-            @AuthenticationPrincipal Jwt jwt
+            Authentication authentication
     ) {
-        AdminPrincipal approver = adminPrincipalResolver.resolve(jwt);
+        AdminPrincipal approver = adminPrincipalResolver.resolve(authentication);
         ApprovalRequestEntity updated = approvalService.approve(id, approver, body.expectedVersion(), body.reason());
         return ApprovalRequestResponse.from(updated);
     }
@@ -68,9 +67,9 @@ public class ApprovalController {
     public ApprovalRequestResponse reject(
             @PathVariable("id") UUID id,
             @Valid @RequestBody ApprovalDecisionRequest body,
-            @AuthenticationPrincipal Jwt jwt
+            Authentication authentication
     ) {
-        AdminPrincipal approver = adminPrincipalResolver.resolve(jwt);
+        AdminPrincipal approver = adminPrincipalResolver.resolve(authentication);
         ApprovalRequestEntity updated = approvalService.reject(id, approver, body.expectedVersion(), body.reason());
         return ApprovalRequestResponse.from(updated);
     }

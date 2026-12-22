@@ -184,6 +184,10 @@ public class TenantService {
         TenantEntity tenant = tenantRepository.findById(tenantId)
                 .orElseThrow(() -> new NotFoundException("Tenant not found: " + tenantId));
 
+        if (cmd.legalHold() != null) {
+            stepUpMfaGuard.requireFreshMfa(actor);
+        }
+
         if (tenant.getStatus() == TenantStatus.DELETED) {
             throw new ConflictException("Cannot update a DELETED tenant: " + tenantId);
         }

@@ -1001,6 +1001,54 @@ class AppRegistryTest {
                 .andExpect(status().isBadRequest());
     }
 
+    @Test
+    void offboardingRegisteredAppFinalizesCleanlyWithoutDeliveryDeadlockAndRejectsDraft() throws Exception {
+        // 1. REGISTERED app offboard -> NO delivery row for itself, finalizeOffboard completes 200 DELETED
+        ApplicationEntity registeredApp = registerAndApproveExemptApp(tenantA, tenantAdminA, "reg-off", "DEV");
+        assertThat(registeredApp.getStatus()).isEqualTo(AppStatus.REGISTERED);
+        reset(keycloakAdminGateway);
+
+        AppRegistryService.AppApprovalSubmission offSub = appRegistryService.requestOffboard(
+                tenantAdminA, registeredApp.getId(), registeredApp.getVersion(), "op-off-reg-" + shortId()
+        );
+        approvalService.approve(
+                offSub.approvalRequest().getId(),
+                securityApprover,
+                offSub.approvalRequest().getVersion(),
+                "Offboard never-deployed REGISTERED app"
+        );
+
+        verify(keycloakAdminGateway).setClientEnabled(tenantA.getSlug(), registeredApp.getClientId(), false);
+        OutboxEventEntity detachedEvent = outboxService.listOutboxEvents(tenantA.getId()).stream()
+                .filter(e -> "APP_DETACHED".equals(e.getEventType()) && registeredApp.getClientId().equals(e.getSubject()))
+                .findFirst()
+                .orElseThrow();
+        assertThat(outboxService.listDeliveries(detachedEvent.getEventId())).isEmpty();
+        assertThat(outboxService.areAllDeliveriesAcked(detachedEvent.getEventId())).isTrue();
+
+        AppRegistryService.FinalizeOffboardResult finalized =
+                appRegistryService.finalizeOffboard(tenantAdminA, registeredApp.getId());
+        assertThat(finalized.finalized()).isTrue();
+        assertThat(finalized.outcome()).isEqualTo("DELETED");
+        assertThat(applicationRepository.findById(registeredApp.getId()).orElseThrow().getStatus())
+                .isEqualTo(AppStatus.DELETED);
+
+        // 2. DRAFT app cannot be offboarded directly
+        AppRegistryService.AppApprovalSubmission draftSub = appRegistryService.requestRegisterApp(
+                tenantAdminA,
+                new AppRegistryService.RegisterAppCmd(
+                        tenantA.getId(), "draft-off", "DEV", tenantA.getSlug() + "-draft-off",
+                        "Draft Offboard App", "owner@a.vn", "draftoff.a.vn",
+                        List.of("https://draftoff.a.vn/cb"), null, null, true,
+                        List.of("10.20.10.16/32"), null, 443, "/health", false,
+                        "op-draft-off-" + shortId()
+                )
+        );
+        assertThatThrownBy(() -> appRegistryService.requestOffboard(
+                tenantAdminA, draftSub.app().getId(), draftSub.app().getVersion(), "op-bad-off-" + shortId()
+        )).isInstanceOf(ConflictException.class);
+    }
+
     private ApplicationEntity registerAndApproveExemptApp(
             TenantEntity tenant,
             AdminPrincipal requester,

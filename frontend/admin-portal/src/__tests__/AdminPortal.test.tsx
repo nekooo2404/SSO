@@ -661,4 +661,117 @@ describe("Custom Admin Portal", () => {
     expect(otherApproveBtn).toBeDisabled();
     expect(screen.queryByText(/Disabled by Separation of Duties/i)).not.toBeInTheDocument();
   });
+
+  it("App renders Sign-In card on 401 with platform and tenant slug login actions", async () => {
+    const assignSpy = vi.fn();
+    const originalLocation = window.location;
+    Object.defineProperty(window, "location", {
+      configurable: true,
+      value: { ...originalLocation, search: "?auth_error=1", assign: assignSpy }
+    });
+
+    try {
+      const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL) => {
+        if (String(input).includes("/api/v1/auth/me")) {
+          return Promise.resolve(jsonResponse({ error: "UNAUTHORIZED" }, 401));
+        }
+        return Promise.resolve(jsonResponse({}));
+      });
+      vi.stubGlobal("fetch", fetchMock);
+
+      const user = userEvent.setup();
+      render(<App />);
+
+      await waitFor(() => {
+        expect(screen.getByTestId("login-view")).toBeInTheDocument();
+      });
+      expect(screen.getByTestId("login-auth-error")).toBeInTheDocument();
+
+      await user.click(screen.getByTestId("login-platform-btn"));
+      expect(assignSpy).toHaveBeenCalledWith("/oauth2/authorization/platform");
+
+      await user.type(screen.getByTestId("tenant-slug-input"), "cty-b");
+      await user.click(screen.getByTestId("login-tenant-btn"));
+      expect(assignSpy).toHaveBeenCalledWith("/oauth2/authorization/cty-b");
+    } finally {
+      Object.defineProperty(window, "location", {
+        configurable: true,
+        value: originalLocation
+      });
+    }
+  });
+
+  it("App Step-Up MFA banner redirects to dynamic realm slug from issuer and Logout posts to /api/v1/auth/logout", async () => {
+    const assignSpy = vi.fn();
+    const originalLocation = window.location;
+    Object.defineProperty(window, "location", {
+      configurable: true,
+      value: { ...originalLocation, search: "", assign: assignSpy }
+    });
+
+    try {
+      const tenantUser: AdminMeResponse = {
+        ...CURRENT_USER,
+        issuer: "https://login.sso.local/realms/cty-b",
+        role: "TENANT_ADMIN",
+        tenantId: TENANT_ID,
+        global: false
+      };
+
+      const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.includes("/api/v1/auth/me")) {
+          return Promise.resolve(jsonResponse(tenantUser));
+        }
+        if (url.includes("/api/v1/auth/logout") && init?.method === "POST") {
+          return Promise.resolve(new Response(null, { status: 200 }));
+        }
+        if (url.includes("/api/v1/admin/dashboard/summary")) {
+          return Promise.resolve(jsonResponse(SAMPLE_SUMMARY));
+        }
+        if (url.includes("/api/v1/admin/approvals") && (!init?.method || init.method === "GET")) {
+          return Promise.resolve(jsonResponse(SAMPLE_APPROVALS));
+        }
+        if (url.includes("/approve") && init?.method === "POST") {
+          return Promise.resolve(jsonResponse({ error: "STEP_UP_REQUIRED", maxAge: 900 }, 403));
+        }
+        return Promise.resolve(jsonResponse([]));
+      });
+      vi.stubGlobal("fetch", fetchMock);
+
+      const user = userEvent.setup();
+      render(<App />);
+
+      await waitFor(() => {
+        expect(screen.getByTestId("session-badge")).toBeInTheDocument();
+      });
+
+      await user.click(screen.getByTestId("nav-approvals"));
+      await waitFor(() => {
+        expect(screen.getByTestId("approve-btn-op-other-02")).toBeEnabled();
+      });
+      await user.click(screen.getByTestId("approve-btn-op-other-02"));
+
+      await waitFor(() => {
+        expect(screen.getByTestId("step-up-reauth-btn")).toBeInTheDocument();
+      });
+      await user.click(screen.getByTestId("step-up-reauth-btn"));
+      expect(assignSpy).toHaveBeenCalledWith("/oauth2/authorization/cty-b?max_age=900");
+
+      await user.click(screen.getByTestId("logout-btn"));
+      await waitFor(() => {
+        expect(screen.getByTestId("login-view")).toBeInTheDocument();
+      });
+      expect(
+        fetchMock.mock.calls.some(
+          ([url, init]) => String(url).includes("/api/v1/auth/logout") && init?.method === "POST"
+        )
+      ).toBe(true);
+    } finally {
+      Object.defineProperty(window, "location", {
+        configurable: true,
+        value: originalLocation
+      });
+    }
+  });
 });

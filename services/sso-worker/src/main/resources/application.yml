@@ -17,6 +17,8 @@ spring:
     port: ${RABBITMQ_PORT:5672}
     username: ${RABBITMQ_DEFAULT_USER:sso_broker}
     password: ${RABBITMQ_DEFAULT_PASS:dev_rmq_change_me}
+    publisher-confirm-type: correlated
+    publisher-returns: true
 
 management:
   endpoints:

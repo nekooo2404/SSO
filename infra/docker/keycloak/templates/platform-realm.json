@@ -164,6 +164,7 @@
       "serviceAccountsEnabled": false,
       "fullScopeAllowed": false,
       "redirectUris": [
+        "https://admin.sso.local/login/oauth2/code/platform",
         "https://admin.sso.local/login/oauth2/code/admin-portal",
         "https://admin.sso.local/callback"
       ],

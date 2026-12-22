@@ -3,8 +3,7 @@ package vn.company.sso.management.identity;
 import jakarta.validation.Valid;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.core.Authentication;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -45,9 +44,9 @@ public class DevHrmSimulatorController {
     public ResponseEntity<HrmSyncResult> simulateHrmEvent(
             @Valid @RequestBody HrmIdentityEventRequest request,
             @RequestHeader(value = HrmHmacFilter.IDEMPOTENCY_KEY_HEADER, required = false) String idempotencyKey,
-            @AuthenticationPrincipal Jwt jwt
+            Authentication authentication
     ) {
-        AdminPrincipal principal = adminPrincipalResolver.resolve(jwt);
+        AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
         if (principal.role() != AdminRole.GLOBAL_ADMIN && principal.role() != AdminRole.TENANT_ADMIN) {
             throw new ForbiddenException("Role " + principal.role() + " cannot invoke dev HRM simulator");
         }

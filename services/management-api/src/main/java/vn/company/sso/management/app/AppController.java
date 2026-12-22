@@ -7,8 +7,7 @@ import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -45,9 +44,9 @@ public class AppController {
     @GetMapping
     public List<AppResponse> listApps(
             @RequestParam(value = "tenantId", required = false) UUID tenantId,
-            @AuthenticationPrincipal Jwt jwt
+            Authentication authentication
     ) {
-        AdminPrincipal principal = adminPrincipalResolver.resolve(jwt);
+        AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
         return appRegistryService.listApps(principal, tenantId).stream()
                 .map(this::toAppResponse)
                 .toList();
@@ -56,9 +55,9 @@ public class AppController {
     @PostMapping
     public ResponseEntity<AppApprovalResponse> registerApp(
             @Valid @RequestBody RegisterAppRequest request,
-            @AuthenticationPrincipal Jwt jwt
+            Authentication authentication
     ) {
-        AdminPrincipal principal = adminPrincipalResolver.resolve(jwt);
+        AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
         AppRegistryService.AppApprovalSubmission submission = appRegistryService.requestRegisterApp(
                 principal,
                 new AppRegistryService.RegisterAppCmd(
@@ -87,9 +86,9 @@ public class AppController {
     @PostMapping("/{id}/finalize-registration")
     public AppResponse finalizeRegistration(
             @PathVariable("id") UUID id,
-            @AuthenticationPrincipal Jwt jwt
+            Authentication authentication
     ) {
-        AdminPrincipal principal = adminPrincipalResolver.resolve(jwt);
+        AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
         ApplicationEntity updated = appRegistryService.finalizeRegistration(principal, id);
         return toAppResponse(appRegistryService.loadWithIpConfigs(updated));
     }
@@ -98,9 +97,9 @@ public class AppController {
     public AppResponse promotePilot(
             @PathVariable("id") UUID id,
             @Valid @RequestBody VersionRequest request,
-            @AuthenticationPrincipal Jwt jwt
+            Authentication authentication
     ) {
-        AdminPrincipal principal = adminPrincipalResolver.resolve(jwt);
+        AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
         ApplicationEntity updated = appRegistryService.promotePilot(principal, id, request.expectedVersion());
         return toAppResponse(appRegistryService.loadWithIpConfigs(updated));
     }
@@ -109,9 +108,9 @@ public class AppController {
     public AppResponse activate(
             @PathVariable("id") UUID id,
             @Valid @RequestBody VersionRequest request,
-            @AuthenticationPrincipal Jwt jwt
+            Authentication authentication
     ) {
-        AdminPrincipal principal = adminPrincipalResolver.resolve(jwt);
+        AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
         ApplicationEntity updated = appRegistryService.activate(principal, id, request.expectedVersion());
         return toAppResponse(appRegistryService.loadWithIpConfigs(updated));
     }
@@ -119,9 +118,9 @@ public class AppController {
     @PostMapping("/{id}/secret-handoff")
     public AppRegistryService.SecretHandoffResult secretHandoff(
             @PathVariable("id") UUID id,
-            @AuthenticationPrincipal Jwt jwt
+            Authentication authentication
     ) {
-        AdminPrincipal principal = adminPrincipalResolver.resolve(jwt);
+        AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
         return appRegistryService.secretHandoff(principal, id);
     }
 
@@ -129,9 +128,9 @@ public class AppController {
     public ResponseEntity<AppApprovalResponse> requestIpChange(
             @PathVariable("id") UUID id,
             @Valid @RequestBody IpChangeRequest request,
-            @AuthenticationPrincipal Jwt jwt
+            Authentication authentication
     ) {
-        AdminPrincipal principal = adminPrincipalResolver.resolve(jwt);
+        AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
         AppRegistryService.AppApprovalSubmission submission = appRegistryService.requestIpChange(
                 principal,
                 id,
@@ -152,9 +151,9 @@ public class AppController {
     public AppResponse cutoverIpConfig(
             @PathVariable("id") UUID id,
             @PathVariable("configId") UUID configId,
-            @AuthenticationPrincipal Jwt jwt
+            Authentication authentication
     ) {
-        AdminPrincipal principal = adminPrincipalResolver.resolve(jwt);
+        AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
         ApplicationEntity updated = appRegistryService.cutoverIpConfig(principal, id, configId);
         return toAppResponse(appRegistryService.loadWithIpConfigs(updated));
     }
@@ -163,9 +162,9 @@ public class AppController {
     public AppResponse rollbackIpConfig(
             @PathVariable("id") UUID id,
             @PathVariable("configId") UUID configId,
-            @AuthenticationPrincipal Jwt jwt
+            Authentication authentication
     ) {
-        AdminPrincipal principal = adminPrincipalResolver.resolve(jwt);
+        AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
         ApplicationEntity updated = appRegistryService.rollbackIpConfig(principal, id, configId);
         return toAppResponse(appRegistryService.loadWithIpConfigs(updated));
     }
@@ -174,9 +173,9 @@ public class AppController {
     public ResponseEntity<AppApprovalResponse> requestOffboard(
             @PathVariable("id") UUID id,
             @Valid @RequestBody OffboardRequest request,
-            @AuthenticationPrincipal Jwt jwt
+            Authentication authentication
     ) {
-        AdminPrincipal principal = adminPrincipalResolver.resolve(jwt);
+        AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
         AppRegistryService.AppApprovalSubmission submission = appRegistryService.requestOffboard(
                 principal, id, request.expectedVersion(), request.operationId()
         );
@@ -186,9 +185,9 @@ public class AppController {
     @PostMapping("/{id}/finalize-offboard")
     public ResponseEntity<FinalizeOffboardResponse> finalizeOffboard(
             @PathVariable("id") UUID id,
-            @AuthenticationPrincipal Jwt jwt
+            Authentication authentication
     ) {
-        AdminPrincipal principal = adminPrincipalResolver.resolve(jwt);
+        AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
         AppRegistryService.FinalizeOffboardResult result = appRegistryService.finalizeOffboard(principal, id);
         HttpStatus status = result.finalized() ? HttpStatus.OK : HttpStatus.ACCEPTED;
         return ResponseEntity.status(status).body(new FinalizeOffboardResponse(

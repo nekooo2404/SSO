@@ -189,6 +189,12 @@ class AdminApiClient {
     return this.request<AdminMeResponse>("/api/v1/auth/me");
   }
 
+  logout(): Promise<void> {
+    return this.request<void>("/api/v1/auth/logout", {
+      method: "POST"
+    });
+  }
+
   getDashboardSummary(): Promise<DashboardSummaryResponse> {
     return this.request<DashboardSummaryResponse>("/api/v1/admin/dashboard/summary");
   }

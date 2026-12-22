@@ -75,9 +75,11 @@ public class AppOffboardApprovalExecutor implements ApprovalActionExecutor {
                             + " does not match application tenant " + app.getTenantId()
             );
         }
-        if (app.getStatus() == AppStatus.DELETED || app.getStatus() == AppStatus.DETACHED) {
+        if (app.getStatus() != AppStatus.REGISTERED
+                && app.getStatus() != AppStatus.PILOT
+                && app.getStatus() != AppStatus.ACTIVE) {
             throw new ConflictException("Application " + app.getClientId()
-                    + " is already offboarded (status=" + app.getStatus() + ")");
+                    + " cannot be offboarded from status=" + app.getStatus());
         }
 
         TenantEntity tenant = tenantRepository.findById(app.getTenantId())
@@ -90,6 +92,14 @@ public class AppOffboardApprovalExecutor implements ApprovalActionExecutor {
             Instant now = Instant.now();
             ApplicationEntity managed = applicationRepository.findById(appId)
                     .orElseThrow(() -> new NotFoundException("Application not found: " + appId));
+            AppStatus previousStatus = managed.getStatus();
+            if (previousStatus != AppStatus.REGISTERED
+                    && previousStatus != AppStatus.PILOT
+                    && previousStatus != AppStatus.ACTIVE) {
+                throw new ConflictException("Application " + managed.getClientId()
+                        + " cannot be offboarded from status=" + previousStatus);
+            }
+            boolean wasDeployed = previousStatus == AppStatus.PILOT || previousStatus == AppStatus.ACTIVE;
 
             Map<String, Object> payload = new LinkedHashMap<>();
             payload.put("applicationId", managed.getId().toString());
@@ -107,7 +117,7 @@ public class AppOffboardApprovalExecutor implements ApprovalActionExecutor {
                     floorVersion
             );
 
-            // Enqueue APP_DETACHED before changing status to DETACHED so target app receives a delivery row
+            // Enqueue APP_DETACHED before changing status to DETACHED so deployed apps receive a delivery row
             OutboxEventEntity enqueued = outboxService.enqueueEvent(
                     tenant.getId(),
                     tenant.getSlug(),
@@ -118,8 +128,10 @@ public class AppOffboardApprovalExecutor implements ApprovalActionExecutor {
                     payload
             );
 
-            // Ensure target app always has a PENDING delivery row (even when offboarded from REGISTERED)
-            if (eventDeliveryRepository.findByEventIdAndApplicationId(enqueued.getEventId(), managed.getId()).isEmpty()) {
+            // Only create a PENDING delivery row for the target app when offboarding from PILOT or ACTIVE.
+            // A REGISTERED app was never enabled/deployed, so skipping prevents finalizeOffboard deadlock.
+            if (wasDeployed
+                    && eventDeliveryRepository.findByEventIdAndApplicationId(enqueued.getEventId(), managed.getId()).isEmpty()) {
                 eventDeliveryRepository.saveAndFlush(new EventDeliveryEntity(
                         UUID.randomUUID(),
                         enqueued.getEventId(),
