@@ -18,6 +18,7 @@ import vn.company.sso.management.config.GovernanceProperties;
 import vn.company.sso.management.exception.ConflictException;
 import vn.company.sso.management.exception.ForbiddenException;
 import vn.company.sso.management.exception.StepUpRequiredException;
+import vn.company.sso.management.keycloak.KeycloakAdminGateway;
 import vn.company.sso.management.secret.SecretStore;
 import vn.company.sso.management.security.AdminBindingEntity;
 import vn.company.sso.management.security.AdminBindingRepository;
@@ -94,6 +95,9 @@ class GovernanceSecurityTest {
 
     @MockitoBean
     private SecretStore secretStore;
+
+    @MockitoBean
+    private KeycloakAdminGateway keycloakAdminGateway;
 
     @Test
     void tenantAdminCrossTenantAccessThrowsForbiddenAndPersistsDeniedAuditLog() {
@@ -484,11 +488,20 @@ class GovernanceSecurityTest {
                 AdminRole.SECURITY_APPROVER, null, Instant.now().minusSeconds(30)
         );
 
+        UUID userA1Id = UUID.randomUUID();
+        Timestamp nowTs = Timestamp.from(Instant.now());
+        jdbcTemplate.update(
+                "INSERT INTO identity_records (id, tenant_id, employee_code, issuer, subject, email, full_name, identity_source, source_version, status, legal_hold, version, created_at, updated_at) " +
+                        "VALUES (?, ?, ?, ?, ?, 'u-a1@company.vn', 'User A1', 'HRM', 1, 'ACTIVE', FALSE, 0, ?, ?)",
+                userA1Id, tenantA, "EMP-A1-" + userA1Id.toString().substring(0, 8),
+                "https://login.sso.local/realms/a", "sub-a1-" + userA1Id, nowTs, nowTs
+        );
+
         ApprovalRequestEntity reqA = approvalService.submitRequest(
-                taAPrincipal, ActionType.USER_DELETE, tenantA, "user-a1", "{}", "op-del-a-" + UUID.randomUUID()
+                taAPrincipal, ActionType.USER_DELETE, tenantA, userA1Id.toString(), "{}", "op-del-a-" + UUID.randomUUID()
         );
         ApprovalRequestEntity reqB = approvalService.submitRequest(
-                taBPrincipal, ActionType.USER_DELETE, tenantB, "user-b1", "{}", "op-del-b-" + UUID.randomUUID()
+                taBPrincipal, ActionType.USER_DELETE, tenantB, UUID.randomUUID().toString(), "{}", "op-del-b-" + UUID.randomUUID()
         );
 
         // Tenant A admin listing approvals only sees tenant A's requests
@@ -509,11 +522,11 @@ class GovernanceSecurityTest {
         assertThatThrownBy(() -> approvalService.approve(reqA.getId(), taBPrincipal, reqA.getVersion(), "cross tenant"))
                 .isInstanceOf(ForbiddenException.class);
 
-        // Second Tenant A admin CAN approve Tenant A's USER_DELETE
+        // Second Tenant A admin CAN approve Tenant A's USER_DELETE (executes UserDeleteApprovalExecutor)
         ApprovalRequestEntity approvedA = approvalService.approve(
                 reqA.getId(), taA2Principal, reqA.getVersion(), "same tenant peer approved"
         );
-        assertThat(approvedA.getStatus()).isEqualTo(ApprovalStatus.APPROVED);
+        assertThat(approvedA.getStatus()).isEqualTo(ApprovalStatus.EXECUTED);
 
         // Reject flow via controller
         mockMvc.perform(post("/api/v1/admin/approvals/{id}/reject", reqB.getId())

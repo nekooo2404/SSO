@@ -10,6 +10,8 @@ public interface AdminBindingRepository extends JpaRepository<AdminBindingEntity
 
     Optional<AdminBindingEntity> findByIssuerAndSubjectAndActiveTrue(String issuer, String subject);
 
+    List<AdminBindingEntity> findAllByIssuerAndSubjectAndActiveTrue(String issuer, String subject);
+
     long countByTenantIdAndRoleAndActiveTrue(UUID tenantId, AdminRole role);
 
     List<AdminBindingEntity> findByTenantIdAndActiveTrue(UUID tenantId);
