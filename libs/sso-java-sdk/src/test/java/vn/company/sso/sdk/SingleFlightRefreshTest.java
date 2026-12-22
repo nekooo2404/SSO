@@ -1,0 +1,247 @@
+package vn.company.sso.sdk;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import vn.company.sso.sdk.bff.RealActivityTracker;
+import vn.company.sso.sdk.bff.RefreshOutcome;
+import vn.company.sso.sdk.bff.SingleFlightRefreshCoordinator;
+import vn.company.sso.sdk.bff.SsoSessionRecord;
+import vn.company.sso.sdk.bff.TokenRefreshException;
+import vn.company.sso.sdk.bff.TokenRefreshResult;
+import vn.company.sso.sdk.bff.TokenRefresher;
+import vn.company.sso.sdk.config.SsoSdkProperties;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class SingleFlightRefreshTest {
+
+    private SsoSdkProperties properties;
+    private RealActivityTracker activityTracker;
+    private Instant baseTime;
+
+    @BeforeEach
+    void setUp() {
+        baseTime = Instant.parse("2026-12-22T09:00:00Z");
+        properties = new SsoSdkProperties();
+        properties.setAppIdleTimeout(Duration.ofMinutes(30));
+        properties.setRefreshWindowMin(Duration.ofSeconds(30));
+        properties.setRefreshWindowMax(Duration.ofSeconds(60));
+        properties.setCircuitBreakerFailureThreshold(3);
+        properties.setCircuitBreakerOpenDuration(Duration.ofSeconds(30));
+        activityTracker = new RealActivityTracker();
+    }
+
+    @Test
+    void freshSessionOutsidePreExpiryWindowReturnsUseCurrentWithoutRefreshing() {
+        AtomicInteger refreshCalls = new AtomicInteger();
+        TokenRefresher refresher = (sid, rt) -> {
+            refreshCalls.incrementAndGet();
+            return new TokenRefreshResult("new-at", baseTime.plusSeconds(600), "new-rt");
+        };
+        SingleFlightRefreshCoordinator coordinator =
+                new SingleFlightRefreshCoordinator(properties, activityTracker, refresher);
+
+        activityTracker.recordActivity("sess-fresh", false, baseTime);
+        SsoSessionRecord session = new SsoSessionRecord(
+                "sess-fresh", "sub-1", "at-1", baseTime.plusSeconds(180), "rt-1", baseTime);
+
+        RefreshOutcome outcome = coordinator.ensureFreshSession("sess-fresh", session, baseTime);
+        assertEquals(RefreshOutcome.Status.USE_CURRENT, outcome.status());
+        assertEquals("at-1", outcome.session().accessToken());
+        assertEquals(0, refreshCalls.get());
+    }
+
+    @Test
+    void tenConcurrentThreadsInPreExpiryWindowInvokeTokenRefresherExactlyOnce() throws Exception {
+        AtomicInteger refreshCalls = new AtomicInteger();
+        TokenRefresher refresher = (sid, rt) -> {
+            refreshCalls.incrementAndGet();
+            try {
+                Thread.sleep(60);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return new TokenRefreshResult("at-refreshed", baseTime.plusSeconds(300), "rt-refreshed");
+        };
+
+        SingleFlightRefreshCoordinator coordinator =
+                new SingleFlightRefreshCoordinator(properties, activityTracker, refresher);
+
+        String sessionId = "sess-concurrent";
+        activityTracker.recordActivity(sessionId, false, baseTime);
+        // Expires in 20s -> guaranteed inside [30s, 60s] pre-expiry refresh window
+        SsoSessionRecord expiringSession = new SsoSessionRecord(
+                sessionId, "sub-1", "at-old", baseTime.plusSeconds(20), "rt-old", baseTime.minusSeconds(280));
+
+        int threads = 10;
+        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        CountDownLatch ready = new CountDownLatch(threads);
+        CountDownLatch start = new CountDownLatch(1);
+        List<Callable<RefreshOutcome>> tasks = new ArrayList<>();
+        for (int i = 0; i < threads; i++) {
+            tasks.add(() -> {
+                ready.countDown();
+                start.await(5, TimeUnit.SECONDS);
+                return coordinator.ensureFreshSession(sessionId, expiringSession, baseTime);
+            });
+        }
+
+        List<Future<RefreshOutcome>> futures = new ArrayList<>();
+        for (Callable<RefreshOutcome> task : tasks) {
+            futures.add(pool.submit(task));
+        }
+        assertTrue(ready.await(5, TimeUnit.SECONDS));
+        start.countDown();
+
+        for (Future<RefreshOutcome> future : futures) {
+            RefreshOutcome outcome = future.get(10, TimeUnit.SECONDS);
+            assertEquals(RefreshOutcome.Status.REFRESHED, outcome.status());
+            assertNotNull(outcome.session());
+            assertEquals("at-refreshed", outcome.session().accessToken());
+            assertEquals("rt-refreshed", outcome.session().refreshToken());
+        }
+        pool.shutdownNow();
+
+        assertEquals(1, refreshCalls.get(), "10 concurrent threads must issue exactly 1 refresh call");
+    }
+
+    @Test
+    void backgroundPollingDoesNotExtendAppIdleTimeoutAndLocksAfter30Minutes() {
+        AtomicInteger refreshCalls = new AtomicInteger();
+        TokenRefresher refresher = (sid, rt) -> {
+            refreshCalls.incrementAndGet();
+            return new TokenRefreshResult("at-new", baseTime.plus(Duration.ofMinutes(35)), "rt-new");
+        };
+        SingleFlightRefreshCoordinator coordinator =
+                new SingleFlightRefreshCoordinator(properties, activityTracker, refresher);
+
+        String sessionId = "sess-idle";
+        // Real user activity at t=0
+        activityTracker.recordActivity(sessionId, false, baseTime);
+        // Background polling at t=10m, 20m, 29m must NOT extend lastActivity
+        activityTracker.recordActivity(sessionId, true, baseTime.plus(Duration.ofMinutes(10)));
+        activityTracker.recordActivity(sessionId, true, baseTime.plus(Duration.ofMinutes(20)));
+        activityTracker.recordActivity(sessionId, true, baseTime.plus(Duration.ofMinutes(29)));
+
+        assertFalse(activityTracker.isIdleExpired(sessionId, Duration.ofMinutes(30), baseTime.plus(Duration.ofMinutes(29))));
+        assertTrue(activityTracker.isIdleExpired(sessionId, Duration.ofMinutes(30), baseTime.plus(Duration.ofMinutes(30)).plusSeconds(1)));
+
+        Instant afterIdle = baseTime.plus(Duration.ofMinutes(30)).plusSeconds(1);
+        SsoSessionRecord session = new SsoSessionRecord(
+                sessionId, "sub-1", "at-1", afterIdle.plusSeconds(15), "rt-1", baseTime);
+
+        RefreshOutcome outcome = coordinator.ensureFreshSession(sessionId, session, afterIdle);
+        assertEquals(RefreshOutcome.Status.IDLE_LOCKED, outcome.status());
+        assertEquals(0, refreshCalls.get(), "Idle-locked session must never refresh in background");
+
+        // Verify real user activity DOES extend idle timeout
+        String activeSessionId = "sess-active";
+        activityTracker.recordActivity(activeSessionId, false, baseTime);
+        activityTracker.recordActivity(activeSessionId, false, baseTime.plus(Duration.ofMinutes(20)));
+        assertFalse(activityTracker.isIdleExpired(activeSessionId, Duration.ofMinutes(30), baseTime.plus(Duration.ofMinutes(45))));
+    }
+
+    @Test
+    void permanentInvalidGrantRevokesSessionAndReturnsReauthRequiredWithoutBlindRetry() {
+        AtomicInteger refreshCalls = new AtomicInteger();
+        List<String> revokedCallbacks = new ArrayList<>();
+        TokenRefresher refresher = (sid, rt) -> {
+            refreshCalls.incrementAndGet();
+            throw TokenRefreshException.invalidGrant("Refresh token expired or revoked");
+        };
+        SingleFlightRefreshCoordinator coordinator =
+                new SingleFlightRefreshCoordinator(properties, activityTracker, refresher, revokedCallbacks::add);
+
+        String sessionId = "sess-revoked";
+        activityTracker.recordActivity(sessionId, false, baseTime);
+        SsoSessionRecord session = new SsoSessionRecord(
+                sessionId, "sub-1", "at-old", baseTime.plusSeconds(15), "rt-dead", baseTime.minus(Duration.ofMinutes(5)));
+
+        RefreshOutcome first = coordinator.ensureFreshSession(sessionId, session, baseTime);
+        assertEquals(RefreshOutcome.Status.REAUTH_REQUIRED, first.status());
+        assertEquals(1, refreshCalls.get());
+        assertTrue(coordinator.isSessionRevoked(sessionId));
+        assertEquals(List.of(sessionId), revokedCallbacks);
+
+        // Second attempt must NOT blindly retry TokenRefresher
+        RefreshOutcome second = coordinator.ensureFreshSession(sessionId, session, baseTime.plusSeconds(2));
+        assertEquals(RefreshOutcome.Status.REAUTH_REQUIRED, second.status());
+        assertEquals(1, refreshCalls.get(), "Permanent invalid_grant must not blindly retry");
+    }
+
+    @Test
+    void transient503PreservesUnexpiredTokenFails503WhenExpiredAndOpensCircuitBreaker() {
+        AtomicInteger refreshCalls = new AtomicInteger();
+        AtomicBoolean healthy = new AtomicBoolean(false);
+        TokenRefresher refresher = (sid, rt) -> {
+            int attempt = refreshCalls.incrementAndGet();
+            if (!healthy.get()) {
+                int status = attempt == 3 ? 429 : 503;
+                throw TokenRefreshException.transientError(status, "temporarily_unavailable", "SSO overloaded");
+            }
+            return new TokenRefreshResult("at-recovered", baseTime.plusSeconds(600), "rt-recovered");
+        };
+        SingleFlightRefreshCoordinator coordinator =
+                new SingleFlightRefreshCoordinator(properties, activityTracker, refresher);
+
+        String sid = "sess-transient";
+        activityTracker.recordActivity(sid, false, baseTime);
+
+        // Failure 1: unexpired access token -> preserves old token (USE_CURRENT)
+        SsoSessionRecord unexpired = new SsoSessionRecord(
+                sid, "sub-1", "at-still-valid", baseTime.plusSeconds(20), "rt-1", baseTime.minus(Duration.ofMinutes(4)));
+        RefreshOutcome out1 = coordinator.ensureFreshSession(sid, unexpired, baseTime);
+        assertEquals(RefreshOutcome.Status.USE_CURRENT, out1.status());
+        assertEquals("at-still-valid", out1.session().accessToken());
+        assertEquals(1, refreshCalls.get());
+
+        // Failure 2: expired access token -> returns TEMPORARILY_UNAVAILABLE_503
+        SsoSessionRecord expired = new SsoSessionRecord(
+                sid, "sub-1", "at-expired", baseTime.minusSeconds(5), "rt-1", baseTime.minus(Duration.ofMinutes(5)));
+        RefreshOutcome out2 = coordinator.ensureFreshSession(sid, expired, baseTime);
+        assertEquals(RefreshOutcome.Status.TEMPORARILY_UNAVAILABLE_503, out2.status());
+        assertEquals(2, refreshCalls.get());
+
+        // Failure 3: reaches threshold (3) -> opens circuit breaker
+        RefreshOutcome out3 = coordinator.ensureFreshSession(sid, expired, baseTime);
+        assertEquals(RefreshOutcome.Status.TEMPORARILY_UNAVAILABLE_503, out3.status());
+        assertEquals(3, refreshCalls.get());
+        assertTrue(coordinator.isCircuitOpen(baseTime.plusSeconds(1)));
+
+        // While circuit is OPEN: zero calls to TokenRefresher; unexpired -> USE_CURRENT, expired -> 503
+        Instant duringOpen = baseTime.plusSeconds(5);
+        RefreshOutcome out4 = coordinator.ensureFreshSession(sid, unexpired, duringOpen);
+        assertEquals(RefreshOutcome.Status.USE_CURRENT, out4.status());
+        assertEquals(3, refreshCalls.get());
+
+        RefreshOutcome out5 = coordinator.ensureFreshSession(sid, expired, duringOpen);
+        assertEquals(RefreshOutcome.Status.TEMPORARILY_UNAVAILABLE_503, out5.status());
+        assertEquals(3, refreshCalls.get());
+
+        // After open duration (30s) and SSO recovers -> half-open probe succeeds and closes circuit
+        healthy.set(true);
+        Instant afterOpen = baseTime.plusSeconds(31);
+        activityTracker.recordActivity(sid, false, afterOpen);
+        RefreshOutcome out6 = coordinator.ensureFreshSession(sid, expired, afterOpen);
+        assertEquals(RefreshOutcome.Status.REFRESHED, out6.status());
+        assertEquals("at-recovered", out6.session().accessToken());
+        assertEquals(4, refreshCalls.get());
+        assertFalse(coordinator.isCircuitOpen(afterOpen));
+    }
+}
