@@ -759,7 +759,7 @@ class GovernanceSecurityTest {
         Timestamp now = Timestamp.from(Instant.now());
         jdbcTemplate.update(
                 "INSERT INTO tenants (id, slug, display_name, isolation_mode, issuer_url, status, legal_hold, version, created_at, updated_at) " +
-                        "VALUES (?, ?, ?, 'REALM', ?, 'ACTIVE', FALSE, 0, ?, ?)",
+                        "VALUES (?, ?, ?, 'LOGICAL_REALM', ?, 'ACTIVE', FALSE, 0, ?, ?)",
                 id, slug, "Tenant " + slug, "https://login.sso.local/realms/" + slug, now, now
         );
         return id;

@@ -25,3 +25,12 @@ sso:
     uri: http://127.0.0.1:18200
     mount: secret
     token: test-vault-token
+  keycloak:
+    base-url: http://127.0.0.1:18080
+    public-base-url: https://login.sso.local
+    token-realm: master
+    admin-secret-path: sso/keycloak/admin
+    reconcile-fixed-delay-ms: 3600000
+    reconcile-initial-delay-ms: 3600000
+    reconcile-max-attempts: 5
+    reconcile-backoff-seconds: 0

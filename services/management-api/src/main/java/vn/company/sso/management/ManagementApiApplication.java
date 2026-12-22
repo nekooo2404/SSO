@@ -3,12 +3,20 @@ package vn.company.sso.management;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.scheduling.annotation.EnableScheduling;
 import vn.company.sso.management.config.GovernanceProperties;
 import vn.company.sso.management.config.SecurityProperties;
+import vn.company.sso.management.keycloak.KeycloakProperties;
 import vn.company.sso.management.secret.VaultProperties;
 
 @SpringBootApplication
-@EnableConfigurationProperties({GovernanceProperties.class, SecurityProperties.class, VaultProperties.class})
+@EnableScheduling
+@EnableConfigurationProperties({
+        GovernanceProperties.class,
+        SecurityProperties.class,
+        VaultProperties.class,
+        KeycloakProperties.class
+})
 public class ManagementApiApplication {
 
     public static void main(String[] args) {

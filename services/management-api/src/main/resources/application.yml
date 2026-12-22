@@ -39,3 +39,12 @@ sso:
     token: ${VAULT_TOKEN:}
     role-id: ${VAULT_ROLE_ID:}
     secret-id: ${VAULT_SECRET_ID:}
+  keycloak:
+    base-url: ${KEYCLOAK_INTERNAL_URL:http://127.0.0.1:8080}
+    public-base-url: ${KEYCLOAK_PUBLIC_URL:https://login.sso.local}
+    token-realm: ${KEYCLOAK_TOKEN_REALM:master}
+    admin-secret-path: ${KEYCLOAK_ADMIN_SECRET_PATH:sso/keycloak/admin}
+    reconcile-fixed-delay-ms: ${SSO_RECONCILE_FIXED_DELAY_MS:30000}
+    reconcile-initial-delay-ms: ${SSO_RECONCILE_INITIAL_DELAY_MS:30000}
+    reconcile-max-attempts: ${SSO_RECONCILE_MAX_ATTEMPTS:5}
+    reconcile-backoff-seconds: ${SSO_RECONCILE_BACKOFF_SECONDS:30}

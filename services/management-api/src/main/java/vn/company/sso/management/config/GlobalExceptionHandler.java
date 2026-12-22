@@ -13,6 +13,7 @@ import vn.company.sso.management.exception.ConflictException;
 import vn.company.sso.management.exception.ForbiddenException;
 import vn.company.sso.management.exception.NotFoundException;
 import vn.company.sso.management.exception.StepUpRequiredException;
+import vn.company.sso.management.keycloak.KeycloakOperationException;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -60,6 +61,19 @@ public class GlobalExceptionHandler {
     public ResponseEntity<Map<String, Object>> handleBadRequest(Exception ex) {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                 .body(Map.of("error", "BAD_REQUEST", "message", safeMessage(ex)));
+    }
+
+    @ExceptionHandler(UnsupportedOperationException.class)
+    public ResponseEntity<Map<String, Object>> handleUnsupported(UnsupportedOperationException ex) {
+        return ResponseEntity.status(HttpStatus.NOT_IMPLEMENTED)
+                .body(Map.of("error", "NOT_IMPLEMENTED", "message", safeMessage(ex)));
+    }
+
+    @ExceptionHandler(KeycloakOperationException.class)
+    public ResponseEntity<Map<String, Object>> handleKeycloakError(KeycloakOperationException ex) {
+        HttpStatus status = ex.isRetryable() ? HttpStatus.SERVICE_UNAVAILABLE : HttpStatus.BAD_GATEWAY;
+        return ResponseEntity.status(status)
+                .body(Map.of("error", "KEYCLOAK_ERROR", "message", safeMessage(ex)));
     }
 
     private String safeMessage(Exception ex) {
