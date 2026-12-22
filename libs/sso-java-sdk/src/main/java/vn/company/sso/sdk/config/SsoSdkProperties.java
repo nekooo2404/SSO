@@ -34,6 +34,9 @@ public class SsoSdkProperties {
     private int circuitBreakerFailureThreshold = 3;
     private Duration circuitBreakerOpenDuration = Duration.ofSeconds(30);
 
+    private Duration permissionCacheTtl = Duration.ofMinutes(1);
+    private Duration logoutTokenMaxAge = Duration.ofMinutes(5);
+
     public Set<String> getTrustedIssuers() {
         return trustedIssuers;
     }
@@ -180,6 +183,22 @@ public class SsoSdkProperties {
 
     public void setCircuitBreakerOpenDuration(Duration circuitBreakerOpenDuration) {
         this.circuitBreakerOpenDuration = requirePositive(circuitBreakerOpenDuration, "circuitBreakerOpenDuration");
+    }
+
+    public Duration getPermissionCacheTtl() {
+        return permissionCacheTtl;
+    }
+
+    public void setPermissionCacheTtl(Duration permissionCacheTtl) {
+        this.permissionCacheTtl = requirePositive(permissionCacheTtl, "permissionCacheTtl");
+    }
+
+    public Duration getLogoutTokenMaxAge() {
+        return logoutTokenMaxAge;
+    }
+
+    public void setLogoutTokenMaxAge(Duration logoutTokenMaxAge) {
+        this.logoutTokenMaxAge = requirePositive(logoutTokenMaxAge, "logoutTokenMaxAge");
     }
 
     private static Duration requireNonNegative(Duration duration, String name) {
