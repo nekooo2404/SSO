@@ -1,8 +1,9 @@
+server:
+  port: ${SERVER_PORT:8082}
+
 spring:
   application:
     name: sso-worker
-  main:
-    web-application-type: none
   task:
     scheduling:
       pool:
@@ -16,6 +17,12 @@ spring:
     port: ${RABBITMQ_PORT:5672}
     username: ${RABBITMQ_DEFAULT_USER:sso_broker}
     password: ${RABBITMQ_DEFAULT_PASS:dev_rmq_change_me}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
 
 sso:
   worker:

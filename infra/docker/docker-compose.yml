@@ -143,12 +143,97 @@ services:
       keycloak:
         condition: service_healthy
     networks:
-      - sso-edge
+      sso-edge:
+        aliases:
+          - login.sso.local
     healthcheck:
       test: ["CMD-SHELL", "nginx -t > /dev/null 2>&1"]
       interval: 10s
       timeout: 5s
       retries: 5
+
+  management-api:
+    build:
+      context: ../..
+      dockerfile: services/management-api/Dockerfile
+    container_name: sso-management-api
+    environment:
+      SPRING_PROFILES_ACTIVE: dev
+      SPRING_DATASOURCE_URL: jdbc:postgresql://sso-postgres:5432/management
+      SPRING_DATASOURCE_USERNAME: ${MGMT_DB_USER:-mgmt_user}
+      SPRING_DATASOURCE_PASSWORD: ${MGMT_DB_PASSWORD:-dev_mgmt_db_change_me}
+      SSO_VAULT_URI: http://sso-vault:8200
+      SSO_VAULT_TOKEN: ${VAULT_DEV_ROOT_TOKEN:-dev-root-token-change-me}
+      SSO_KEYCLOAK_BASE_URL: http://sso-keycloak:8080
+      SSO_KEYCLOAK_PUBLIC_BASE_URL: https://login.sso.local
+      SSO_SECURITY_PLATFORM_ISSUER: https://login.sso.local/realms/platform
+    ports:
+      - "127.0.0.1:8081:8081"
+    volumes:
+      - ./certs/sso.crt:/certs/sso.crt:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      vault:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+      nginx:
+        condition: service_healthy
+    networks:
+      - sso-edge
+      - sso-internal
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8081/actuator/health | grep -q '\"status\":\"UP\"'"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  sso-worker:
+    build:
+      context: ../..
+      dockerfile: services/sso-worker/Dockerfile
+    container_name: sso-worker
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://sso-postgres:5432/management
+      SPRING_DATASOURCE_USERNAME: ${MGMT_DB_USER:-mgmt_user}
+      SPRING_DATASOURCE_PASSWORD: ${MGMT_DB_PASSWORD:-dev_mgmt_db_change_me}
+      SPRING_RABBITMQ_HOST: sso-rabbitmq
+      SPRING_RABBITMQ_PORT: 5672
+      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_DEFAULT_USER:-sso_broker}
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_DEFAULT_PASS:-dev_rmq_change_me}
+    ports:
+      - "127.0.0.1:8082:8082"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      management-api:
+        condition: service_healthy
+    networks:
+      - sso-internal
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8082/actuator/health | grep -q '\"status\":\"UP\"'"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  admin-portal:
+    build:
+      context: ../../frontend/admin-portal
+      dockerfile: Dockerfile
+    container_name: sso-admin-portal
+    networks:
+      - sso-edge
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:80/ > /dev/null 2>&1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
 
 networks:
   sso-edge:
