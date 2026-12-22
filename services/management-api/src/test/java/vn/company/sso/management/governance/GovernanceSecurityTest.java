@@ -1,0 +1,559 @@
+package vn.company.sso.management.governance;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+import vn.company.sso.management.audit.AuditLogEntity;
+import vn.company.sso.management.audit.AuditLogRepository;
+import vn.company.sso.management.audit.AuditService;
+import vn.company.sso.management.config.GovernanceProperties;
+import vn.company.sso.management.exception.ConflictException;
+import vn.company.sso.management.exception.ForbiddenException;
+import vn.company.sso.management.exception.StepUpRequiredException;
+import vn.company.sso.management.secret.SecretStore;
+import vn.company.sso.management.security.AdminBindingEntity;
+import vn.company.sso.management.security.AdminBindingRepository;
+import vn.company.sso.management.security.AdminPrincipal;
+import vn.company.sso.management.security.AdminPrincipalResolver;
+import vn.company.sso.management.security.AdminRole;
+import vn.company.sso.management.security.CorrelationIdFilter;
+import vn.company.sso.management.security.HrmHmacVerifier;
+import vn.company.sso.management.security.StepUpMfaGuard;
+
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import java.nio.charset.StandardCharsets;
+import java.sql.Timestamp;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.Base64;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@ActiveProfiles("test")
+class GovernanceSecurityTest {
+
+    private static final String PLATFORM_ISS = "https://login.sso.local/realms/platform";
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private AdminBindingRepository adminBindingRepository;
+
+    @Autowired
+    private AdminPrincipalResolver adminPrincipalResolver;
+
+    @Autowired
+    private ApprovalRequestRepository approvalRequestRepository;
+
+    @Autowired
+    private OperationRepository operationRepository;
+
+    @Autowired
+    private ApprovalService approvalService;
+
+    @Autowired
+    private AuditService auditService;
+
+    @Autowired
+    private AuditLogRepository auditLogRepository;
+
+    @MockitoBean
+    private SecretStore secretStore;
+
+    @Test
+    void tenantAdminCrossTenantAccessThrowsForbiddenAndPersistsDeniedAuditLog() {
+        UUID tenantA = insertTenant("tenant-a-" + UUID.randomUUID());
+        UUID tenantB = insertTenant("tenant-b-" + UUID.randomUUID());
+        String opId = "op-cross-tenant-" + UUID.randomUUID();
+
+        AdminPrincipal tenantBAdmin = new AdminPrincipal(
+                "https://login.sso.local/realms/tenant-b",
+                "sub-tenant-b-admin",
+                "admin-b@company.vn",
+                AdminRole.TENANT_ADMIN,
+                tenantB,
+                Instant.now().minusSeconds(60)
+        );
+
+        assertThatThrownBy(() -> adminPrincipalResolver.assertCanAccessTenant(
+                tenantBAdmin, tenantA, "APP_REGISTER", opId
+        ))
+                .isInstanceOf(ForbiddenException.class);
+
+        List<AuditLogEntity> auditLogs = auditLogRepository.findByOperationIdOrderByCreatedAtDesc(opId);
+        assertThat(auditLogs).isNotEmpty();
+        AuditLogEntity denied = auditLogs.get(0);
+        assertThat(denied.getOutcome()).isEqualTo("DENIED");
+        assertThat(denied.getActorSub()).isEqualTo("sub-tenant-b-admin");
+        assertThat(denied.getTenantId()).isEqualTo(tenantA);
+        assertThat(denied.getAction()).isEqualTo("APP_REGISTER");
+        assertThat(denied.getCorrelationId()).isNotBlank();
+    }
+
+    @Test
+    void stepUpMfaGuardAllowsFreshAuthAndRejectsStaleAuthWithMaxAge900() {
+        Instant fixedNow = Instant.parse("2026-12-22T10:00:00Z");
+        Clock fixedClock = Clock.fixed(fixedNow, ZoneOffset.UTC);
+        GovernanceProperties props = new GovernanceProperties();
+        props.setStepUpMaxAgeSeconds(900);
+
+        StepUpMfaGuard guard = new StepUpMfaGuard(props, fixedClock);
+
+        AdminPrincipal freshPrincipal = new AdminPrincipal(
+                PLATFORM_ISS, "sub-fresh", "fresh@company.vn", AdminRole.GLOBAL_ADMIN, null,
+                fixedNow.minus(Duration.ofMinutes(5))
+        );
+        assertThatCode(() -> guard.requireFreshMfa(freshPrincipal)).doesNotThrowAnyException();
+
+        AdminPrincipal stalePrincipal = new AdminPrincipal(
+                PLATFORM_ISS, "sub-stale", "stale@company.vn", AdminRole.GLOBAL_ADMIN, null,
+                fixedNow.minus(Duration.ofMinutes(20))
+        );
+        assertThatThrownBy(() -> guard.requireFreshMfa(stalePrincipal))
+                .isInstanceOf(StepUpRequiredException.class)
+                .satisfies(ex -> assertThat(((StepUpRequiredException) ex).getMaxAge()).isEqualTo(900));
+    }
+
+    @Test
+    void approvalServiceRejectsSameActorSodViolation() {
+        UUID tenantA = insertTenant("tenant-sod-" + UUID.randomUUID());
+        AdminPrincipal requester = new AdminPrincipal(
+                PLATFORM_ISS, "global-same-actor", "ga@company.vn", AdminRole.GLOBAL_ADMIN, null,
+                Instant.now().minusSeconds(60)
+        );
+
+        ApprovalRequestEntity request = approvalService.submitRequest(
+                requester,
+                ActionType.APP_REGISTER,
+                tenantA,
+                "app-1",
+                "{\"appCode\":\"erp\"}",
+                "op-sod-" + UUID.randomUUID()
+        );
+
+        assertThat(request.getStatus()).isEqualTo(ApprovalStatus.PENDING);
+
+        assertThatThrownBy(() -> approvalService.approve(
+                request.getId(), requester, request.getVersion(), "self approve"
+        ))
+                .isInstanceOf(ForbiddenException.class);
+    }
+
+    @Test
+    void approvalServiceRejectsTenantAdminApprovingAppRegister() {
+        UUID tenantA = insertTenant("tenant-role-" + UUID.randomUUID());
+        AdminPrincipal requester = new AdminPrincipal(
+                "https://login.sso.local/realms/tenant-role",
+                "ta-requester",
+                "ta1@company.vn",
+                AdminRole.TENANT_ADMIN,
+                tenantA,
+                Instant.now().minusSeconds(60)
+        );
+        AdminPrincipal otherTenantAdmin = new AdminPrincipal(
+                "https://login.sso.local/realms/tenant-role",
+                "ta-approver",
+                "ta2@company.vn",
+                AdminRole.TENANT_ADMIN,
+                tenantA,
+                Instant.now().minusSeconds(60)
+        );
+
+        ApprovalRequestEntity request = approvalService.submitRequest(
+                requester,
+                ActionType.APP_REGISTER,
+                tenantA,
+                "app-2",
+                "{\"appCode\":\"crm\"}",
+                "op-role-" + UUID.randomUUID()
+        );
+
+        assertThatThrownBy(() -> approvalService.approve(
+                request.getId(), otherTenantAdmin, request.getVersion(), "tenant admin trying to approve"
+        ))
+                .isInstanceOf(ForbiddenException.class);
+    }
+
+    @Test
+    void approvalServiceRejectsStaleExpectedVersionWithConflict() {
+        UUID tenantA = insertTenant("tenant-ver-" + UUID.randomUUID());
+        AdminPrincipal requester = new AdminPrincipal(
+                PLATFORM_ISS, "ga-maker-ver", "maker@company.vn", AdminRole.GLOBAL_ADMIN, null,
+                Instant.now().minusSeconds(60)
+        );
+        AdminPrincipal approver = new AdminPrincipal(
+                PLATFORM_ISS, "sec-checker-ver", "checker@company.vn", AdminRole.SECURITY_APPROVER, null,
+                Instant.now().minusSeconds(60)
+        );
+
+        ApprovalRequestEntity request = approvalService.submitRequest(
+                requester,
+                ActionType.APP_REGISTER,
+                tenantA,
+                "app-3",
+                "{\"appCode\":\"hr\"}",
+                "op-ver-" + UUID.randomUUID()
+        );
+
+        long staleVersion = request.getVersion() + 5;
+        assertThatThrownBy(() -> approvalService.approve(
+                request.getId(), approver, staleVersion, "stale version"
+        ))
+                .isInstanceOf(ConflictException.class);
+    }
+
+    @Test
+    void approvalServiceAutoApproveModeTransitionsDirectlyAndRecordsAudit() {
+        UUID tenantA = insertTenant("tenant-auto-" + UUID.randomUUID());
+        GovernanceProperties autoProps = new GovernanceProperties();
+        autoProps.setAutoApproveEnabled(true);
+        autoProps.setStepUpMaxAgeSeconds(900);
+        autoProps.setApprovalTtlHours(24);
+
+        StepUpMfaGuard guard = new StepUpMfaGuard(autoProps, Clock.systemUTC());
+        AtomicBoolean executorInvoked = new AtomicBoolean(false);
+        ApprovalActionExecutor executor = new ApprovalActionExecutor() {
+            @Override
+            public ActionType supportedAction() {
+                return ActionType.APP_REGISTER;
+            }
+
+            @Override
+            public void execute(ApprovalRequestEntity request, AdminPrincipal actor) {
+                executorInvoked.set(true);
+            }
+        };
+
+        ApprovalService autoApprovalService = new ApprovalService(
+                approvalRequestRepository,
+                adminPrincipalResolver,
+                guard,
+                auditService,
+                autoProps,
+                List.of(executor),
+                Clock.systemUTC()
+        );
+
+        AdminPrincipal requester = new AdminPrincipal(
+                PLATFORM_ISS, "ga-auto", "ga-auto@company.vn", AdminRole.GLOBAL_ADMIN, null,
+                Instant.now().minusSeconds(30)
+        );
+        String opId = "op-auto-" + UUID.randomUUID();
+
+        ApprovalRequestEntity result = autoApprovalService.submitRequest(
+                requester,
+                ActionType.APP_REGISTER,
+                tenantA,
+                "app-auto",
+                "{\"appCode\":\"billing\",\"client_secret\":\"secret-xyz\"}",
+                opId
+        );
+
+        assertThat(executorInvoked).isTrue();
+        assertThat(result.getStatus()).isIn(ApprovalStatus.APPROVED, ApprovalStatus.EXECUTED);
+
+        List<AuditLogEntity> audits = auditLogRepository.findByOperationIdOrderByCreatedAtDesc(opId);
+        assertThat(audits).isNotEmpty();
+        assertThat(audits).noneMatch(a -> a.getDetailsJson() != null && a.getDetailsJson().contains("secret-xyz"));
+    }
+
+    @Test
+    void hrmHmacVerifierValidatesHexAndBase64AndRejectsTamperedOrWrongSignature() throws Exception {
+        String signingKey = "super-secret-hrm-hmac-key-2026";
+        when(secretStore.getSecret("sso/hrm/hmac"))
+                .thenReturn(Optional.of(Map.of("signing_key", signingKey)));
+
+        HrmHmacVerifier verifier = new HrmHmacVerifier(secretStore);
+
+        byte[] body = "{\"employeeCode\":\"EMP-001\",\"action\":\"UPSERT\"}".getBytes(StandardCharsets.UTF_8);
+        byte[] rawMac = computeHmacSha256(signingKey, body);
+        String hexSig = HexFormat.of().formatHex(rawMac);
+        String base64Sig = Base64.getEncoder().encodeToString(rawMac);
+
+        assertThat(verifier.verify(body, hexSig)).isTrue();
+        assertThat(verifier.verify(body, "sha256=" + hexSig)).isTrue();
+        assertThat(verifier.verify(body, base64Sig)).isTrue();
+
+        byte[] tamperedBody = "{\"employeeCode\":\"EMP-999\",\"action\":\"UPSERT\"}".getBytes(StandardCharsets.UTF_8);
+        assertThat(verifier.verify(tamperedBody, hexSig)).isFalse();
+        assertThat(verifier.verify(body, "deadbeef")).isFalse();
+        assertThat(verifier.verify(body, "")).isFalse();
+        assertThat(verifier.verify(body, null)).isFalse();
+    }
+
+    @Test
+    void approvalControllerEnforcesStepUpMfa403AndAllowsSecurityApproverApproval() throws Exception {
+        UUID tenantA = insertTenant("tenant-http-" + UUID.randomUUID());
+        String makerSub = "maker-http-" + UUID.randomUUID();
+        String checkerSub = "checker-http-" + UUID.randomUUID();
+
+        adminBindingRepository.save(new AdminBindingEntity(
+                UUID.randomUUID(), PLATFORM_ISS, makerSub, "maker@company.vn",
+                AdminRole.GLOBAL_ADMIN, null, true, Instant.now()
+        ));
+        adminBindingRepository.save(new AdminBindingEntity(
+                UUID.randomUUID(), PLATFORM_ISS, checkerSub, "checker@company.vn",
+                AdminRole.SECURITY_APPROVER, null, true, Instant.now()
+        ));
+
+        AdminPrincipal makerPrincipal = new AdminPrincipal(
+                PLATFORM_ISS, makerSub, "maker@company.vn", AdminRole.GLOBAL_ADMIN, null,
+                Instant.now().minusSeconds(60)
+        );
+        ApprovalRequestEntity pending = approvalService.submitRequest(
+                makerPrincipal, ActionType.APP_REGISTER, tenantA, "app-http",
+                "{\"appCode\":\"portal\"}", "op-http-" + UUID.randomUUID()
+        );
+
+        // GET /api/v1/auth/me returns resolved AdminPrincipal metadata + correlation header
+        mockMvc.perform(get("/api/v1/auth/me")
+                        .header(CorrelationIdFilter.HEADER_NAME, "corr-me-1")
+                        .with(jwt().jwt(j -> j
+                                .issuer(PLATFORM_ISS)
+                                .subject(checkerSub)
+                                .claim("auth_time", Instant.now().minusSeconds(30).getEpochSecond()))))
+                .andExpect(status().isOk())
+                .andExpect(header().string(CorrelationIdFilter.HEADER_NAME, "corr-me-1"))
+                .andExpect(jsonPath("$.subject").value(checkerSub))
+                .andExpect(jsonPath("$.role").value("SECURITY_APPROVER"));
+
+        // Stale MFA -> 403 STEP_UP_REQUIRED with maxAge=900
+        mockMvc.perform(post("/api/v1/admin/approvals/{id}/approve", pending.getId())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"expectedVersion\":" + pending.getVersion() + ",\"reason\":\"ok\"}")
+                        .with(jwt().jwt(j -> j
+                                .issuer(PLATFORM_ISS)
+                                .subject(checkerSub)
+                                .claim("auth_time", Instant.now().minus(Duration.ofMinutes(20)).getEpochSecond()))))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error").value("STEP_UP_REQUIRED"))
+                .andExpect(jsonPath("$.maxAge").value(900));
+
+        // Fresh MFA -> 200 APPROVED
+        mockMvc.perform(post("/api/v1/admin/approvals/{id}/approve", pending.getId())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"expectedVersion\":" + pending.getVersion() + ",\"reason\":\"verified\"}")
+                        .with(jwt().jwt(j -> j
+                                .issuer(PLATFORM_ISS)
+                                .subject(checkerSub)
+                                .claim("auth_time", Instant.now().minusSeconds(60).getEpochSecond()))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("APPROVED"))
+                .andExpect(jsonPath("$.approverSub").value(checkerSub));
+
+        // Actuator health permitted without auth
+        mockMvc.perform(get("/actuator/health"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void hrmEndpointRequiresScopeIdempotencyKeyAndValidHmac() throws Exception {
+        String signingKey = "hrm-filter-key";
+        when(secretStore.getSecret("sso/hrm/hmac"))
+                .thenReturn(Optional.of(Map.of("signing_key", signingKey)));
+
+        String payload = "{\"employeeCode\":\"E100\"}";
+        String validSig = HexFormat.of().formatHex(computeHmacSha256(signingKey, payload.getBytes(StandardCharsets.UTF_8)));
+
+        // Missing scope -> 403
+        mockMvc.perform(post("/api/v1/hrm/events")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(payload)
+                        .header("Idempotency-Key", "idem-1")
+                        .header("X-HRM-Signature", validSig)
+                        .with(jwt().jwt(j -> j
+                                .issuer(PLATFORM_ISS)
+                                .audience(List.of("management-api")))))
+                .andExpect(status().isForbidden());
+
+        // Missing Idempotency-Key -> 400
+        mockMvc.perform(post("/api/v1/hrm/events")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(payload)
+                        .header("X-HRM-Signature", validSig)
+                        .with(jwt()
+                                .authorities(new SimpleGrantedAuthority("SCOPE_hrm:sync"))
+                                .jwt(j -> j
+                                        .issuer(PLATFORM_ISS)
+                                        .audience(List.of("management-api"))
+                                        .claim("scope", "hrm:sync"))))
+                .andExpect(status().isBadRequest());
+
+        // Invalid signature -> 401
+        mockMvc.perform(post("/api/v1/hrm/events")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(payload)
+                        .header("Idempotency-Key", "idem-2")
+                        .header("X-HRM-Signature", "bad-signature")
+                        .with(jwt()
+                                .authorities(new SimpleGrantedAuthority("SCOPE_hrm:sync"))
+                                .jwt(j -> j
+                                        .issuer(PLATFORM_ISS)
+                                        .audience(List.of("management-api"))
+                                        .claim("scope", "hrm:sync"))))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void missingAdminBindingIsDeniedWith403AndAuditedAndListIsTenantScoped() throws Exception {
+        UUID tenantA = insertTenant("tenant-list-a-" + UUID.randomUUID());
+        UUID tenantB = insertTenant("tenant-list-b-" + UUID.randomUUID());
+        String taASub = "ta-list-a-" + UUID.randomUUID();
+        String taBSub = "ta-list-b-" + UUID.randomUUID();
+        String taA2Sub = "ta-list-a2-" + UUID.randomUUID();
+        String unknownSub = "unknown-sub-" + UUID.randomUUID();
+
+        adminBindingRepository.save(new AdminBindingEntity(
+                UUID.randomUUID(), "https://login.sso.local/realms/a", taASub, "ta-a@company.vn",
+                AdminRole.TENANT_ADMIN, tenantA, true, Instant.now()
+        ));
+        adminBindingRepository.save(new AdminBindingEntity(
+                UUID.randomUUID(), "https://login.sso.local/realms/a", taA2Sub, "ta-a2@company.vn",
+                AdminRole.TENANT_ADMIN, tenantA, true, Instant.now()
+        ));
+        adminBindingRepository.save(new AdminBindingEntity(
+                UUID.randomUUID(), "https://login.sso.local/realms/b", taBSub, "ta-b@company.vn",
+                AdminRole.TENANT_ADMIN, tenantB, true, Instant.now()
+        ));
+
+        assertThat(adminBindingRepository.countByTenantIdAndRoleAndActiveTrue(tenantA, AdminRole.TENANT_ADMIN))
+                .isEqualTo(2);
+
+        // Unknown binding -> 403 + DENIED audit
+        mockMvc.perform(get("/api/v1/auth/me")
+                        .header(CorrelationIdFilter.HEADER_NAME, "corr-unknown-1")
+                        .with(jwt().jwt(j -> j.issuer(PLATFORM_ISS).subject(unknownSub))))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error").value("FORBIDDEN"));
+
+        List<AuditLogEntity> deniedAudits = auditLogRepository.findByCorrelationIdOrderByCreatedAtDesc("corr-unknown-1");
+        assertThat(deniedAudits).isNotEmpty();
+        assertThat(deniedAudits.get(0).getOutcome()).isEqualTo("DENIED");
+
+        // Submit USER_DELETE in tenant A and tenant B
+        AdminPrincipal taAPrincipal = new AdminPrincipal(
+                "https://login.sso.local/realms/a", taASub, "ta-a@company.vn",
+                AdminRole.TENANT_ADMIN, tenantA, Instant.now().minusSeconds(30)
+        );
+        AdminPrincipal taA2Principal = new AdminPrincipal(
+                "https://login.sso.local/realms/a", taA2Sub, "ta-a2@company.vn",
+                AdminRole.TENANT_ADMIN, tenantA, Instant.now().minusSeconds(30)
+        );
+        AdminPrincipal taBPrincipal = new AdminPrincipal(
+                "https://login.sso.local/realms/b", taBSub, "ta-b@company.vn",
+                AdminRole.TENANT_ADMIN, tenantB, Instant.now().minusSeconds(30)
+        );
+        AdminPrincipal secApprover = new AdminPrincipal(
+                PLATFORM_ISS, "sec-del-check", "sec@company.vn",
+                AdminRole.SECURITY_APPROVER, null, Instant.now().minusSeconds(30)
+        );
+
+        ApprovalRequestEntity reqA = approvalService.submitRequest(
+                taAPrincipal, ActionType.USER_DELETE, tenantA, "user-a1", "{}", "op-del-a-" + UUID.randomUUID()
+        );
+        ApprovalRequestEntity reqB = approvalService.submitRequest(
+                taBPrincipal, ActionType.USER_DELETE, tenantB, "user-b1", "{}", "op-del-b-" + UUID.randomUUID()
+        );
+
+        // Tenant A admin listing approvals only sees tenant A's requests
+        mockMvc.perform(get("/api/v1/admin/approvals")
+                        .with(jwt().jwt(j -> j
+                                .issuer("https://login.sso.local/realms/a")
+                                .subject(taASub)
+                                .claim("auth_time", Instant.now().minusSeconds(30).getEpochSecond()))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.id == '" + reqA.getId() + "')]").exists())
+                .andExpect(jsonPath("$[?(@.id == '" + reqB.getId() + "')]").doesNotExist());
+
+        // SECURITY_APPROVER cannot approve USER_DELETE
+        assertThatThrownBy(() -> approvalService.approve(reqA.getId(), secApprover, reqA.getVersion(), "not allowed"))
+                .isInstanceOf(ForbiddenException.class);
+
+        // Tenant B admin cannot approve Tenant A's USER_DELETE
+        assertThatThrownBy(() -> approvalService.approve(reqA.getId(), taBPrincipal, reqA.getVersion(), "cross tenant"))
+                .isInstanceOf(ForbiddenException.class);
+
+        // Second Tenant A admin CAN approve Tenant A's USER_DELETE
+        ApprovalRequestEntity approvedA = approvalService.approve(
+                reqA.getId(), taA2Principal, reqA.getVersion(), "same tenant peer approved"
+        );
+        assertThat(approvedA.getStatus()).isEqualTo(ApprovalStatus.APPROVED);
+
+        // Reject flow via controller
+        mockMvc.perform(post("/api/v1/admin/approvals/{id}/reject", reqB.getId())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"expectedVersion\":" + reqB.getVersion() + ",\"reason\":\"reject test\"}")
+                        .with(jwt().jwt(j -> j
+                                .issuer(PLATFORM_ISS)
+                                .subject(createGlobalAdminBinding())
+                                .claim("auth_time", Instant.now().minusSeconds(30).getEpochSecond()))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("REJECTED"))
+                .andExpect(jsonPath("$.decisionReason").value("reject test"));
+
+        // OperationEntity persistence sanity check
+        String opId = "op-track-" + UUID.randomUUID();
+        OperationEntity op = operationRepository.saveAndFlush(new OperationEntity(
+                opId, "USER_DELETE", tenantA, "user-a1", "PENDING", 0, 5, "{}", "corr-op-1",
+                Instant.now(), Instant.now()
+        ));
+        assertThat(operationRepository.findById(op.getOperationId())).isPresent();
+    }
+
+    private String createGlobalAdminBinding() {
+        String sub = "ga-reject-" + UUID.randomUUID();
+        adminBindingRepository.save(new AdminBindingEntity(
+                UUID.randomUUID(), PLATFORM_ISS, sub, "ga-reject@company.vn",
+                AdminRole.GLOBAL_ADMIN, null, true, Instant.now()
+        ));
+        return sub;
+    }
+
+    private UUID insertTenant(String slug) {
+        UUID id = UUID.randomUUID();
+        Timestamp now = Timestamp.from(Instant.now());
+        jdbcTemplate.update(
+                "INSERT INTO tenants (id, slug, display_name, isolation_mode, issuer_url, status, legal_hold, version, created_at, updated_at) " +
+                        "VALUES (?, ?, ?, 'REALM', ?, 'ACTIVE', FALSE, 0, ?, ?)",
+                id, slug, "Tenant " + slug, "https://login.sso.local/realms/" + slug, now, now
+        );
+        return id;
+    }
+
+    private static byte[] computeHmacSha256(String secret, byte[] payload) throws Exception {
+        Mac mac = Mac.getInstance("HmacSHA256");
+        mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+        return mac.doFinal(payload);
+    }
+}

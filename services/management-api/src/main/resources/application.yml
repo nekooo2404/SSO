@@ -27,6 +27,12 @@ sso:
     auto-approve-enabled: ${SSO_AUTO_APPROVE_ENABLED:false}
     step-up-max-age-seconds: ${SSO_STEP_UP_MAX_AGE_SECONDS:900}
     approval-ttl-hours: ${SSO_APPROVAL_TTL_HOURS:24}
+  security:
+    platform-issuer: ${SSO_PLATFORM_ISSUER:https://login.sso.local/realms/platform}
+    hrm-audience: ${SSO_HRM_AUDIENCE:management-api}
+    hrm-required-scope: ${SSO_HRM_REQUIRED_SCOPE:hrm:sync}
+    trusted-issuers:
+      - ${SSO_PLATFORM_ISSUER:https://login.sso.local/realms/platform}
   vault:
     uri: ${VAULT_ADDR:http://127.0.0.1:8200}
     mount: ${VAULT_KV_MOUNT:secret}

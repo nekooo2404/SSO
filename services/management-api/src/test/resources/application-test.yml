@@ -15,6 +15,12 @@ spring:
 sso:
   governance:
     auto-approve-enabled: false
+  security:
+    platform-issuer: https://login.sso.local/realms/platform
+    hrm-audience: management-api
+    hrm-required-scope: hrm:sync
+    trusted-issuers:
+      - https://login.sso.local/realms/platform
   vault:
     uri: http://127.0.0.1:18200
     mount: secret
