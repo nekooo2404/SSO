@@ -81,6 +81,13 @@ public class CrmCustomerController {
                         now
                 )));
 
+        if (!user.isTenantActive()) {
+            throw new CrmExceptionHandler.ForbiddenException("Tenant or application is disabled");
+        }
+        if (!user.isActive()) {
+            throw new CrmExceptionHandler.ForbiddenException("User account is disabled");
+        }
+
         List<Map<String, Object>> grants = grantRepository.findByLocalUserId(user.getId())
                 .stream()
                 .map(CrmCustomerController::toGrantView)

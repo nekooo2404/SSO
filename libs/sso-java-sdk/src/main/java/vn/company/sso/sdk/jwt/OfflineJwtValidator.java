@@ -76,11 +76,17 @@ public class OfflineJwtValidator {
             log.warn("Ignoring untrusted jku/x5u header in incoming JWT");
         }
 
-        // 2. Reject ID Tokens presented via header typ=ID
+        // 2. Reject ID Tokens and Back-Channel Logout Tokens presented via header typ
         JOSEObjectType headerTyp = header.getType();
-        if (headerTyp != null && "ID".equalsIgnoreCase(headerTyp.getType())) {
-            throw new JwtValidationException(401, "ID_TOKEN_NOT_ALLOWED",
-                    "ID Tokens are not accepted as API Bearer Access Tokens");
+        if (headerTyp != null) {
+            if ("ID".equalsIgnoreCase(headerTyp.getType())) {
+                throw new JwtValidationException(401, "ID_TOKEN_NOT_ALLOWED",
+                        "ID Tokens are not accepted as API Bearer Access Tokens");
+            }
+            if ("logout+jwt".equalsIgnoreCase(headerTyp.getType())) {
+                throw new JwtValidationException(401, "LOGOUT_TOKEN_NOT_ALLOWED",
+                        "Back-Channel Logout tokens (typ=logout+jwt) are not accepted as API Bearer Access Tokens");
+            }
         }
 
         JWTClaimsSet claims;
@@ -90,15 +96,25 @@ public class OfflineJwtValidator {
             throw new JwtValidationException(401, "MALFORMED_CLAIMS", "Failed to parse JWT claims", e);
         }
 
-        // 3. Reject ID Tokens presented via Keycloak body typ=ID or OIDC nonce claim
+        // 3. Reject ID Tokens and Logout Tokens presented via body typ, OIDC nonce, or RFC 8417/8962 events claim
         Object bodyTyp = claims.getClaim("typ");
-        if (bodyTyp instanceof String typStr && "ID".equalsIgnoreCase(typStr)) {
-            throw new JwtValidationException(401, "ID_TOKEN_NOT_ALLOWED",
-                    "ID Tokens (typ=ID) are not accepted as API Bearer Access Tokens");
+        if (bodyTyp instanceof String typStr) {
+            if ("ID".equalsIgnoreCase(typStr)) {
+                throw new JwtValidationException(401, "ID_TOKEN_NOT_ALLOWED",
+                        "ID Tokens (typ=ID) are not accepted as API Bearer Access Tokens");
+            }
+            if ("logout+jwt".equalsIgnoreCase(typStr)) {
+                throw new JwtValidationException(401, "LOGOUT_TOKEN_NOT_ALLOWED",
+                        "Back-Channel Logout tokens (typ=logout+jwt) are not accepted as API Bearer Access Tokens");
+            }
         }
-        if (claims.getClaim("nonce") != null) {
+        if (claims.getClaims().containsKey("nonce")) {
             throw new JwtValidationException(401, "ID_TOKEN_NOT_ALLOWED",
                     "Tokens containing OIDC nonce claim are not accepted as API Bearer Access Tokens");
+        }
+        if (claims.getClaims().containsKey("events")) {
+            throw new JwtValidationException(401, "LOGOUT_TOKEN_NOT_ALLOWED",
+                    "Tokens containing OIDC/RFC 8417 events claim are not accepted as API Bearer Access Tokens");
         }
 
         // 4. Verify trusted issuer

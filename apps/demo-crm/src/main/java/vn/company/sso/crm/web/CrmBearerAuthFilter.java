@@ -64,7 +64,7 @@ public class CrmBearerAuthFilter extends OncePerRequestFilter {
             VerifiedPrincipal principal = jwtValidator.validateAccessToken(authHeader);
             if (sessionRevocationService.isSessionRevoked(principal)) {
                 writeError(response, HttpServletResponse.SC_UNAUTHORIZED,
-                        "SESSION_REVOKED", "Session has been revoked via Back-Channel Logout");
+                        "SESSION_REVOKED", "Session has been revoked");
                 return;
             }
             request.setAttribute(VERIFIED_PRINCIPAL_ATTR, principal);

@@ -900,8 +900,17 @@ VALUES ('link-p3-$runRand', '$userIss', '$userSub', '$qsystemUserId', 'cty-b', 1
     Assert-Equal "demo-crm Back-Channel Logout returns 503 when offline=true" $bclOfflineRes.Status 503
     Invoke-Http -Method "POST" -Url "$httpsBase/api/dev/simulate-offline?offline=false" -HostHeader $crmHost | Out-Null
 
+    # Verify pre-disable RS256 tokens stay permanently revoked (401) on BOTH demo-crm and QSystem even after USER_ENABLED
+    $preDisableCrmAfterEnable = Invoke-Http -Method "GET" -Url "$httpsBase/api/customers" -HostHeader $crmHost -BearerToken $crmUserToken
+    Assert-Equal "demo-crm rejects pre-disable Bearer token with 401 even after USER_ENABLED" $preDisableCrmAfterEnable.Status 401
+    $preDisableQsysAfterEnable = Invoke-Http -Method "GET" -Url "$httpsBase/api/v1/auth/sso/verify-bearer" -HostHeader $qsystemHost -BearerToken $qsysUserToken
+    Assert-Equal "QSystem rejects pre-disable Bearer token with 401 even after USER_ENABLED" $preDisableQsysAfterEnable.Status 401
+
+    # Refresh Keycloak master admin token (default master access token TTL is 60s)
+    $masterToken = Get-KeycloakMasterToken
+
     # Mint fresh post-enable RS256 sessions for Back-Channel Logout verification
-    # (pre-disable tokens remain permanently revoked by QSystem's user-revoked-before watermark)
+    # (pre-disable tokens remain permanently revoked by sessionsRevokedBefore / user-revoked-before watermarks)
     Start-Sleep -Seconds 2
     $e2eBclSid = "sid-p3-bcl-$runRand"
     $crmBclUserToken = Mint-RealKeycloakSignedJwt -MasterToken $masterToken -Realm "cty-b" -HelperClientId "e2e-p3-tok-crm-bcl" -TargetAudience "demo-crm" -Subject $userSub -SessionId $e2eBclSid
@@ -922,6 +931,12 @@ VALUES ('link-p3-$runRand', '$userIss', '$userSub', '$qsystemUserId', 'cty-b', 1
     Assert-True "logout_token contains RFC 8962 events claim and NO nonce/email" `
         ($null -ne $crmLogoutPay.events -and $null -eq $crmLogoutPay.nonce -and $null -eq $crmLogoutPay.email -and -not [string]::IsNullOrEmpty($crmLogoutPay.jti)) `
         "payload=$($crmLogoutPay | ConvertTo-Json -Compress)"
+
+    # Verify presenting real RS256 logout_token as Authorization: Bearer is rejected with 401 on BOTH demo-crm and QSystem
+    $crmLogoutAsBearer = Invoke-Http -Method "GET" -Url "$httpsBase/api/customers" -HostHeader $crmHost -BearerToken $crmLogoutToken
+    Assert-Equal "demo-crm rejects RS256 logout_token presented as Bearer Access Token with 401" $crmLogoutAsBearer.Status 401
+    $qsysLogoutAsBearer = Invoke-Http -Method "GET" -Url "$httpsBase/api/v1/auth/sso/verify-bearer" -HostHeader $qsystemHost -BearerToken $qsysLogoutToken
+    Assert-Equal "QSystem rejects RS256 logout_token presented as Bearer Access Token with 401" $qsysLogoutAsBearer.Status 401
 
     # 6a. demo-crm Back-Channel Logout + session revocation + grant preservation + jti replay rejection
     $crmBclRes = Invoke-Http -Method "POST" -Url "$httpsBase/api/sso/backchannel-logout" -HostHeader $crmHost -FormFields @{ logout_token = $crmLogoutToken }
@@ -965,7 +980,7 @@ finally {
             Remove-Item $qsystemPidFile -Force -ErrorAction SilentlyContinue
         }
 
-        if (-not $masterToken) { $masterToken = Get-KeycloakMasterToken }
+        $masterToken = Get-KeycloakMasterToken
 
         # Remove temporary Keycloak clients & user
         Remove-KcUserByUsername -MasterToken $masterToken -Realm "cty-b" -Username $e2eEmployeeCode

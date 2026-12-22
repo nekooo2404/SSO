@@ -97,7 +97,14 @@ public class CrmSessionRevocationService {
         Optional<CrmLocalUserEntity> userOpt =
                 localUserRepository.findByIssuerAndSubject(principal.issuer(), principal.subject());
         if (userOpt.isPresent()) {
-            Instant cutoff = userOpt.get().getSessionsRevokedBefore();
+            CrmLocalUserEntity user = userOpt.get();
+            // When user or tenant/app is currently disabled, defer to LocalAuthorizationService
+            // so callers receive 403 USER_INACTIVE / TENANT_INACTIVE (matching QSystem semantics).
+            // Once re-enabled, sessionsRevokedBefore still rejects any pre-disable JWT with 401.
+            if (!user.isActive() || !user.isTenantActive()) {
+                return false;
+            }
+            Instant cutoff = user.getSessionsRevokedBefore();
             if (cutoff != null) {
                 Instant sessionTime = principal.issuedAt() != null ? principal.issuedAt() : principal.authTime();
                 if (sessionTime == null || !sessionTime.isAfter(cutoff)) {

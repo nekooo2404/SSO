@@ -11,4 +11,6 @@ public interface CrmLocalUserRepository extends JpaRepository<CrmLocalUserEntity
     Optional<CrmLocalUserEntity> findByIssuerAndSubject(String issuer, String subject);
 
     List<CrmLocalUserEntity> findByTenantSlug(String tenantSlug);
+
+    List<CrmLocalUserEntity> findByIssuer(String issuer);
 }

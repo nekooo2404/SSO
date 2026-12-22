@@ -74,6 +74,12 @@ public class CrmGrantController {
 
         // JIT-create user row with zero grants so authenticated users can request access
         CrmLocalUserEntity user = findOrCreateLocalUser(principal.issuer(), principal.subject(), now);
+        if (!user.isTenantActive()) {
+            throw new CrmExceptionHandler.ForbiddenException("Tenant or application is disabled");
+        }
+        if (!user.isActive()) {
+            throw new CrmExceptionHandler.ForbiddenException("User account is disabled");
+        }
 
         CrmGrantRequestEntity entity = new CrmGrantRequestEntity(
                 UUID.randomUUID(),

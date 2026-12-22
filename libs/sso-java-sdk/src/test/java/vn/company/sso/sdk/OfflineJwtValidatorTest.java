@@ -42,6 +42,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
@@ -254,6 +255,52 @@ class OfflineJwtValidatorTest {
         JwtValidationException jkuEx = assertThrows(JwtValidationException.class,
                 () -> validator.validateAccessToken(jkuJwt.serialize()));
         assertEquals(401, jkuEx.getHttpStatus());
+    }
+
+    @Test
+    void rejectsBackchannelLogoutTokensAsBearerAccessTokensWith401() throws Exception {
+        JwksProvider provider = issuer -> new JWKSet(rsaKeyK1.toPublicJWK());
+        JwksCacheService cacheService = new JwksCacheService(properties, provider, clock);
+        OfflineJwtValidator validator = new OfflineJwtValidator(properties, cacheService, clock);
+        Instant now = clock.instant();
+
+        // 1. Standard RFC 8962 logout_token with header typ=logout+jwt and events claim
+        JWSHeader logoutHeader = new JWSHeader.Builder(JWSAlgorithm.RS256)
+                .keyID("K1")
+                .type(new JOSEObjectType("logout+jwt"))
+                .build();
+        JWTClaimsSet logoutClaims = new JWTClaimsSet.Builder()
+                .issuer(TRUSTED_ISSUER)
+                .subject("sub-nv-001")
+                .audience(CRM_AUDIENCE)
+                .issueTime(Date.from(now.minusSeconds(2)))
+                .expirationTime(Date.from(now.plusSeconds(120)))
+                .jwtID("bcl-jti-1")
+                .claim("sid", "sid-bcl-1")
+                .claim("events", Map.of("http://schemas.openid.net/event/backchannel-logout", Map.of()))
+                .build();
+        SignedJWT logoutJwt = new SignedJWT(logoutHeader, logoutClaims);
+        logoutJwt.sign(new RSASSASigner(rsaKeyK1));
+        JwtValidationException headerEx = assertThrows(JwtValidationException.class,
+                () -> validator.validateAccessToken("Bearer " + logoutJwt.serialize()));
+        assertEquals(401, headerEx.getHttpStatus());
+        assertEquals("LOGOUT_TOKEN_NOT_ALLOWED", headerEx.getErrorCode());
+
+        // 2. Logout token with standard JWT header typ but RFC 8962 events claim in payload
+        String eventsOnlyLogoutJwt = signRsaToken(rsaKeyK1, logoutClaims);
+        JwtValidationException eventsEx = assertThrows(JwtValidationException.class,
+                () -> validator.validateAccessToken("Bearer " + eventsOnlyLogoutJwt));
+        assertEquals(401, eventsEx.getHttpStatus());
+        assertEquals("LOGOUT_TOKEN_NOT_ALLOWED", eventsEx.getErrorCode());
+
+        // 3. Token with body typ=logout+jwt (case-insensitive)
+        String bodyTypLogoutJwt = signRsaToken(rsaKeyK1, baseClaims(now)
+                .claim("typ", "LOGOUT+JWT")
+                .build());
+        JwtValidationException bodyEx = assertThrows(JwtValidationException.class,
+                () -> validator.validateAccessToken("Bearer " + bodyTypLogoutJwt));
+        assertEquals(401, bodyEx.getHttpStatus());
+        assertEquals("LOGOUT_TOKEN_NOT_ALLOWED", bodyEx.getErrorCode());
     }
 
     @Test

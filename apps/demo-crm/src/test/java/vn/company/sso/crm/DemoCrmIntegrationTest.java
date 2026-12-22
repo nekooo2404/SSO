@@ -570,9 +570,10 @@ class DemoCrmIntegrationTest {
                         .header("Authorization", "Bearer " + userToken))
                 .andExpect(status().isForbidden());
 
-        // 3. Newer USER_ENABLED v6 for a brand-new user (zero grants) -> active=true, ZERO auto-granted permissions
+        // 3. Newer USER_ENABLED v6 for a brand-new user (zero grants) -> active=true, ZERO auto-granted permissions,
+        //    and pre-disable JWT remains permanently invalid (401 SESSION_REVOKED) even after USER_ENABLED
         String unlockSub = "crm-unlocked-new-sub";
-        String unlockToken = signAccessToken(unlockSub, "sid-unlock-new", List.of(EXPECTED_AUD), Instant.now().plusSeconds(300), "Bearer", null);
+        String preDisableUnlockToken = signAccessToken(unlockSub, "sid-unlock-pre", List.of(EXPECTED_AUD), Instant.now().plusSeconds(300), "Bearer", null);
         Message disableNewUser = buildLifecycleMessage("evt-new-disable-1", "USER_DISABLED", unlockSub, 1L,
                 "{\"email\":\"new@cty-b.local\",\"fullName\":\"New User\"}");
         rabbitLifecycleListener.onLifecycleEvent(disableNewUser);
@@ -583,13 +584,154 @@ class DemoCrmIntegrationTest {
 
         CrmLocalUserEntity unlockedUser = localUserRepository.findByIssuerAndSubject(ISSUER, unlockSub).orElseThrow();
         assertThat(unlockedUser.isActive()).isTrue();
+        assertThat(unlockedUser.getSessionsRevokedBefore()).isNotNull();
         assertThat(unlockedUser.getLastEventVersion()).isEqualTo(2L);
         assertThat(grantRepository.findByLocalUserId(unlockedUser.getId())).isEmpty();
 
-        // Must still return 403 because unlocking NEVER auto-grants permissions
+        // Pre-disable JWT must stay rejected with 401 SESSION_REVOKED after USER_ENABLED
         mockMvc.perform(get("/api/customers")
-                        .header("Authorization", "Bearer " + unlockToken))
+                        .header("Authorization", "Bearer " + preDisableUnlockToken))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error").value("SESSION_REVOKED"));
+
+        // Fresh post-enable JWT must still return 403 because unlocking NEVER auto-grants permissions
+        String postEnableUnlockToken = signAccessTokenWithIat(unlockSub, "sid-unlock-post", List.of(EXPECTED_AUD),
+                Instant.now().plusSeconds(2), Instant.now().plusSeconds(300), "Bearer", null);
+        mockMvc.perform(get("/api/customers")
+                        .header("Authorization", "Bearer " + postEnableUnlockToken))
                 .andExpect(status().isForbidden());
+
+        // 4. For USER_SUB (who has customer.read grant): USER_ENABLED v6 rejects pre-disable JWT (401), allows fresh post-enable JWT (200)
+        Message enableUserSub = buildLifecycleMessage("evt-enable-6", "USER_ENABLED", USER_SUB, 6L, "{}");
+        rabbitLifecycleListener.onLifecycleEvent(enableUserSub);
+
+        mockMvc.perform(get("/api/customers")
+                        .header("Authorization", "Bearer " + userToken))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error").value("SESSION_REVOKED"));
+
+        String freshPostEnableUserToken = signAccessTokenWithIat(USER_SUB, "sid-user-post-enable", List.of(EXPECTED_AUD),
+                Instant.now().plusSeconds(2), Instant.now().plusSeconds(300), "Bearer", null);
+        mockMvc.perform(get("/api/customers")
+                        .header("Authorization", "Bearer " + freshPostEnableUserToken))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void handlesAppDetachedAndSessionRevokedWithoutPhantomUsersAndRejectsLogoutTokenAsBearer() throws Exception {
+        seedCrmAdmin(ADMIN_SUB);
+        String adminToken = signAccessToken(ADMIN_SUB, "sid-admin-adv", List.of(EXPECTED_AUD), Instant.now().plusSeconds(300), "Bearer", null);
+        String userToken = signAccessToken(USER_SUB, "sid-user-adv", List.of(EXPECTED_AUD), Instant.now().plusSeconds(300), "Bearer", null);
+
+        mockMvc.perform(post("/api/grants/direct")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "issuer", ISSUER,
+                                "subject", USER_SUB,
+                                "permission", "customer.read",
+                                "validFrom", Instant.now().minusSeconds(60).toString(),
+                                "validUntil", Instant.now().plusSeconds(3600).toString()
+                        ))))
+                .andExpect(status().isCreated());
+
+        // Logout token presented as Authorization: Bearer MUST be rejected with 401
+        String logoutToken = signBackchannelLogoutToken(USER_SUB, "sid-user-adv", "jti-bearer-sub-1", Instant.now());
+        mockMvc.perform(get("/api/customers")
+                        .header("Authorization", "Bearer " + logoutToken))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error").value("LOGOUT_TOKEN_NOT_ALLOWED"));
+
+        // Active user succeeds initially
+        mockMvc.perform(get("/api/customers")
+                        .header("Authorization", "Bearer " + userToken))
+                .andExpect(status().isOk());
+
+        long userCountBefore = localUserRepository.count();
+
+        // 1. SESSION_REVOKED revokes existing JWT immediately with 401 without creating phantom users
+        Message sessionRevokedMsg = buildLifecycleMessage(
+                "evt-session-revoked-1",
+                "SESSION_REVOKED",
+                USER_SUB,
+                2L,
+                "{\"identityId\":\"" + UUID.randomUUID() + "\",\"subject\":\"" + USER_SUB + "\",\"reason\":\"admin_revoke_sessions\"}"
+        );
+        rabbitLifecycleListener.onLifecycleEvent(sessionRevokedMsg);
+
+        mockMvc.perform(get("/api/customers")
+                        .header("Authorization", "Bearer " + userToken))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error").value("SESSION_REVOKED"));
+
+        // Fresh token issued after SESSION_REVOKED succeeds
+        String postSessionRevokeToken = signAccessTokenWithIat(USER_SUB, "sid-user-after-sr", List.of(EXPECTED_AUD),
+                Instant.now().plusSeconds(2), Instant.now().plusSeconds(300), "Bearer", null);
+        mockMvc.perform(get("/api/customers")
+                        .header("Authorization", "Bearer " + postSessionRevokeToken))
+                .andExpect(status().isOk());
+
+        // SESSION_REVOKED for unknown user does not create a phantom row
+        Message unknownSessionRevoked = buildLifecycleMessage(
+                "evt-session-revoked-unknown",
+                "SESSION_REVOKED",
+                "unknown-sub-never-seen",
+                1L,
+                "{\"sid\":\"sid-unknown-revoked\"}"
+        );
+        rabbitLifecycleListener.onLifecycleEvent(unknownSessionRevoked);
+        assertThat(localUserRepository.findByIssuerAndSubject(ISSUER, "unknown-sub-never-seen")).isEmpty();
+        assertThat(revokedSessionRepository.existsById("sid-unknown-revoked")).isTrue();
+        assertThat(localUserRepository.count()).isEqualTo(userCountBefore);
+
+        // 2. APP_DETACHED for another app (qsystem-pilot) -> ignored cleanly, NO phantom user row, demo-crm users unaffected
+        Message otherAppDetached = buildLifecycleMessage(
+                "evt-app-detach-other",
+                "APP_DETACHED",
+                "qsystem-pilot",
+                1L,
+                "{\"applicationId\":\"99999999-9999-9999-9999-999999999999\",\"clientId\":\"qsystem-pilot\",\"tenantSlug\":\"cty-b\"}"
+        );
+        rabbitLifecycleListener.onLifecycleEvent(otherAppDetached);
+
+        assertThat(localUserRepository.findByIssuerAndSubject(ISSUER, "qsystem-pilot")).isEmpty();
+        assertThat(localUserRepository.count()).isEqualTo(userCountBefore);
+        mockMvc.perform(get("/api/customers")
+                        .header("Authorization", "Bearer " + postSessionRevokeToken))
+                .andExpect(status().isOk());
+
+        // 3. APP_DETACHED for demo-crm -> disables all users for issuer with 403 TENANT_INACTIVE, NO phantom user row
+        Message crmAppDetached = buildLifecycleMessage(
+                "evt-app-detach-crm",
+                "APP_DETACHED",
+                "demo-crm",
+                1L,
+                "{\"applicationId\":\"" + APP_ID + "\",\"clientId\":\"demo-crm\",\"tenantSlug\":\"cty-b\"}"
+        );
+        rabbitLifecycleListener.onLifecycleEvent(crmAppDetached);
+
+        assertThat(localUserRepository.findByIssuerAndSubject(ISSUER, "demo-crm")).isEmpty();
+        assertThat(localUserRepository.count()).isEqualTo(userCountBefore);
+        mockMvc.perform(get("/api/customers")
+                        .header("Authorization", "Bearer " + postSessionRevokeToken))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error").value("TENANT_INACTIVE"));
+
+        // Even a subsequent USER_ENABLED cannot reverse APP_DETACHED
+        Message userEnableAfterDetach = buildLifecycleMessage(
+                "evt-enable-after-detach",
+                "USER_ENABLED",
+                USER_SUB,
+                3L,
+                "{}"
+        );
+        rabbitLifecycleListener.onLifecycleEvent(userEnableAfterDetach);
+        String freshAfterDetach = signAccessTokenWithIat(USER_SUB, "sid-after-detach", List.of(EXPECTED_AUD),
+                Instant.now().plusSeconds(5), Instant.now().plusSeconds(300), "Bearer", null);
+        mockMvc.perform(get("/api/customers")
+                        .header("Authorization", "Bearer " + freshAfterDetach))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error").value("TENANT_INACTIVE"));
     }
 
     @Test
@@ -784,12 +926,23 @@ class DemoCrmIntegrationTest {
             String bodyTyp,
             String nonce
     ) throws Exception {
-        Instant now = Instant.now();
+        return signAccessTokenWithIat(subject, sid, audiences, Instant.now().minusSeconds(5), expiresAt, bodyTyp, nonce);
+    }
+
+    private String signAccessTokenWithIat(
+            String subject,
+            String sid,
+            List<String> audiences,
+            Instant issuedAt,
+            Instant expiresAt,
+            String bodyTyp,
+            String nonce
+    ) throws Exception {
         JWTClaimsSet.Builder claims = new JWTClaimsSet.Builder()
                 .issuer(ISSUER)
                 .subject(subject)
                 .audience(audiences)
-                .issueTime(Date.from(now.minusSeconds(5)))
+                .issueTime(Date.from(issuedAt))
                 .expirationTime(Date.from(expiresAt))
                 .jwtID(UUID.randomUUID().toString())
                 .claim("sid", sid)
