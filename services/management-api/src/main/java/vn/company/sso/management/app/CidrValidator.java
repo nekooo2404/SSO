@@ -3,11 +3,8 @@ package vn.company.sso.management.app;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
-import java.net.Inet6Address;
-import java.net.InetAddress;
 import java.net.URI;
 import java.net.URISyntaxException;
-import java.net.UnknownHostException;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
@@ -21,8 +18,7 @@ public class CidrValidator {
     private static final int MAX_IPV6_PREFIX = 128;
 
     private static final Pattern IPV4_OCTET_PATTERN = Pattern.compile("^(0|[1-9][0-9]{0,2})$");
-    private static final Pattern IPV6_LITERAL_PATTERN =
-            Pattern.compile("^[0-9a-fA-F:]+(\\.[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3})?$");
+    private static final Pattern IPV6_HEXTET_PATTERN = Pattern.compile("^[0-9a-fA-F]{1,4}$");
     private static final Pattern FQDN_PATTERN = Pattern.compile(
             "^(?=.{4,253}$)(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\\.)+[a-zA-Z]{2,63}$"
     );
@@ -162,17 +158,54 @@ public class CidrValidator {
         }
     }
 
+    /**
+     * Pure in-memory RFC 4291 IPv6 literal validation (never invokes InetAddress.getByName / OS DNS).
+     */
     private void validateIpv6Literal(String ipPart, String rawCidr) {
-        if (!IPV6_LITERAL_PATTERN.matcher(ipPart).matches() || ipPart.indexOf(':') == ipPart.lastIndexOf(':')) {
+        if (ipPart.isEmpty() || ipPart.contains(":::")) {
             throw new IllegalArgumentException("Invalid IPv6 address in CIDR: " + rawCidr);
         }
-        try {
-            InetAddress addr = InetAddress.getByName(ipPart);
-            if (!(addr instanceof Inet6Address)) {
-                throw new IllegalArgumentException("Invalid IPv6 address in CIDR: " + rawCidr);
+        int doubleColonIdx = ipPart.indexOf("::");
+        if (doubleColonIdx >= 0) {
+            if (ipPart.indexOf("::", doubleColonIdx + 2) >= 0) {
+                throw new IllegalArgumentException("IPv6 address contains multiple '::' compressions: " + rawCidr);
             }
-        } catch (UnknownHostException ex) {
-            throw new IllegalArgumentException("Invalid IPv6 address in CIDR: " + rawCidr, ex);
+            String leftPart = ipPart.substring(0, doubleColonIdx);
+            String rightPart = ipPart.substring(doubleColonIdx + 2);
+            int leftGroups = parseIpv6SegmentGroupCount(leftPart, false, rawCidr);
+            int rightGroups = parseIpv6SegmentGroupCount(rightPart, true, rawCidr);
+            if (leftGroups + rightGroups >= 8) {
+                throw new IllegalArgumentException("Too many 16-bit groups in compressed IPv6 address: " + rawCidr);
+            }
+        } else {
+            int totalGroups = parseIpv6SegmentGroupCount(ipPart, true, rawCidr);
+            if (totalGroups != 8) {
+                throw new IllegalArgumentException("Uncompressed IPv6 address must have exactly 8 groups: " + rawCidr);
+            }
         }
+    }
+
+    private int parseIpv6SegmentGroupCount(String segment, boolean allowTrailingIpv4, String rawCidr) {
+        if (segment.isEmpty()) {
+            return 0;
+        }
+        if (segment.startsWith(":") || segment.endsWith(":")) {
+            throw new IllegalArgumentException("Invalid leading/trailing colon in IPv6 address: " + rawCidr);
+        }
+        String[] tokens = segment.split(":", -1);
+        int groupCount = 0;
+        for (int i = 0; i < tokens.length; i++) {
+            String token = tokens[i];
+            if (i == tokens.length - 1 && allowTrailingIpv4 && token.contains(".")) {
+                validateIpv4Literal(token, rawCidr);
+                groupCount += 2;
+            } else {
+                if (!IPV6_HEXTET_PATTERN.matcher(token).matches()) {
+                    throw new IllegalArgumentException("Invalid IPv6 16-bit group '" + token + "' in CIDR: " + rawCidr);
+                }
+                groupCount += 1;
+            }
+        }
+        return groupCount;
     }
 }

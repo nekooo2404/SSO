@@ -97,10 +97,12 @@ public class AppIpChangeApprovalExecutor implements ApprovalActionExecutor {
                                 + " does not match application tenant " + app.getTenantId()
                 );
             }
-            if (app.getStatus() == AppStatus.DELETED || app.getStatus() == AppStatus.DETACHED) {
+            if (app.getStatus() != AppStatus.REGISTERED
+                    && app.getStatus() != AppStatus.PILOT
+                    && app.getStatus() != AppStatus.ACTIVE) {
                 throw new ConflictException(
                         "Cannot stage IP change for application " + app.getClientId()
-                                + " in status=" + app.getStatus()
+                                + " in status=" + app.getStatus() + " (must be REGISTERED, PILOT, or ACTIVE)"
                 );
             }
 

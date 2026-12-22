@@ -561,12 +561,7 @@ public class AppRegistryService {
         adminPrincipalResolver.assertCanAccessTenant(requester, app.getTenantId(), "APP_IP_CHANGE", cmd.operationId());
 
         // 2. Status & optimistic lock version -> 409
-        if (app.getStatus() == AppStatus.DELETED || app.getStatus() == AppStatus.DETACHED
-                || app.getStatus() == AppStatus.FAILED) {
-            throw new ConflictException(
-                    "Cannot change IP/CIDR for application " + app.getClientId() + " in status=" + app.getStatus()
-            );
-        }
+        assertIpMutableStatus(app, "change IP/CIDR");
         assertVersionMatches(app, cmd.expectedVersion());
 
         // 3. Validate CIDR & port -> 400
@@ -614,7 +609,10 @@ public class AppRegistryService {
         // 2. Fresh step-up MFA
         stepUpMfaGuard.requireFreshMfa(actor);
 
-        // 3. Validate staged config ownership, status, and probe status
+        // 3. Require app in {REGISTERED, PILOT, ACTIVE}
+        assertIpMutableStatus(app, "cutover IP/CIDR");
+
+        // 4. Validate staged config ownership, status, and probe status
         AppIpConfigEntity staged = appIpConfigRepository.findById(configId)
                 .filter(cfg -> cfg.getApplicationId().equals(app.getId()))
                 .orElseThrow(() -> new NotFoundException("IP config not found for application: " + configId));
@@ -633,8 +631,11 @@ public class AppRegistryService {
 
         List<String> retiredIds = Objects.requireNonNull(transactionTemplate.execute(status -> {
             Instant now = Instant.now();
+            ApplicationEntity managedApp = loadAppOrThrow(appId);
+            assertIpMutableStatus(managedApp, "cutover IP/CIDR");
+
             List<AppIpConfigEntity> currentActives =
-                    appIpConfigRepository.findByApplicationIdAndStatus(app.getId(), IpConfigStatus.ACTIVE);
+                    appIpConfigRepository.findByApplicationIdAndStatus(managedApp.getId(), IpConfigStatus.ACTIVE);
             List<String> retired = new ArrayList<>();
             for (AppIpConfigEntity activeCfg : currentActives) {
                 activeCfg.setStatus(IpConfigStatus.RETIRED);
@@ -693,7 +694,10 @@ public class AppRegistryService {
         // 2. Fresh step-up MFA
         stepUpMfaGuard.requireFreshMfa(actor);
 
-        // 3. Validate staged config ownership & status
+        // 3. Require app in {REGISTERED, PILOT, ACTIVE}
+        assertIpMutableStatus(app, "rollback IP/CIDR");
+
+        // 4. Validate staged config ownership & status
         AppIpConfigEntity staged = appIpConfigRepository.findById(configId)
                 .filter(cfg -> cfg.getApplicationId().equals(app.getId()))
                 .orElseThrow(() -> new NotFoundException("IP config not found for application: " + configId));
@@ -705,6 +709,9 @@ public class AppRegistryService {
         }
 
         transactionTemplate.executeWithoutResult(status -> {
+            ApplicationEntity managedApp = loadAppOrThrow(appId);
+            assertIpMutableStatus(managedApp, "rollback IP/CIDR");
+
             AppIpConfigEntity managedStaged = appIpConfigRepository.findById(configId)
                     .orElseThrow(() -> new NotFoundException("IP config not found: " + configId));
             if (managedStaged.getStatus() != IpConfigStatus.STAGED) {
@@ -849,6 +856,17 @@ public class AppRegistryService {
     private ApplicationEntity loadAppOrThrow(UUID appId) {
         return applicationRepository.findById(appId)
                 .orElseThrow(() -> new NotFoundException("Application not found: " + appId));
+    }
+
+    private void assertIpMutableStatus(ApplicationEntity app, String operation) {
+        if (app.getStatus() != AppStatus.REGISTERED
+                && app.getStatus() != AppStatus.PILOT
+                && app.getStatus() != AppStatus.ACTIVE) {
+            throw new ConflictException(
+                    "Cannot " + operation + " for application " + app.getClientId()
+                            + " in status=" + app.getStatus() + " (must be REGISTERED, PILOT, or ACTIVE)"
+            );
+        }
     }
 
     private void assertVersionMatches(ApplicationEntity app, Long expectedVersion) {

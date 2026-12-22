@@ -864,6 +864,143 @@ class AppRegistryTest {
                 .andExpect(jsonPath("$.activeIpConfig.configVersion").value(2));
     }
 
+    @Test
+    void ipChangeCutoverAndRollbackRejectDraftPendingNetworkAndDetachedAppsWithConflict() throws Exception {
+        // 1. DRAFT app (unapproved, probeExemptNa=true so v1 is STAGED/EXEMPT_NA)
+        AppRegistryService.AppApprovalSubmission draftSub = appRegistryService.requestRegisterApp(
+                tenantAdminA,
+                new AppRegistryService.RegisterAppCmd(
+                        tenantA.getId(), "draft-ip", "PROD", tenantA.getSlug() + "-draft-ip",
+                        "Draft IP App", "owner@a.vn", "draftip.a.vn",
+                        List.of("https://draftip.a.vn/cb"), null, null, true,
+                        List.of("10.20.10.10/32"), null, 443, "/health", false,
+                        "op-draft-ip-" + shortId()
+                )
+        );
+        ApplicationEntity draftApp = draftSub.app();
+        AppIpConfigEntity draftV1 = appIpConfigRepository
+                .findTopByApplicationIdOrderByConfigVersionDesc(draftApp.getId()).orElseThrow();
+
+        assertThatThrownBy(() -> appRegistryService.requestIpChange(
+                tenantAdminA, draftApp.getId(),
+                new AppRegistryService.IpChangeCmd(List.of("10.20.11.10/32"), null, 443, "/h", false, draftApp.getVersion(), null)
+        )).isInstanceOf(ConflictException.class);
+        assertThatThrownBy(() -> appRegistryService.cutoverIpConfig(tenantAdminA, draftApp.getId(), draftV1.getId()))
+                .isInstanceOf(ConflictException.class);
+        assertThatThrownBy(() -> appRegistryService.rollbackIpConfig(tenantAdminA, draftApp.getId(), draftV1.getId()))
+                .isInstanceOf(ConflictException.class);
+        assertThat(appIpConfigRepository.findById(draftV1.getId()).orElseThrow().getStatus())
+                .isEqualTo(IpConfigStatus.STAGED);
+
+        // 2. PENDING_NETWORK app (even after worker marks probe PASSED, must use finalize-registration, not cutover/rollback!)
+        AppRegistryService.AppApprovalSubmission pendingSub = appRegistryService.requestRegisterApp(
+                tenantAdminA,
+                new AppRegistryService.RegisterAppCmd(
+                        tenantA.getId(), "pnet-ip", "PROD", tenantA.getSlug() + "-pnet-ip",
+                        "Pending Net IP App", "owner@a.vn", "pnetip.a.vn",
+                        List.of("https://pnetip.a.vn/cb"), null, null, false,
+                        List.of("10.20.12.10/32"), null, 443, "/health", false,
+                        "op-pnet-ip-" + shortId()
+                )
+        );
+        approvalService.approve(
+                pendingSub.approvalRequest().getId(), securityApprover, pendingSub.approvalRequest().getVersion(), "Approve"
+        );
+        ApplicationEntity pendingNetApp = applicationRepository.findById(pendingSub.app().getId()).orElseThrow();
+        assertThat(pendingNetApp.getStatus()).isEqualTo(AppStatus.PENDING_NETWORK);
+        AppIpConfigEntity pendingV1 = appIpConfigRepository
+                .findTopByApplicationIdOrderByConfigVersionDesc(pendingNetApp.getId()).orElseThrow();
+        pendingV1.setProbeStatus(ProbeStatus.PASSED);
+        appIpConfigRepository.saveAndFlush(pendingV1);
+
+        assertThatThrownBy(() -> appRegistryService.requestIpChange(
+                tenantAdminA, pendingNetApp.getId(),
+                new AppRegistryService.IpChangeCmd(List.of("10.20.13.10/32"), null, 443, "/h", false, pendingNetApp.getVersion(), null)
+        )).isInstanceOf(ConflictException.class);
+        mockMvc.perform(post("/api/v1/admin/apps/{id}/ip-changes/{configId}/cutover", pendingNetApp.getId(), pendingV1.getId())
+                        .with(freshJwt(tenantAdminA)))
+                .andExpect(status().isConflict());
+        mockMvc.perform(post("/api/v1/admin/apps/{id}/ip-changes/{configId}/rollback", pendingNetApp.getId(), pendingV1.getId())
+                        .with(freshJwt(tenantAdminA)))
+                .andExpect(status().isConflict());
+        assertThat(appIpConfigRepository.findById(pendingV1.getId()).orElseThrow().getStatus())
+                .isEqualTo(IpConfigStatus.STAGED);
+
+        // 3. DETACHED app with an existing STAGED IP config
+        ApplicationEntity activeApp = registerAndApproveExemptApp(tenantA, tenantAdminA, "det-ip", "PROD");
+        AppRegistryService.AppApprovalSubmission ipSub = appRegistryService.requestIpChange(
+                tenantAdminA, activeApp.getId(),
+                new AppRegistryService.IpChangeCmd(List.of("10.20.14.10/32"), null, 8443, "/h", false, activeApp.getVersion(), null)
+        );
+        approvalService.approve(ipSub.approvalRequest().getId(), securityApprover, ipSub.approvalRequest().getVersion(), "Stage IP");
+        AppIpConfigEntity stagedBeforeOffboard = appIpConfigRepository
+                .findTopByApplicationIdOrderByConfigVersionDesc(activeApp.getId()).orElseThrow();
+        assertThat(stagedBeforeOffboard.getStatus()).isEqualTo(IpConfigStatus.STAGED);
+
+        ApplicationEntity refreshedForOffboard = applicationRepository.findById(activeApp.getId()).orElseThrow();
+        AppRegistryService.AppApprovalSubmission offSub = appRegistryService.requestOffboard(
+                tenantAdminA, refreshedForOffboard.getId(), refreshedForOffboard.getVersion(), "op-off-det-ip-" + shortId()
+        );
+        approvalService.approve(offSub.approvalRequest().getId(), securityApprover, offSub.approvalRequest().getVersion(), "Offboard");
+
+        ApplicationEntity detachedApp = applicationRepository.findById(activeApp.getId()).orElseThrow();
+        assertThat(detachedApp.getStatus()).isEqualTo(AppStatus.DETACHED);
+
+        assertThatThrownBy(() -> appRegistryService.requestIpChange(
+                tenantAdminA, detachedApp.getId(),
+                new AppRegistryService.IpChangeCmd(List.of("10.20.15.10/32"), null, 8443, "/h", false, detachedApp.getVersion(), null)
+        )).isInstanceOf(ConflictException.class);
+        assertThatThrownBy(() -> appRegistryService.cutoverIpConfig(tenantAdminA, detachedApp.getId(), stagedBeforeOffboard.getId()))
+                .isInstanceOf(ConflictException.class);
+        assertThatThrownBy(() -> appRegistryService.rollbackIpConfig(tenantAdminA, detachedApp.getId(), stagedBeforeOffboard.getId()))
+                .isInstanceOf(ConflictException.class);
+    }
+
+    @Test
+    void ipv6CidrValidationAcceptsValidLiteralsAndRejectsMalformedOrOverBroadWithoutDnsLookup() throws Exception {
+        // Valid IPv6 CIDRs (including compressed and IPv4-mapped)
+        cidrValidator.validateCidrs(List.of(
+                "2001:db8::/48",
+                "2001:db8:85a3::8a2e:370:7334/128",
+                "::ffff:192.0.2.128/128",
+                "2001:0db8:0000:0000:0000:0000:0000:0001/128"
+        ));
+
+        // Malformed IPv6 literals and over-broad prefixes must fail immediately
+        for (String badIpv6 : List.of(
+                "1:2:3/64",
+                ":::1/64",
+                "12345::1/64",
+                "2001:db8::999.999.999.999/64",
+                "2001:db8::1::2/64",
+                "2001:db8::/32"
+        )) {
+            assertThatThrownBy(() -> cidrValidator.validateCidrs(List.of(badIpv6)))
+                    .as("Expected rejection for malformed/over-broad IPv6 CIDR: %s", badIpv6)
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+
+        // HTTP 400 check for malformed IPv6 literal
+        mockMvc.perform(post("/api/v1/admin/apps")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "appCode": "badv6",
+                                  "environment": "PROD",
+                                  "clientId": "ta-badv6-%s",
+                                  "displayName": "Bad IPv6 App",
+                                  "ownerEmail": "owner@a.vn",
+                                  "fqdn": "badv6.a.vn",
+                                  "redirectUris": ["https://badv6.a.vn/cb"],
+                                  "serviceCidrs": ["2001:db8::999.999.999.999/64"],
+                                  "port": 443,
+                                  "probeExemptNa": true
+                                }
+                                """.formatted(shortId()))
+                        .with(freshJwt(tenantAdminA)))
+                .andExpect(status().isBadRequest());
+    }
+
     private ApplicationEntity registerAndApproveExemptApp(
             TenantEntity tenant,
             AdminPrincipal requester,
