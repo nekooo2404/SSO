@@ -244,4 +244,51 @@ class SingleFlightRefreshTest {
         assertEquals(4, refreshCalls.get());
         assertFalse(coordinator.isCircuitOpen(afterOpen));
     }
+
+    @Test
+    void expiredAndIdleLockedSessionsAreEvictedFromRefreshCacheAndActivityTracker() {
+        AtomicInteger refreshCalls = new AtomicInteger();
+        TokenRefresher refresher = (sid, rt) -> {
+            int n = refreshCalls.incrementAndGet();
+            return new TokenRefreshResult("at-new-" + n, baseTime.plusSeconds(120), "rt-new-" + n);
+        };
+        SingleFlightRefreshCoordinator coordinator =
+                new SingleFlightRefreshCoordinator(properties, activityTracker, refresher);
+
+        // 1. Idle-locked session immediately evicts cached refreshed tokens, jitter entry, and activity tracker entry
+        String idleSid = "sess-idle-evict";
+        activityTracker.recordActivity(idleSid, false, baseTime);
+        SsoSessionRecord expiring = new SsoSessionRecord(
+                idleSid, "sub-1", "at-old", baseTime.plusSeconds(15), "rt-old", baseTime);
+        RefreshOutcome refreshed = coordinator.ensureFreshSession(idleSid, expiring, baseTime);
+        assertEquals(RefreshOutcome.Status.REFRESHED, refreshed.status());
+        assertEquals(1, coordinator.getCachedRefreshedCount());
+        assertEquals(1, activityTracker.trackedSessionCount());
+
+        Instant afterIdle = baseTime.plus(Duration.ofMinutes(31));
+        RefreshOutcome locked = coordinator.ensureFreshSession(idleSid, refreshed.session(), afterIdle);
+        assertEquals(RefreshOutcome.Status.IDLE_LOCKED, locked.status());
+        assertEquals(0, coordinator.getCachedRefreshedCount(), "Idle-locked session must evict cached tokens");
+        assertEquals(0, coordinator.getTrackedJitterCount(), "Idle-locked session must evict jitter entry");
+        assertEquals(0, activityTracker.trackedSessionCount(), "Idle-locked session must evict tracker entry");
+
+        // 2. Expired refreshed token snapshots and abandoned idle sessions are pruned cleanly
+        String expSid = "sess-exp-evict";
+        activityTracker.recordActivity(expSid, false, baseTime);
+        SsoSessionRecord expSession = new SsoSessionRecord(
+                expSid, "sub-2", "at-old-2", baseTime.plusSeconds(10), "rt-old-2", baseTime);
+        RefreshOutcome refreshed2 = coordinator.ensureFreshSession(expSid, expSession, baseTime);
+        assertEquals(RefreshOutcome.Status.REFRESHED, refreshed2.status());
+        assertEquals(1, coordinator.getCachedRefreshedCount());
+
+        // Advance past refreshed access token expiry (120s) while still within 30m idle
+        coordinator.pruneExpiredState(baseTime.plusSeconds(121));
+        assertEquals(0, coordinator.getCachedRefreshedCount(), "Expired raw access/refresh tokens must be pruned");
+        assertEquals(1, activityTracker.trackedSessionCount(), "Active session within idle window stays tracked");
+
+        // Advance past 30m idle -> tracker and jitter entries pruned as well
+        coordinator.pruneExpiredState(baseTime.plus(Duration.ofMinutes(31)));
+        assertEquals(0, activityTracker.trackedSessionCount());
+        assertEquals(0, coordinator.getTrackedJitterCount());
+    }
 }

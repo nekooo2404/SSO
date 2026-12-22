@@ -98,12 +98,20 @@ public interface JwksProvider {
             if (override != null && !override.isBlank()) {
                 return URI.create(override.trim());
             }
-            return discoveredJwksUris.computeIfAbsent(issuer, this::discoverOrFallbackJwksUri);
+            URI cached = discoveredJwksUris.get(issuer);
+            if (cached != null) {
+                return cached;
+            }
+            URI discovered = discoverJwksUri(issuer);
+            if (discovered != null) {
+                discoveredJwksUris.putIfAbsent(issuer, discovered);
+                return discovered;
+            }
+            return URI.create(stripTrailingSlash(issuer) + "/protocol/openid-connect/certs");
         }
 
-        private URI discoverOrFallbackJwksUri(String issuer) {
+        private URI discoverJwksUri(String issuer) {
             String base = stripTrailingSlash(issuer);
-            URI fallbackUri = URI.create(base + "/protocol/openid-connect/certs");
             URI discoveryUri = URI.create(base + "/.well-known/openid-configuration");
             try {
                 HttpRequest request = HttpRequest.newBuilder(discoveryUri)
@@ -125,10 +133,10 @@ public interface JwksProvider {
                     }
                 }
             } catch (Exception e) {
-                log.debug("OIDC discovery failed for issuer {}, falling back to {}: {}",
-                        issuer, fallbackUri, e.getMessage());
+                log.debug("OIDC discovery failed for issuer {}, using fallback certs endpoint for this attempt: {}",
+                        issuer, e.getMessage());
             }
-            return fallbackUri;
+            return null;
         }
 
         private HttpResponse<String> send(HttpRequest request) throws IOException {
@@ -148,13 +156,25 @@ public interface JwksProvider {
             return trimmed;
         }
 
-        private static boolean isSameOrigin(URI issuerUri, URI candidateUri) {
-            String scheme = candidateUri.getScheme();
-            if (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) {
+        public static boolean isSameOrigin(URI issuerUri, URI candidateUri) {
+            if (issuerUri == null || candidateUri == null) {
                 return false;
             }
-            return Objects.equals(issuerUri.getScheme(), candidateUri.getScheme())
-                    && Objects.equals(issuerUri.getHost(), candidateUri.getHost())
+            String issuerScheme = issuerUri.getScheme();
+            String candidateScheme = candidateUri.getScheme();
+            if (issuerScheme == null || candidateScheme == null) {
+                return false;
+            }
+            if (!"http".equalsIgnoreCase(candidateScheme) && !"https".equalsIgnoreCase(candidateScheme)) {
+                return false;
+            }
+            String issuerHost = issuerUri.getHost();
+            String candidateHost = candidateUri.getHost();
+            if (issuerHost == null || issuerHost.isBlank() || candidateHost == null || candidateHost.isBlank()) {
+                return false;
+            }
+            return issuerScheme.equalsIgnoreCase(candidateScheme)
+                    && issuerHost.equalsIgnoreCase(candidateHost)
                     && effectivePort(issuerUri) == effectivePort(candidateUri);
         }
 

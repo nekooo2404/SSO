@@ -6,10 +6,12 @@ import vn.company.sso.sdk.config.SsoSdkProperties;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
 /**
@@ -21,22 +23,29 @@ import java.util.function.Consumer;
  *     <li>Permanent {@code invalid_grant} session revocation without blind retry</li>
  *     <li>Transient {@code 429}/{@code 5xx}/timeout degradation preserving unexpired access tokens
  *     and tripping a circuit breaker after consecutive failures</li>
+ *     <li>Bounded per-session state with immediate eviction of expired/idle-locked tokens and opportunistic TTL pruning</li>
  * </ul>
  */
 public class SingleFlightRefreshCoordinator {
 
     private static final Logger log = LoggerFactory.getLogger(SingleFlightRefreshCoordinator.class);
+    private static final int DEFAULT_MAX_CACHED_SESSIONS = 10_000;
+    private static final int OPPORTUNISTIC_PRUNE_INTERVAL = 64;
+    private static final Duration DEFAULT_REVOKED_RETENTION = Duration.ofHours(24);
 
     private final SsoSdkProperties properties;
     private final RealActivityTracker activityTracker;
     private final TokenRefresher tokenRefresher;
     private final Consumer<String> onSessionRevoked;
+    private final int maxCachedSessions;
+    private final Duration revokedRetention;
 
     private final ConcurrentHashMap<String, CompletableFuture<RefreshOutcome>> inFlightRefreshes =
             new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<String, Duration> jitterLeadTimeBySession = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, JitterEntry> jitterLeadTimeBySession = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, RefreshedEntry> latestRefreshedBySession = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, Instant> revokedSessions = new ConcurrentHashMap<>();
+    private final AtomicInteger operationCounter = new AtomicInteger();
 
     private final Object circuitLock = new Object();
     private int consecutiveTransientFailures;
@@ -47,7 +56,7 @@ public class SingleFlightRefreshCoordinator {
             RealActivityTracker activityTracker,
             TokenRefresher tokenRefresher
     ) {
-        this(properties, activityTracker, tokenRefresher, sid -> {});
+        this(properties, activityTracker, tokenRefresher, sid -> {}, DEFAULT_MAX_CACHED_SESSIONS);
     }
 
     public SingleFlightRefreshCoordinator(
@@ -56,10 +65,27 @@ public class SingleFlightRefreshCoordinator {
             TokenRefresher tokenRefresher,
             Consumer<String> onSessionRevoked
     ) {
+        this(properties, activityTracker, tokenRefresher, onSessionRevoked, DEFAULT_MAX_CACHED_SESSIONS);
+    }
+
+    public SingleFlightRefreshCoordinator(
+            SsoSdkProperties properties,
+            RealActivityTracker activityTracker,
+            TokenRefresher tokenRefresher,
+            Consumer<String> onSessionRevoked,
+            int maxCachedSessions
+    ) {
         this.properties = Objects.requireNonNull(properties, "properties must not be null");
         this.activityTracker = Objects.requireNonNull(activityTracker, "activityTracker must not be null");
         this.tokenRefresher = Objects.requireNonNull(tokenRefresher, "tokenRefresher must not be null");
         this.onSessionRevoked = onSessionRevoked != null ? onSessionRevoked : sid -> {};
+        if (maxCachedSessions <= 0) {
+            throw new IllegalArgumentException("maxCachedSessions must be > 0");
+        }
+        this.maxCachedSessions = maxCachedSessions;
+        this.revokedRetention = properties.getAppIdleTimeout().compareTo(DEFAULT_REVOKED_RETENTION) > 0
+                ? properties.getAppIdleTimeout()
+                : DEFAULT_REVOKED_RETENTION;
     }
 
     /**
@@ -72,19 +98,22 @@ public class SingleFlightRefreshCoordinator {
             return RefreshOutcome.reauthRequired("Missing BFF session");
         }
 
+        maybeOpportunisticPrune(now);
+
         // 1. Never blindly retry a session already revoked by permanent invalid_grant
-        if (revokedSessions.containsKey(sessionId)) {
+        if (isSessionRevokedAt(sessionId, now)) {
             return RefreshOutcome.reauthRequired("Session was permanently revoked after invalid_grant");
         }
 
-        // 2. Enforce App Idle timeout strictly from real user activity
+        // 2. Enforce App Idle timeout strictly from real user activity; evict cached tokens & tracker state
         if (isSessionIdleExpired(sessionId, session, now)) {
+            evictIdleSessionState(sessionId);
             return RefreshOutcome.idleLocked("Session exceeded App Idle timeout of "
                     + properties.getAppIdleTimeout().toSeconds() + "s");
         }
 
         // 3. Check if another thread just finished refreshing this exact access token snapshot
-        RefreshedEntry recent = latestRefreshedBySession.get(sessionId);
+        RefreshedEntry recent = getValidRecentRefresh(sessionId, now);
         if (recent != null
                 && Objects.equals(recent.previousAccessToken, session.accessToken())
                 && !needsRefresh(recent.newSession, sessionId, now)) {
@@ -118,13 +147,13 @@ public class SingleFlightRefreshCoordinator {
 
         try {
             // Re-check after winning leadership in case a previous leader completed right before putIfAbsent
-            if (revokedSessions.containsKey(sessionId)) {
+            if (isSessionRevokedAt(sessionId, now)) {
                 RefreshOutcome outcome = RefreshOutcome.reauthRequired(
                         "Session was permanently revoked after invalid_grant");
                 created.complete(outcome);
                 return outcome;
             }
-            RefreshedEntry afterLockRecent = latestRefreshedBySession.get(sessionId);
+            RefreshedEntry afterLockRecent = getValidRecentRefresh(sessionId, now);
             if (afterLockRecent != null
                     && Objects.equals(afterLockRecent.previousAccessToken, session.accessToken())
                     && !needsRefresh(afterLockRecent.newSession, sessionId, now)) {
@@ -173,6 +202,55 @@ public class SingleFlightRefreshCoordinator {
         activityTracker.removeSession(sessionId);
     }
 
+    /**
+     * Prunes expired refreshed token snapshots, stale idle sessions, expired jitter entries,
+     * and aged revocation tombstones to bound memory and prevent retaining expired raw tokens.
+     */
+    public void pruneExpiredState(Instant now) {
+        Objects.requireNonNull(now, "now must not be null");
+
+        for (Map.Entry<String, RefreshedEntry> entry : latestRefreshedBySession.entrySet()) {
+            RefreshedEntry value = entry.getValue();
+            if (value == null || value.newSession().isAccessTokenExpired(now)) {
+                latestRefreshedBySession.remove(entry.getKey(), value);
+            }
+        }
+
+        Duration idleTimeout = properties.getAppIdleTimeout();
+        Instant idleCutoff = now.minus(idleTimeout);
+        for (Map.Entry<String, JitterEntry> entry : jitterLeadTimeBySession.entrySet()) {
+            JitterEntry value = entry.getValue();
+            if (value == null || !value.lastSeenAt().isAfter(idleCutoff)) {
+                jitterLeadTimeBySession.remove(entry.getKey(), value);
+            }
+        }
+
+        Instant revokedCutoff = now.minus(revokedRetention);
+        for (Map.Entry<String, Instant> entry : revokedSessions.entrySet()) {
+            Instant revokedAt = entry.getValue();
+            if (revokedAt == null || !revokedAt.isAfter(revokedCutoff)) {
+                revokedSessions.remove(entry.getKey(), revokedAt);
+            }
+        }
+
+        activityTracker.pruneExpired(idleTimeout, now);
+        enforceCap(latestRefreshedBySession);
+        enforceCap(jitterLeadTimeBySession);
+        enforceCap(revokedSessions);
+    }
+
+    public int getCachedRefreshedCount() {
+        return latestRefreshedBySession.size();
+    }
+
+    public int getTrackedJitterCount() {
+        return jitterLeadTimeBySession.size();
+    }
+
+    public int getRevokedSessionCount() {
+        return revokedSessions.size();
+    }
+
     private RefreshOutcome executeRefresh(String sessionId, SsoSessionRecord session, Instant now) {
         try {
             TokenRefreshResult result = tokenRefresher.refresh(sessionId, session.refreshToken());
@@ -185,7 +263,14 @@ public class SingleFlightRefreshCoordinator {
                     result.accessTokenExpiresAt(),
                     result.refreshToken()
             );
-            latestRefreshedBySession.put(sessionId, new RefreshedEntry(session.accessToken(), updated));
+            if (!updated.isAccessTokenExpired(now)) {
+                if (latestRefreshedBySession.size() >= maxCachedSessions) {
+                    pruneExpiredState(now);
+                }
+                latestRefreshedBySession.put(sessionId, new RefreshedEntry(session.accessToken(), updated));
+            } else {
+                latestRefreshedBySession.remove(sessionId);
+            }
             return RefreshOutcome.refreshed(updated);
         } catch (TokenRefreshException e) {
             if (e.isPermanent()) {
@@ -200,7 +285,40 @@ public class SingleFlightRefreshCoordinator {
         }
     }
 
+    private RefreshedEntry getValidRecentRefresh(String sessionId, Instant now) {
+        RefreshedEntry recent = latestRefreshedBySession.get(sessionId);
+        if (recent == null) {
+            return null;
+        }
+        if (recent.newSession().isAccessTokenExpired(now)) {
+            latestRefreshedBySession.remove(sessionId, recent);
+            return null;
+        }
+        return recent;
+    }
+
+    private boolean isSessionRevokedAt(String sessionId, Instant now) {
+        Instant revokedAt = revokedSessions.get(sessionId);
+        if (revokedAt == null) {
+            return false;
+        }
+        if (!revokedAt.isAfter(now.minus(revokedRetention))) {
+            revokedSessions.remove(sessionId, revokedAt);
+            return false;
+        }
+        return true;
+    }
+
+    private void evictIdleSessionState(String sessionId) {
+        latestRefreshedBySession.remove(sessionId);
+        jitterLeadTimeBySession.remove(sessionId);
+        activityTracker.removeSession(sessionId);
+    }
+
     private void revokeLocalSession(String sessionId, Instant now) {
+        if (revokedSessions.size() >= maxCachedSessions) {
+            pruneExpiredState(now);
+        }
         revokedSessions.put(sessionId, now);
         latestRefreshedBySession.remove(sessionId);
         jitterLeadTimeBySession.remove(sessionId);
@@ -209,6 +327,29 @@ public class SingleFlightRefreshCoordinator {
             onSessionRevoked.accept(sessionId);
         } catch (Exception ex) {
             log.warn("onSessionRevoked callback failed for session {}: {}", sessionId, ex.getMessage());
+        }
+    }
+
+    private void maybeOpportunisticPrune(Instant now) {
+        int count = operationCounter.incrementAndGet();
+        if ((count & (OPPORTUNISTIC_PRUNE_INTERVAL - 1)) == 0
+                || latestRefreshedBySession.size() > maxCachedSessions
+                || jitterLeadTimeBySession.size() > maxCachedSessions
+                || revokedSessions.size() > maxCachedSessions) {
+            pruneExpiredState(now);
+        }
+    }
+
+    private <V> void enforceCap(ConcurrentHashMap<String, V> map) {
+        int excess = map.size() - maxCachedSessions;
+        if (excess <= 0) {
+            return;
+        }
+        for (String key : map.keySet()) {
+            if (excess-- <= 0) {
+                break;
+            }
+            map.remove(key);
         }
     }
 
@@ -251,8 +392,11 @@ public class SingleFlightRefreshCoordinator {
         if (session.accessTokenExpiresAt() == null) {
             return true;
         }
-        Duration leadTime = jitterLeadTimeBySession.computeIfAbsent(sessionId, sid -> computeJitteredLeadTime());
-        Instant refreshTriggerAt = session.accessTokenExpiresAt().minus(leadTime);
+        JitterEntry entry = jitterLeadTimeBySession.compute(sessionId, (sid, existing) -> {
+            Duration leadTime = existing != null ? existing.leadTime() : computeJitteredLeadTime();
+            return new JitterEntry(leadTime, now);
+        });
+        Instant refreshTriggerAt = session.accessTokenExpiresAt().minus(entry.leadTime());
         return !now.isBefore(refreshTriggerAt);
     }
 
@@ -267,5 +411,8 @@ public class SingleFlightRefreshCoordinator {
     }
 
     private record RefreshedEntry(String previousAccessToken, SsoSessionRecord newSession) {
+    }
+
+    private record JitterEntry(Duration leadTime, Instant lastSeenAt) {
     }
 }

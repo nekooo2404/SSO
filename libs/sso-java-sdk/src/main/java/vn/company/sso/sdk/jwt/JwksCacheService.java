@@ -86,8 +86,8 @@ public class JwksCacheService {
             return refreshAndResolve(issuer, kid, state, true);
         }
 
-        // Cache is absent or TTL expired
-        if (snapshot != null && state.lastRefreshFailed
+        // Cache is absent or TTL expired (including cold-start outages)
+        if (state.lastRefreshFailed
                 && state.isFailedRefreshOnCooldown(now, properties.getJwksForceRefreshCooldown())) {
             return resolveFromStaleOrFail503(snapshot, kid, now, "JWKS outage cooldown active");
         }
@@ -126,7 +126,7 @@ public class JwksCacheService {
                                 "Unknown signing key id (refresh cooldown active): " + kid);
                     }
                 }
-            } else if (current != null && state.lastRefreshFailed
+            } else if (state.lastRefreshFailed
                     && state.isFailedRefreshOnCooldown(now, properties.getJwksForceRefreshCooldown())) {
                 return resolveFromStaleOrFail503(current, kid, now, "JWKS outage cooldown active");
             }
@@ -167,7 +167,7 @@ public class JwksCacheService {
             CompletableFuture<FetchOutcome> future,
             boolean forcedByUnknownKid
     ) {
-        FetchOutcome outcome;
+        FetchOutcome outcome = null;
         try {
             JWKSet jwkSet = jwksProvider.fetchJwks(issuer);
             if (jwkSet == null) {
@@ -190,9 +190,10 @@ public class JwksCacheService {
                 state.inFlight = null;
             }
             outcome = FetchOutcome.success(newSnapshot);
-        } catch (Exception e) {
+        } catch (Throwable t) {
             Instant failedAt = clock.instant();
-            log.warn("Failed to fetch JWKS for issuer {}: {}", issuer, e.getMessage());
+            String message = t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName();
+            log.warn("Failed to fetch JWKS for issuer {}: {}", issuer, message);
             synchronized (state.lock) {
                 state.lastRefreshFailed = true;
                 state.lastFailedRefreshAt = failedAt;
@@ -201,15 +202,20 @@ public class JwksCacheService {
                 }
                 state.inFlight = null;
             }
-            outcome = FetchOutcome.failure(e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName());
+            outcome = FetchOutcome.failure(message);
+            if (t instanceof Error err) {
+                throw err;
+            }
         } finally {
             synchronized (state.lock) {
                 if (state.inFlight == future) {
                     state.inFlight = null;
                 }
             }
+            if (!future.isDone()) {
+                future.complete(outcome != null ? outcome : FetchOutcome.failure("Unexpected JWKS fetch failure"));
+            }
         }
-        future.complete(outcome);
     }
 
     private JWK resolveFromStaleOrFail503(CachedSnapshot snapshot, String kid, Instant now, String reason) {

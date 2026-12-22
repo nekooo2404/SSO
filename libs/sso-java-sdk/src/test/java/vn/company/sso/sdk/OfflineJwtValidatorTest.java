@@ -54,6 +54,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -434,6 +435,169 @@ class OfflineJwtValidatorTest {
         } finally {
             server.stop(0);
         }
+    }
+
+    @Test
+    void coldStartJwksOutageRespectsFailedRefreshCooldownAndFailsClosed503() throws Exception {
+        AtomicInteger fetchCount = new AtomicInteger();
+        AtomicBoolean jwksDown = new AtomicBoolean(true);
+        JwksProvider provider = issuer -> {
+            fetchCount.incrementAndGet();
+            if (jwksDown.get()) {
+                throw new IOException("Cold-start IdP outage");
+            }
+            return new JWKSet(rsaKeyK1.toPublicJWK());
+        };
+        JwksCacheService cacheService = new JwksCacheService(properties, provider, clock);
+        OfflineJwtValidator validator = new OfflineJwtValidator(properties, cacheService, clock);
+
+        String k1Jwt = signRsaToken(rsaKeyK1, baseClaims(clock.instant()).build());
+
+        // Multiple requests during cold-start outage within 30s cooldown must invoke fetchJwks ONLY ONCE
+        for (int i = 0; i < 5; i++) {
+            JwtValidationException ex = assertThrows(JwtValidationException.class,
+                    () -> validator.validateAccessToken(k1Jwt));
+            assertEquals(503, ex.getHttpStatus());
+            clock.advance(Duration.ofSeconds(2));
+        }
+        assertEquals(1, fetchCount.get(), "Cold-start outage must enforce failed-refresh cooldown");
+
+        // After cooldown elapses and IdP recovers, validation succeeds on next attempt
+        clock.advance(Duration.ofSeconds(25));
+        jwksDown.set(false);
+        VerifiedPrincipal principal = validator.validateAccessToken(k1Jwt);
+        assertEquals("sub-nv-001", principal.subject());
+        assertEquals(2, fetchCount.get());
+    }
+
+    @Test
+    void singleFlightWaitersDoNotHangWhenJwksProviderThrowsError() throws Exception {
+        CountDownLatch leaderEntered = new CountDownLatch(1);
+        CountDownLatch releaseLeader = new CountDownLatch(1);
+        JwksProvider throwingProvider = issuer -> {
+            leaderEntered.countDown();
+            try {
+                releaseLeader.await(5, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            throw new AssertionError("Simulated fatal Error in JwksProvider");
+        };
+        JwksCacheService cacheService = new JwksCacheService(properties, throwingProvider, clock);
+        OfflineJwtValidator validator = new OfflineJwtValidator(properties, cacheService, clock);
+
+        String k1Jwt = signRsaToken(rsaKeyK1, baseClaims(clock.instant()).build());
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<Throwable> leaderFuture = pool.submit(() -> {
+                try {
+                    validator.validateAccessToken(k1Jwt);
+                    return null;
+                } catch (Throwable t) {
+                    return t;
+                }
+            });
+            assertTrue(leaderEntered.await(5, TimeUnit.SECONDS));
+
+            Future<Throwable> waiterFuture = pool.submit(() -> {
+                try {
+                    validator.validateAccessToken(k1Jwt);
+                    return null;
+                } catch (Throwable t) {
+                    return t;
+                }
+            });
+
+            // Give waiter a moment to join inFlight, then release leader to throw Error
+            Thread.sleep(50);
+            releaseLeader.countDown();
+
+            Throwable leaderErr = leaderFuture.get(5, TimeUnit.SECONDS);
+            Throwable waiterErr = waiterFuture.get(5, TimeUnit.SECONDS);
+
+            assertTrue(leaderErr instanceof AssertionError);
+            assertTrue(waiterErr instanceof JwtValidationException);
+            assertEquals(503, ((JwtValidationException) waiterErr).getHttpStatus());
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void httpJwksProviderRetriesDiscoveryAfterTransientFailureAndHandlesHostEdgeCases() throws Exception {
+        String k1Json = new JWKSet(rsaKeyK1.toPublicJWK()).toString();
+        String k2Json = new JWKSet(rsaKeyK2.toPublicJWK()).toString();
+        AtomicInteger discoveryCalls = new AtomicInteger();
+
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        int port = server.getAddress().getPort();
+        String baseUrl = "http://127.0.0.1:" + port;
+
+        server.createContext("/realms/transient/.well-known/openid-configuration", exchange -> {
+            int attempt = discoveryCalls.incrementAndGet();
+            if (attempt == 1) {
+                exchange.sendResponseHeaders(503, -1);
+                exchange.close();
+                return;
+            }
+            byte[] body = ("{\"jwks_uri\":\"" + baseUrl + "/realms/transient/custom-keys\"}")
+                    .getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, body.length);
+            try (OutputStream os = exchange.getResponseBody()) {
+                os.write(body);
+            }
+        });
+        server.createContext("/realms/transient/protocol/openid-connect/certs", exchange -> {
+            byte[] body = k1Json.getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, body.length);
+            try (OutputStream os = exchange.getResponseBody()) {
+                os.write(body);
+            }
+        });
+        server.createContext("/realms/transient/custom-keys", exchange -> {
+            byte[] body = k2Json.getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, body.length);
+            try (OutputStream os = exchange.getResponseBody()) {
+                os.write(body);
+            }
+        });
+
+        server.start();
+        try {
+            JwksProvider httpProvider = JwksProvider.http(Duration.ofSeconds(5));
+            String issuer = baseUrl + "/realms/transient";
+
+            // Attempt 1: discovery fails transiently -> uses fallback certs (K1) without permanently caching fallback
+            JWKSet first = httpProvider.fetchJwks(issuer);
+            assertNotNull(first.getKeyByKeyId("K1"));
+            assertEquals(1, discoveryCalls.get());
+
+            // Attempt 2: discovery recovers -> discovers custom-keys (K2) and caches it
+            JWKSet second = httpProvider.fetchJwks(issuer);
+            assertNotNull(second.getKeyByKeyId("K2"));
+            assertEquals(2, discoveryCalls.get());
+
+            // Attempt 3: uses cached discovered URI -> no additional discovery call
+            JWKSet third = httpProvider.fetchJwks(issuer);
+            assertNotNull(third.getKeyByKeyId("K2"));
+            assertEquals(2, discoveryCalls.get());
+        } finally {
+            server.stop(0);
+        }
+
+        // Verify isSameOrigin handles case-insensitive scheme/host and null-host URIs safely
+        assertTrue(JwksProvider.HttpJwksProvider.isSameOrigin(
+                URI.create("https://login.sso.local/realms/cty-b"),
+                URI.create("HTTPS://LOGIN.SSO.LOCAL:443/realms/cty-b/certs")));
+        assertFalse(JwksProvider.HttpJwksProvider.isSameOrigin(
+                URI.create("https://login.sso.local/realms/cty-b"),
+                URI.create("http:///protocol/openid-connect/certs")));
+        assertFalse(JwksProvider.HttpJwksProvider.isSameOrigin(
+                URI.create("https://login.sso.local/realms/cty-b"),
+                URI.create("file:///etc/passwd")));
+        assertFalse(JwksProvider.HttpJwksProvider.isSameOrigin(
+                URI.create("http:///no-host"),
+                URI.create("http:///no-host")));
     }
 
     private JWTClaimsSet.Builder baseClaims(Instant now) {
