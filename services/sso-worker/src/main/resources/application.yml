@@ -3,6 +3,10 @@ spring:
     name: sso-worker
   main:
     web-application-type: none
+  task:
+    scheduling:
+      pool:
+        size: 4
   datasource:
     url: ${MGMT_DB_URL:jdbc:postgresql://127.0.0.1:5432/management}
     username: ${MGMT_DB_USER:mgmt_user}

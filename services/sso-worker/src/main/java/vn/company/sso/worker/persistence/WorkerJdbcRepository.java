@@ -78,27 +78,24 @@ public class WorkerJdbcRepository {
         );
     }
 
-    public void recordProbeFailure(
+    public int recordProbeFailure(
             UUID configId,
-            int nextAttempts,
             int maxAttempts,
             String errorSummary,
             Instant now
     ) {
-        String nextStatus = (nextAttempts >= maxAttempts) ? "FAILED" : "PENDING";
         String safeError = truncateError(errorSummary);
-        jdbcTemplate.update(
+        return jdbcTemplate.update(
                 """
                 UPDATE app_ip_configs
-                SET probe_status = ?,
-                    probe_attempts = ?,
+                SET probe_status = CASE WHEN probe_attempts + 1 >= ? THEN 'FAILED' ELSE 'PENDING' END,
+                    probe_attempts = probe_attempts + 1,
                     probe_last_error = ?,
                     updated_at = ?
                 WHERE id = ?
                   AND probe_status = 'PENDING'
                 """,
-                nextStatus,
-                nextAttempts,
+                maxAttempts,
                 safeError,
                 Timestamp.from(now),
                 configId

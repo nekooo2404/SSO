@@ -11,6 +11,7 @@ import org.springframework.amqp.core.Message;
 import org.springframework.amqp.core.Queue;
 import org.springframework.amqp.core.TopicExchange;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.beans.factory.config.YamlPropertiesFactoryBean;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
@@ -36,6 +37,7 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Properties;
 import java.util.UUID;
 import java.util.stream.Stream;
 
@@ -422,6 +424,99 @@ class OutboxRelayAndIsolationTest {
         assertThat(failedRow.get("probe_status")).isEqualTo("FAILED");
         assertThat(((Number) failedRow.get("probe_attempts")).intValue()).isEqualTo(3);
         assertThat(failedRow.get("probe_last_error")).isEqualTo("Connection refused");
+    }
+
+    @Test
+    void recordProbeFailureAtomicallyIncrementsAttemptsAndTransitionsToFailedAtMaxAttempts() {
+        UUID tenantId = UUID.randomUUID();
+        UUID appId = UUID.randomUUID();
+        UUID configId = UUID.randomUUID();
+        Instant now = Instant.now();
+
+        jdbcTemplate.update(
+                """
+                INSERT INTO tenants (id, slug, display_name, isolation_mode, issuer_url, status, legal_hold, version, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                tenantId, "gamma", "Gamma Corp", "LOGICAL_REALM", "https://login.sso.local/realms/gamma",
+                "ACTIVE", false, 0L, Timestamp.from(now), Timestamp.from(now)
+        );
+        jdbcTemplate.update(
+                """
+                INSERT INTO applications (
+                    id, tenant_id, app_code, environment, client_id, display_name, owner_email,
+                    fqdn, redirect_uris, probe_exempt_na, secret_handed_off, status, version, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                appId, tenantId, "hr", "PROD", "gamma-hr-prod", "Gamma HR", "owner@gamma.local",
+                "hr.gamma.local", "[\"https://hr.gamma.local/callback\"]", false, false,
+                "PENDING_NETWORK", 0L, Timestamp.from(now), Timestamp.from(now)
+        );
+        jdbcTemplate.update(
+                """
+                INSERT INTO app_ip_configs (
+                    id, application_id, config_version, status, service_cidrs, port, health_path,
+                    shared_vip_approved, probe_status, probe_attempts, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                configId, appId, 1, "STAGED", "[\"10.40.50.0/24\"]", 443, "/healthz",
+                false, "PENDING", 0, Timestamp.from(now), Timestamp.from(now)
+        );
+
+        int maxAttempts = 3;
+
+        // Failure 1 -> probe_attempts=1, probe_status=PENDING
+        assertThat(repository.recordProbeFailure(configId, maxAttempts, "err-1", now.plusSeconds(1))).isEqualTo(1);
+        Map<String, Object> after1 = jdbcTemplate.queryForMap(
+                "SELECT probe_status, probe_attempts, probe_last_error FROM app_ip_configs WHERE id = ?", configId
+        );
+        assertThat(after1.get("probe_status")).isEqualTo("PENDING");
+        assertThat(((Number) after1.get("probe_attempts")).intValue()).isEqualTo(1);
+        assertThat(after1.get("probe_last_error")).isEqualTo("err-1");
+
+        // Failure 2 -> probe_attempts=2, probe_status=PENDING
+        assertThat(repository.recordProbeFailure(configId, maxAttempts, "err-2", now.plusSeconds(2))).isEqualTo(1);
+        Map<String, Object> after2 = jdbcTemplate.queryForMap(
+                "SELECT probe_status, probe_attempts, probe_last_error FROM app_ip_configs WHERE id = ?", configId
+        );
+        assertThat(after2.get("probe_status")).isEqualTo("PENDING");
+        assertThat(((Number) after2.get("probe_attempts")).intValue()).isEqualTo(2);
+        assertThat(after2.get("probe_last_error")).isEqualTo("err-2");
+
+        // Failure 3 (reaches maxAttempts) -> probe_attempts=3, probe_status=FAILED
+        assertThat(repository.recordProbeFailure(configId, maxAttempts, "err-3", now.plusSeconds(3))).isEqualTo(1);
+        Map<String, Object> after3 = jdbcTemplate.queryForMap(
+                "SELECT probe_status, probe_attempts, probe_last_error FROM app_ip_configs WHERE id = ?", configId
+        );
+        assertThat(after3.get("probe_status")).isEqualTo("FAILED");
+        assertThat(((Number) after3.get("probe_attempts")).intValue()).isEqualTo(3);
+        assertThat(after3.get("probe_last_error")).isEqualTo("err-3");
+
+        // Failure 4 on already-FAILED row -> 0 rows updated, state preserved
+        assertThat(repository.recordProbeFailure(configId, maxAttempts, "err-4", now.plusSeconds(4))).isEqualTo(0);
+        Map<String, Object> after4 = jdbcTemplate.queryForMap(
+                "SELECT probe_status, probe_attempts, probe_last_error FROM app_ip_configs WHERE id = ?", configId
+        );
+        assertThat(after4.get("probe_status")).isEqualTo("FAILED");
+        assertThat(((Number) after4.get("probe_attempts")).intValue()).isEqualTo(3);
+        assertThat(after4.get("probe_last_error")).isEqualTo("err-3");
+    }
+
+    @Test
+    void schedulingPoolSizeIsConfiguredAtLeastTwoToPreventProbeStarvation() {
+        Path appYmlPath = resolveRepoRoot().resolve("services/sso-worker/src/main/resources/application.yml");
+        YamlPropertiesFactoryBean yaml = new YamlPropertiesFactoryBean();
+        yaml.setResources(new FileSystemResource(appYmlPath));
+        Properties loaded = yaml.getObject();
+
+        assertThat(loaded).isNotNull();
+        String poolSizeProp = loaded.getProperty("spring.task.scheduling.pool.size");
+        assertThat(poolSizeProp)
+                .as("spring.task.scheduling.pool.size must be configured in application.yml")
+                .isNotBlank();
+        assertThat(Integer.parseInt(poolSizeProp.trim()))
+                .as("Scheduling pool size must be >= 2 so slow IP probes cannot starve OutboxRelayScheduler")
+                .isGreaterThanOrEqualTo(2);
     }
 
     @Test

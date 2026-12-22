@@ -58,17 +58,15 @@ public class IpProbeScheduler {
                 log.info("IP probe PASSED configId={} appId={} fqdn={} resolvedIp={}",
                         target.configId(), target.applicationId(), target.fqdn(), result.resolvedIp());
             } else {
-                int nextAttempts = target.currentAttempts() + 1;
                 repository.recordProbeFailure(
                         target.configId(),
-                        nextAttempts,
                         maxAttempts,
                         result.errorSummary(),
                         now
                 );
                 log.warn("IP probe FAILED configId={} appId={} fqdn={} attempt={}/{} reason={}",
                         target.configId(), target.applicationId(), target.fqdn(),
-                        nextAttempts, maxAttempts, result.errorSummary());
+                        target.currentAttempts() + 1, maxAttempts, result.errorSummary());
             }
             processed++;
         }

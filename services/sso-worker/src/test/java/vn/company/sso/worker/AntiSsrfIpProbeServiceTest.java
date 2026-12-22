@@ -369,4 +369,87 @@ class AntiSsrfIpProbeServiceTest {
             assertThat(tcpResult.resolvedIp()).isEqualTo("10.20.30.42");
         }
     }
+
+    @Test
+    void rejectsHostileCarriageReturnFloodExceedingBoundedStatusLine() throws Exception {
+        try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+            int localPort = server.getLocalPort();
+            Thread serverThread = new Thread(() -> {
+                try (Socket client = server.accept()) {
+                    byte[] buf = new byte[1024];
+                    client.getInputStream().read(buf);
+                    OutputStream out = client.getOutputStream();
+                    byte[] crChunk = new byte[1024];
+                    java.util.Arrays.fill(crChunk, (byte) '\r');
+                    for (int i = 0; i < 6; i++) {
+                        out.write(crChunk);
+                        out.flush();
+                    }
+                } catch (IOException ignored) {
+                }
+            });
+            serverThread.setDaemon(true);
+            serverThread.start();
+
+            InetAddress validatedIp = cidrMatcher.parseIpLiteralToInetAddress("10.20.30.43");
+            DnsResolver dnsResolver = fqdn -> List.of(validatedIp);
+            AntiSsrfIpProbeService.ProbeSocketConnector testConnector = (ip, port, connectTimeoutMs, readTimeoutMs) -> {
+                Socket socket = new Socket();
+                socket.connect(new InetSocketAddress(InetAddress.getLoopbackAddress(), localPort), connectTimeoutMs);
+                socket.setSoTimeout(readTimeoutMs);
+                return socket;
+            };
+
+            AntiSsrfIpProbeService service = new AntiSsrfIpProbeService(cidrMatcher, dnsResolver, properties, testConnector);
+            ProbeResult result = service.probe(new ProbeTarget(
+                    UUID.randomUUID(),
+                    UUID.randomUUID(),
+                    "cr-flood.corp.local",
+                    List.of("10.20.30.0/24"),
+                    8080,
+                    "/healthz",
+                    0
+            ));
+
+            assertThat(result.passed()).isFalse();
+            assertThat(result.errorSummary()).containsIgnoringCase("exceeded limit");
+        }
+    }
+
+    @Test
+    void rejectsInvalidTlsSniHostnamesWithoutThrowing() {
+        AtomicBoolean connectorCalled = new AtomicBoolean(false);
+        AntiSsrfIpProbeService.ProbeSocketConnector failIfCalled = (ip, port, cto, rto) -> {
+            connectorCalled.set(true);
+            throw new AssertionError("Socket connector must not be called for invalid TLS SNI hostname");
+        };
+
+        InetAddress validatedIp = cidrMatcher.parseIpLiteralToInetAddress("10.20.30.44");
+        DnsResolver dnsResolver = fqdn -> List.of(validatedIp);
+        AntiSsrfIpProbeService service = new AntiSsrfIpProbeService(cidrMatcher, dnsResolver, properties, failIfCalled);
+
+        List<String> invalidSniHostnames = List.of(
+                "erp.company.vn.",
+                "a".repeat(64) + ".company.vn"
+        );
+
+        for (String invalidFqdn : invalidSniHostnames) {
+            ProbeResult result = service.probe(new ProbeTarget(
+                    UUID.randomUUID(),
+                    UUID.randomUUID(),
+                    invalidFqdn,
+                    List.of("10.20.30.0/24"),
+                    443,
+                    "/healthz",
+                    0
+            ));
+            assertThat(result.passed())
+                    .as("Invalid SNI hostname %s must fail gracefully without throwing", invalidFqdn)
+                    .isFalse();
+            assertThat(result.errorSummary())
+                    .containsIgnoringCase("SNI");
+        }
+
+        assertThat(connectorCalled.get()).isFalse();
+    }
 }

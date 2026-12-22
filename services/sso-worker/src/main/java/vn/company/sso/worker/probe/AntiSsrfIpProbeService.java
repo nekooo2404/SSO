@@ -127,8 +127,9 @@ public class AntiSsrfIpProbeService {
                 return attemptResult;
             }
             lastError = attemptResult.errorSummary();
-            // Do not keep trying alternate IPs if an HTTP 3xx redirect was explicitly rejected
-            if (lastError != null && lastError.toLowerCase().contains("redirect")) {
+            // Do not keep trying alternate IPs if an HTTP 3xx redirect or invalid SNI hostname was rejected
+            if (lastError != null && (lastError.toLowerCase().contains("redirect")
+                    || lastError.toLowerCase().contains("sni"))) {
                 return attemptResult;
             }
         }
@@ -145,13 +146,24 @@ public class AntiSsrfIpProbeService {
             int readTimeoutMs
     ) {
         boolean useTls = (port == 443 || port == 8443);
+        SNIHostName sniHostName = null;
+        if (useTls) {
+            try {
+                sniHostName = new SNIHostName(fqdn);
+            } catch (IllegalArgumentException ex) {
+                return ProbeResult.failed(sanitizeError(
+                        "Invalid TLS SNI hostname '" + fqdn + "': " + ex.getMessage()
+                ));
+            }
+        }
+
         try (Socket rawSocket = socketConnector.connect(validatedIp, port, connectTimeoutMs, readTimeoutMs)) {
             if (useTls) {
                 SSLSocketFactory sslFactory = (SSLSocketFactory) SSLSocketFactory.getDefault();
                 try (SSLSocket sslSocket = (SSLSocket) sslFactory.createSocket(rawSocket, fqdn, port, true)) {
                     sslSocket.setSoTimeout(readTimeoutMs);
                     SSLParameters sslParams = sslSocket.getSSLParameters();
-                    sslParams.setServerNames(List.of(new SNIHostName(fqdn)));
+                    sslParams.setServerNames(List.of(sniHostName));
                     sslParams.setEndpointIdentificationAlgorithm("HTTPS");
                     sslSocket.setSSLParameters(sslParams);
                     sslSocket.startHandshake();
@@ -167,7 +179,7 @@ public class AntiSsrfIpProbeService {
                 }
                 return ProbeResult.passed(validatedIp.getHostAddress());
             }
-        } catch (IOException ex) {
+        } catch (IOException | IllegalArgumentException ex) {
             return ProbeResult.failed(sanitizeError(
                     "Probe connection failed for " + validatedIp.getHostAddress() + ":" + port + " - " + ex.getMessage()
             ));
@@ -218,16 +230,18 @@ public class AntiSsrfIpProbeService {
     private String readBoundedLine(InputStream in) throws IOException {
         byte[] buf = new byte[MAX_STATUS_LINE_BYTES];
         int pos = 0;
+        int totalBytesRead = 0;
         int b;
         while ((b = in.read()) != -1) {
             if (b == '\n') {
                 break;
             }
+            totalBytesRead++;
+            if (totalBytesRead >= MAX_STATUS_LINE_BYTES) {
+                throw new IOException("HTTP status line exceeded limit (" + MAX_STATUS_LINE_BYTES + " bytes)");
+            }
             if (b == '\r') {
                 continue;
-            }
-            if (pos >= MAX_STATUS_LINE_BYTES) {
-                throw new IOException("HTTP status line exceeded " + MAX_STATUS_LINE_BYTES + " bytes");
             }
             buf[pos++] = (byte) b;
         }
