@@ -1,0 +1,35 @@
+server:
+  port: ${SERVER_PORT:8081}
+
+spring:
+  application:
+    name: management-api
+  datasource:
+    url: ${MGMT_DB_URL:jdbc:postgresql://127.0.0.1:5432/management}
+    username: ${MGMT_DB_USER:mgmt_user}
+    password: ${MGMT_DB_PASSWORD:dev_mgmt_db_change_me}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+
+sso:
+  governance:
+    auto-approve-enabled: ${SSO_AUTO_APPROVE_ENABLED:false}
+    step-up-max-age-seconds: ${SSO_STEP_UP_MAX_AGE_SECONDS:900}
+    approval-ttl-hours: ${SSO_APPROVAL_TTL_HOURS:24}
+  vault:
+    uri: ${VAULT_ADDR:http://127.0.0.1:8200}
+    mount: ${VAULT_KV_MOUNT:secret}
+    token: ${VAULT_TOKEN:}
+    role-id: ${VAULT_ROLE_ID:}
+    secret-id: ${VAULT_SECRET_ID:}
