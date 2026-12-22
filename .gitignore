@@ -1,0 +1,36 @@
+# Superpowers scratch / ledger
+.superpowers/
+
+# Java / Maven
+target/
+*.class
+*.jar
+!**/src/main/**/target/
+!**/src/test/**/target/
+!.mvn/wrapper/maven-wrapper.jar
+
+# Node / Frontend
+node_modules/
+dist/
+dist_keycloak/
+.vite/
+*.tsbuildinfo
+npm-debug.log*
+pnpm-debug.log*
+
+# Environment & Secrets (NEVER commit)
+.env
+.env.local
+.env.*.local
+infra/docker/certs/*.key
+infra/docker/certs/*.crt
+infra/docker/certs/*.pem
+infra/docker/vault/.vault-init.json
+infra/docker/keycloak/providers/*.jar
+
+# IDE & OS
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
