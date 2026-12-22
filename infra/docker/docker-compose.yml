@@ -42,6 +42,8 @@ services:
     ports:
       - "127.0.0.1:8080:8080"
       - "127.0.0.1:9000:9000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       - ./keycloak/providers:/opt/keycloak/providers:ro
     depends_on:
@@ -136,6 +138,8 @@ services:
     ports:
       - "80:80"
       - "443:443"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
       - ./certs:/etc/nginx/certs:ro
@@ -146,6 +150,8 @@ services:
       sso-edge:
         aliases:
           - login.sso.local
+          - crm.sso.local
+          - qsystem.sso.local
     healthcheck:
       test: ["CMD-SHELL", "nginx -t > /dev/null 2>&1"]
       interval: 10s
@@ -234,6 +240,47 @@ services:
       timeout: 5s
       retries: 5
       start_period: 5s
+
+  demo-crm:
+    build:
+      context: ../..
+      dockerfile: apps/demo-crm/Dockerfile
+    container_name: sso-demo-crm
+    environment:
+      SPRING_PROFILES_ACTIVE: dev
+      SPRING_DATASOURCE_URL: jdbc:postgresql://sso-postgres:5432/demo_crm
+      SPRING_DATASOURCE_USERNAME: ${CRM_DB_USER:-crm_user}
+      SPRING_DATASOURCE_PASSWORD: ${CRM_DB_PASSWORD:-dev_crm_db_change_me}
+      SPRING_RABBITMQ_HOST: sso-rabbitmq
+      SPRING_RABBITMQ_PORT: 5672
+      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_DEFAULT_USER:-sso_broker}
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_DEFAULT_PASS:-dev_rmq_change_me}
+      CRM_SSO_TRUSTED_ISSUERS: https://login.sso.local/realms/cty-b
+      CRM_SSO_EXPECTED_AUDIENCE: demo-crm
+      CRM_SSO_TENANT_SLUG: cty-b
+      CRM_SSO_APPLICATION_ID: ${DEMO_CRM_APP_ID:-11111111-1111-4111-8111-111111111111}
+    ports:
+      - "127.0.0.1:8083:8083"
+    volumes:
+      - ./certs/sso.crt:/certs/sso.crt:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+      nginx:
+        condition: service_healthy
+    networks:
+      - sso-edge
+      - sso-internal
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8083/actuator/health | grep -q '\"status\":\"UP\"'"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
 
 networks:
   sso-edge:
