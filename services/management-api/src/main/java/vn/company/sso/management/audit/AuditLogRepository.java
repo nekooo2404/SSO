@@ -12,4 +12,10 @@ public interface AuditLogRepository extends JpaRepository<AuditLogEntity, UUID> 
     List<AuditLogEntity> findByOperationIdOrderByCreatedAtDesc(String operationId);
 
     List<AuditLogEntity> findByTenantIdOrderByCreatedAtDesc(UUID tenantId);
+
+    List<AuditLogEntity> findAllByOrderByCreatedAtDesc();
+
+    List<AuditLogEntity> findByTenantIdAndOperationIdOrderByCreatedAtDesc(UUID tenantId, String operationId);
+
+    List<AuditLogEntity> findByTenantIdAndCorrelationIdOrderByCreatedAtDesc(UUID tenantId, String correlationId);
 }

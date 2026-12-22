@@ -336,12 +336,25 @@ class GovernanceSecurityTest {
                 AdminRole.SECURITY_APPROVER, null, true, Instant.now()
         ));
 
+        UUID appHttpId = UUID.randomUUID();
+        Timestamp nowTs = Timestamp.from(Instant.now());
+        jdbcTemplate.update(
+                "INSERT INTO applications (id, tenant_id, app_code, environment, client_id, display_name, owner_email, fqdn, redirect_uris, probe_exempt_na, secret_handed_off, status, version, created_at, updated_at) " +
+                        "VALUES (?, ?, 'portal', 'PROD', ?, 'Portal App', 'owner@company.vn', 'portal.company.vn', '[\"https://portal.company.vn/cb\"]', TRUE, FALSE, 'DRAFT', 0, ?, ?)",
+                appHttpId, tenantA, "portal-http-" + appHttpId.toString().substring(0, 8), nowTs, nowTs
+        );
+        jdbcTemplate.update(
+                "INSERT INTO app_ip_configs (id, application_id, config_version, status, service_cidrs, port, shared_vip_approved, probe_status, probe_attempts, created_at, updated_at) " +
+                        "VALUES (?, ?, 1, 'STAGED', '[\"10.20.10.10/32\"]', 443, FALSE, 'EXEMPT_NA', 0, ?, ?)",
+                UUID.randomUUID(), appHttpId, nowTs, nowTs
+        );
+
         AdminPrincipal makerPrincipal = new AdminPrincipal(
                 PLATFORM_ISS, makerSub, "maker@company.vn", AdminRole.GLOBAL_ADMIN, null,
                 Instant.now().minusSeconds(60)
         );
         ApprovalRequestEntity pending = approvalService.submitRequest(
-                makerPrincipal, ActionType.APP_REGISTER, tenantA, "app-http",
+                makerPrincipal, ActionType.APP_REGISTER, tenantA, appHttpId.toString(),
                 "{\"appCode\":\"portal\"}", "op-http-" + UUID.randomUUID()
         );
 
@@ -369,7 +382,7 @@ class GovernanceSecurityTest {
                 .andExpect(jsonPath("$.error").value("STEP_UP_REQUIRED"))
                 .andExpect(jsonPath("$.maxAge").value(900));
 
-        // Fresh MFA -> 200 APPROVED
+        // Fresh MFA -> 200 EXECUTED (executes AppRegisterApprovalExecutor)
         mockMvc.perform(post("/api/v1/admin/approvals/{id}/approve", pending.getId())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"expectedVersion\":" + pending.getVersion() + ",\"reason\":\"verified\"}")
@@ -378,7 +391,7 @@ class GovernanceSecurityTest {
                                 .subject(checkerSub)
                                 .claim("auth_time", Instant.now().minusSeconds(60).getEpochSecond()))))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("APPROVED"))
+                .andExpect(jsonPath("$.status").value("EXECUTED"))
                 .andExpect(jsonPath("$.approverSub").value(checkerSub));
 
         // Actuator health permitted without auth

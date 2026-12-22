@@ -16,6 +16,12 @@ public interface OutboxEventRepository extends JpaRepository<OutboxEventEntity, 
 
     List<OutboxEventEntity> findByTenantIdAndEventTypeOrderByCreatedAtDesc(UUID tenantId, String eventType);
 
+    List<OutboxEventEntity> findAllByOrderByCreatedAtDesc();
+
+    long countByStatus(String status);
+
+    long countByTenantIdAndStatus(UUID tenantId, String status);
+
     @Query("SELECT COALESCE(MAX(e.eventVersion), 0) FROM OutboxEventEntity e WHERE e.issuer = :issuer AND e.subject = :subject")
     long findMaxEventVersionByIssuerAndSubject(@Param("issuer") String issuer, @Param("subject") String subject);
 }

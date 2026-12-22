@@ -13,4 +13,8 @@ public interface TenantRepository extends JpaRepository<TenantEntity, UUID> {
     boolean existsBySlug(String slug);
 
     List<TenantEntity> findAllByOrderByCreatedAtDesc();
+
+    long countByStatus(TenantStatus status);
+
+    long countByStatusNot(TenantStatus status);
 }

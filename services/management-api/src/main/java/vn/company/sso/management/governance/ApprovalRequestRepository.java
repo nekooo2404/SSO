@@ -15,4 +15,8 @@ public interface ApprovalRequestRepository extends JpaRepository<ApprovalRequest
     List<ApprovalRequestEntity> findByTenantIdOrderByCreatedAtDesc(UUID tenantId);
 
     List<ApprovalRequestEntity> findByStatusOrderByCreatedAtDesc(ApprovalStatus status);
+
+    long countByStatus(ApprovalStatus status);
+
+    long countByTenantIdAndStatus(UUID tenantId, ApprovalStatus status);
 }
