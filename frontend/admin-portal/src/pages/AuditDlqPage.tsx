@@ -111,7 +111,7 @@ export function AuditDlqPage({ locale }: AuditDlqPageProps) {
               >
                 <option value="">{m.auditDlq.allStatuses}</option>
                 <option value="PENDING">PENDING</option>
-                <option value="DELIVERED">DELIVERED</option>
+                <option value="PUBLISHED">PUBLISHED</option>
                 <option value="FAILED">FAILED</option>
               </select>
             </label>
@@ -153,7 +153,7 @@ export function AuditDlqPage({ locale }: AuditDlqPageProps) {
                           className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${
                             ev.status === "FAILED"
                               ? "bg-rose-100 text-rose-800"
-                              : ev.status === "DELIVERED"
+                              : ev.status === "PUBLISHED"
                                 ? "bg-emerald-100 text-emerald-800"
                                 : "bg-amber-100 text-amber-800"
                           }`}

@@ -90,7 +90,7 @@ export function UsersPage({ locale, currentUser }: UsersPageProps) {
     setEditEmail(user.email);
     const parts = user.fullName.trim().split(/\s+/);
     setEditFirstName(parts[0] ?? "");
-    setEditLastName(parts.slice(1).join(" ") || parts[0] || "");
+    setEditLastName(parts.slice(1).join(" "));
   }
 
   async function handleSaveLocal(e: FormEvent) {
@@ -102,7 +102,7 @@ export function UsersPage({ locale, currentUser }: UsersPageProps) {
       await apiClient.updateUser(editingUser.id, {
         email: editEmail.trim(),
         firstName: editFirstName.trim(),
-        lastName: editLastName.trim(),
+        lastName: editLastName.trim() || undefined,
         expectedVersion: editingUser.version
       });
       setEditingUser(null);
@@ -280,7 +280,6 @@ export function UsersPage({ locale, currentUser }: UsersPageProps) {
             <label className="block text-sm">
               <span className="font-medium text-slate-700">{m.users.lastName}</span>
               <input
-                required
                 value={editLastName}
                 onChange={(e) => setEditLastName(e.target.value)}
                 className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"

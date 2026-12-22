@@ -206,7 +206,7 @@ export function ApprovalsPage({ locale, currentUser }: ApprovalsPageProps) {
                       <button
                         type="button"
                         data-testid={`approve-btn-${req.operationId}`}
-                        disabled={isSelfRequest || busyId === req.id}
+                        disabled={currentUser === null || isSelfRequest || busyId === req.id}
                         title={isSelfRequest ? m.approvals.sodDisabledHint : undefined}
                         onClick={() => void handleDecision(req, "approve")}
                         className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-1.5 text-sm font-medium text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600"

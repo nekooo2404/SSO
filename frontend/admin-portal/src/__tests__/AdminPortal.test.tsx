@@ -544,4 +544,121 @@ describe("Custom Admin Portal", () => {
       expect(screen.getByText(/PROCESSED/)).toBeInTheDocument();
     });
   });
+
+  it("AuditDlqPage offers PUBLISHED status filter option and renders PUBLISHED outbox event with emerald badge styling", async () => {
+    const publishedOutbox: OutboxEventResponse[] = [
+      {
+        id: "77777777-7777-7777-7777-777777777702",
+        eventId: "evt-pub-01",
+        tenantId: TENANT_ID,
+        tenantSlug: "acme-vn",
+        issuer: "https://sso.company.vn/realms/acme-vn",
+        subject: "sub-hrm-01",
+        eventType: "USER_UPDATED",
+        eventVersion: 3,
+        payloadJson: "{}",
+        status: "PUBLISHED",
+        attempts: 1,
+        nextRetryAt: null,
+        createdAt: "2026-12-22T05:00:00Z",
+        updatedAt: "2026-12-22T05:00:05Z",
+        deliveries: []
+      }
+    ];
+
+    const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/api/v1/admin/outbox")) {
+        return Promise.resolve(jsonResponse(publishedOutbox));
+      }
+      return Promise.resolve(jsonResponse([]));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<AuditDlqPage locale="en" />);
+
+    await waitFor(() => {
+      expect(screen.getByText("evt-pub-01")).toBeInTheDocument();
+    });
+
+    const statusSelect = screen.getByRole("combobox");
+    const optionValues = Array.from(statusSelect.querySelectorAll("option")).map((opt) => opt.value);
+    expect(optionValues).toContain("PUBLISHED");
+    expect(optionValues).not.toContain("DELIVERED");
+
+    const row = screen.getByText("evt-pub-01").closest("tr")!;
+    const badge = within(row).getByText("PUBLISHED");
+    expect(badge.className).toContain("bg-emerald-100");
+    expect(badge.className).toContain("text-emerald-800");
+  });
+
+  it("UsersPage initializes lastName as empty string when editing a LOCAL user with single-word fullName", async () => {
+    const singleWordLocalUser: UserResponse = {
+      ...SAMPLE_USERS[1],
+      employeeCode: "EXT-SINGLE",
+      fullName: "Contractor"
+    };
+
+    const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/api/v1/admin/users") && (!init?.method || init.method === "GET")) {
+        return Promise.resolve(jsonResponse([singleWordLocalUser]));
+      }
+      if (url.includes("/api/v1/admin/users/") && init?.method === "PATCH") {
+        return Promise.resolve(jsonResponse(singleWordLocalUser));
+      }
+      if (url.includes("/api/v1/admin/tenants")) {
+        return Promise.resolve(jsonResponse([SAMPLE_TENANT]));
+      }
+      return Promise.resolve(jsonResponse({}));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const user = userEvent.setup();
+    render(<UsersPage locale="en" currentUser={CURRENT_USER} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("edit-profile-btn-EXT-SINGLE")).toBeEnabled();
+    });
+
+    await user.click(screen.getByTestId("edit-profile-btn-EXT-SINGLE"));
+
+    const firstNameInput = screen.getByLabelText(/First Name/i) as HTMLInputElement;
+    const lastNameInput = screen.getByLabelText(/Last Name/i) as HTMLInputElement;
+    expect(firstNameInput.value).toBe("Contractor");
+    expect(lastNameInput.value).toBe("");
+    expect(lastNameInput.required).toBe(false);
+
+    await user.click(screen.getByRole("button", { name: /Save Changes/i }));
+    await waitFor(() => {
+      const patchCall = fetchMock.mock.calls.find(
+        ([url, init]) => String(url).includes("/api/v1/admin/users/") && init?.method === "PATCH"
+      );
+      expect(patchCall).toBeDefined();
+      const body = JSON.parse(String(patchCall?.[1]?.body));
+      expect(body.firstName).toBe("Contractor");
+      expect(body.lastName).toBeUndefined();
+    });
+  });
+
+  it("ApprovalsPage fails closed by disabling Approve button when currentUser is null", async () => {
+    const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/api/v1/admin/approvals")) {
+        return Promise.resolve(jsonResponse(SAMPLE_APPROVALS));
+      }
+      return Promise.resolve(jsonResponse({}));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<ApprovalsPage locale="en" currentUser={null} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("approval-card-op-other-02")).toBeInTheDocument();
+    });
+
+    const otherApproveBtn = screen.getByTestId("approve-btn-op-other-02");
+    expect(otherApproveBtn).toBeDisabled();
+    expect(screen.queryByText(/Disabled by Separation of Duties/i)).not.toBeInTheDocument();
+  });
 });
