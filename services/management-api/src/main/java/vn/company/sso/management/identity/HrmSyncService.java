@@ -274,13 +274,18 @@ public class HrmSyncService {
                         firstName,
                         lastName,
                         existing.getStatus() == IdentityStatus.ACTIVE,
-                        List.of()
+                        null
                 )
         );
 
         PersistedWithOutbox persisted = Objects.requireNonNull(transactionTemplate.execute(status -> {
             IdentityRecordEntity managed = identityRecordRepository.findById(existing.getId())
                     .orElseThrow(() -> new NotFoundException("Identity not found: " + existing.getId()));
+            if (managed.getStatus() == IdentityStatus.DELETED || managed.getStatus() == IdentityStatus.DELETING) {
+                throw new ConflictException(
+                        "Identity " + employeeCode + " is in " + managed.getStatus() + " status and cannot be updated"
+                );
+            }
             if (managed.getSourceVersion() >= request.sourceVersion()) {
                 return new PersistedWithOutbox(managed, null);
             }
@@ -290,13 +295,18 @@ public class HrmSyncService {
             managed.setUpdatedAt(Instant.now());
             managed = identityRecordRepository.saveAndFlush(managed);
 
+            long eventVersion = outboxService.nextEventVersionForSubject(
+                    managed.getIssuer(),
+                    managed.getSubject(),
+                    Math.max(0L, request.sourceVersion() - 1L)
+            );
             OutboxEventEntity outboxEvent = outboxService.enqueueEvent(
                     tenant.getId(),
                     tenant.getSlug(),
                     managed.getIssuer(),
                     managed.getSubject(),
                     "USER_UPDATED",
-                    request.sourceVersion(),
+                    eventVersion,
                     buildIdentityOutboxPayload(managed, tenant, operationId, "hrm_user_updated")
             );
             return new PersistedWithOutbox(managed, outboxEvent);
@@ -334,6 +344,11 @@ public class HrmSyncService {
         PersistedWithOutbox persisted = Objects.requireNonNull(transactionTemplate.execute(status -> {
             IdentityRecordEntity managed = identityRecordRepository.findById(existing.getId())
                     .orElseThrow(() -> new NotFoundException("Identity not found: " + existing.getId()));
+            if (managed.getStatus() == IdentityStatus.DELETED) {
+                throw new ConflictException(
+                        "Identity " + employeeCode + " is already DELETED and cannot be disabled"
+                );
+            }
             if (managed.getSourceVersion() >= request.sourceVersion()) {
                 return new PersistedWithOutbox(managed, null);
             }
@@ -344,13 +359,18 @@ public class HrmSyncService {
             managed.setUpdatedAt(Instant.now());
             managed = identityRecordRepository.saveAndFlush(managed);
 
+            long eventVersion = outboxService.nextEventVersionForSubject(
+                    managed.getIssuer(),
+                    managed.getSubject(),
+                    Math.max(0L, request.sourceVersion() - 1L)
+            );
             OutboxEventEntity outboxEvent = outboxService.enqueueEvent(
                     tenant.getId(),
                     tenant.getSlug(),
                     managed.getIssuer(),
                     managed.getSubject(),
                     "USER_DISABLED",
-                    request.sourceVersion(),
+                    eventVersion,
                     buildIdentityOutboxPayload(managed, tenant, operationId, "hrm_user_disabled")
             );
             return new PersistedWithOutbox(managed, outboxEvent);
@@ -392,6 +412,11 @@ public class HrmSyncService {
         PersistedWithOutbox persisted = Objects.requireNonNull(transactionTemplate.execute(status -> {
             IdentityRecordEntity managed = identityRecordRepository.findById(existing.getId())
                     .orElseThrow(() -> new NotFoundException("Identity not found: " + existing.getId()));
+            if (managed.getStatus() == IdentityStatus.DELETED || managed.getStatus() == IdentityStatus.DELETING) {
+                throw new ConflictException(
+                        "Identity " + employeeCode + " is in " + managed.getStatus() + " status and cannot be re-enabled"
+                );
+            }
             if (managed.getSourceVersion() >= request.sourceVersion()) {
                 return new PersistedWithOutbox(managed, null);
             }
@@ -400,13 +425,18 @@ public class HrmSyncService {
             managed.setUpdatedAt(Instant.now());
             managed = identityRecordRepository.saveAndFlush(managed);
 
+            long eventVersion = outboxService.nextEventVersionForSubject(
+                    managed.getIssuer(),
+                    managed.getSubject(),
+                    Math.max(0L, request.sourceVersion() - 1L)
+            );
             OutboxEventEntity outboxEvent = outboxService.enqueueEvent(
                     tenant.getId(),
                     tenant.getSlug(),
                     managed.getIssuer(),
                     managed.getSubject(),
                     "USER_ENABLED",
-                    request.sourceVersion(),
+                    eventVersion,
                     buildIdentityOutboxPayload(managed, tenant, operationId, "hrm_user_enabled")
             );
             return new PersistedWithOutbox(managed, outboxEvent);
@@ -453,6 +483,11 @@ public class HrmSyncService {
         PersistedWithOutbox persisted = Objects.requireNonNull(transactionTemplate.execute(status -> {
             IdentityRecordEntity managed = identityRecordRepository.findById(existing.getId())
                     .orElseThrow(() -> new NotFoundException("Identity not found: " + existing.getId()));
+            if (managed.getStatus() == IdentityStatus.DELETED) {
+                throw new ConflictException(
+                        "Identity " + employeeCode + " is already DELETED"
+                );
+            }
             if (managed.getSourceVersion() >= request.sourceVersion()) {
                 return new PersistedWithOutbox(managed, null);
             }
@@ -466,13 +501,18 @@ public class HrmSyncService {
             managed.setUpdatedAt(Instant.now());
             managed = identityRecordRepository.saveAndFlush(managed);
 
+            long eventVersion = outboxService.nextEventVersionForSubject(
+                    managed.getIssuer(),
+                    managed.getSubject(),
+                    Math.max(0L, request.sourceVersion() - 1L)
+            );
             OutboxEventEntity outboxEvent = outboxService.enqueueEvent(
                     tenant.getId(),
                     tenant.getSlug(),
                     managed.getIssuer(),
                     managed.getSubject(),
                     "USER_DISABLED",
-                    request.sourceVersion(),
+                    eventVersion,
                     buildIdentityOutboxPayload(managed, tenant, operationId, "hrm_user_deleted")
             );
             return new PersistedWithOutbox(managed, outboxEvent);

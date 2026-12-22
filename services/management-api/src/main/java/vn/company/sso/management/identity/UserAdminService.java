@@ -276,7 +276,7 @@ public class UserAdminService {
             tenant = tenantRepository.findById(user.getTenantId())
                     .orElseThrow(() -> new NotFoundException("Tenant not found: " + user.getTenantId()));
 
-            // Update Keycloak user preserving immutable (issuer, subject)
+            // Update Keycloak user preserving immutable (issuer, subject) and pending requiredActions
             keycloakAdminGateway.updateUser(
                     tenant.getSlug(),
                     user.getSubject(),
@@ -286,7 +286,7 @@ public class UserAdminService {
                             firstName,
                             lastName,
                             user.getStatus() == IdentityStatus.ACTIVE,
-                            List.of()
+                            null
                     )
             );
         }
@@ -326,13 +326,22 @@ public class UserAdminService {
                 payload.put("fullName", managed.getFullName());
                 payload.put("reason", "local_user_updated");
 
+                long floorVersion = Math.max(
+                        managed.getSourceVersion(),
+                        managed.getVersion() != null ? managed.getVersion() : 0L
+                );
+                long eventVersion = outboxService.nextEventVersionForSubject(
+                        managed.getIssuer(),
+                        managed.getSubject(),
+                        floorVersion
+                );
                 outboxService.enqueueEvent(
                         finalTenant.getId(),
                         finalTenant.getSlug(),
                         managed.getIssuer(),
                         managed.getSubject(),
                         "USER_UPDATED",
-                        managed.getVersion() != null ? managed.getVersion() + 1 : 1L,
+                        eventVersion,
                         payload
                 );
             }
@@ -376,15 +385,28 @@ public class UserAdminService {
         payload.put("subject", user.getSubject());
         payload.put("reason", "admin_revoke_sessions");
 
-        OutboxEventEntity outboxEvent = outboxService.enqueueEvent(
-                tenant.getId(),
-                tenant.getSlug(),
-                user.getIssuer(),
-                user.getSubject(),
-                "SESSION_REVOKED",
-                user.getVersion() != null ? user.getVersion() + 1 : 1L,
-                payload
-        );
+        OutboxEventEntity outboxEvent = Objects.requireNonNull(transactionTemplate.execute(status -> {
+            IdentityRecordEntity managed = identityRecordRepository.findById(userId)
+                    .orElseThrow(() -> new NotFoundException("Identity not found: " + userId));
+            long floorVersion = Math.max(
+                    managed.getSourceVersion(),
+                    managed.getVersion() != null ? managed.getVersion() : 0L
+            );
+            long eventVersion = outboxService.nextEventVersionForSubject(
+                    managed.getIssuer(),
+                    managed.getSubject(),
+                    floorVersion
+            );
+            return outboxService.enqueueEvent(
+                    tenant.getId(),
+                    tenant.getSlug(),
+                    managed.getIssuer(),
+                    managed.getSubject(),
+                    "SESSION_REVOKED",
+                    eventVersion,
+                    payload
+            );
+        }));
 
         recordAudit(CorrelationIdFilter.currentCorrelationId(), null, actor, tenant.getId(),
                 "USER_REVOKE_SESSIONS", user.getId().toString(), "SUCCESS",

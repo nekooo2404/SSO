@@ -1,6 +1,8 @@
 package vn.company.sso.management.outbox;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.util.List;
 import java.util.Optional;
@@ -13,4 +15,7 @@ public interface OutboxEventRepository extends JpaRepository<OutboxEventEntity, 
     List<OutboxEventEntity> findByTenantIdOrderByCreatedAtDesc(UUID tenantId);
 
     List<OutboxEventEntity> findByTenantIdAndEventTypeOrderByCreatedAtDesc(UUID tenantId, String eventType);
+
+    @Query("SELECT COALESCE(MAX(e.eventVersion), 0) FROM OutboxEventEntity e WHERE e.issuer = :issuer AND e.subject = :subject")
+    long findMaxEventVersionByIssuerAndSubject(@Param("issuer") String issuer, @Param("subject") String subject);
 }

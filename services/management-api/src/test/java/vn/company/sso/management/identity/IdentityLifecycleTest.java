@@ -59,6 +59,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.reset;
@@ -308,7 +309,9 @@ class IdentityLifecycleTest {
         assertThat(updated.issuer()).isEqualTo(tenantA.getIssuerUrl());
         assertThat(updated.subject()).isEqualTo(kcSub);
 
-        verify(keycloakAdminGateway).updateUser(eq(tenantA.getSlug()), eq(kcSub), any(KeycloakUserRequest.class));
+        ArgumentCaptor<KeycloakUserRequest> updateReqCaptor = ArgumentCaptor.forClass(KeycloakUserRequest.class);
+        verify(keycloakAdminGateway).updateUser(eq(tenantA.getSlug()), eq(kcSub), updateReqCaptor.capture());
+        assertThat(updateReqCaptor.getValue().requiredActions()).isNull();
 
         IdentityRecordEntity record = identityRecordRepository
                 .findByTenantIdAndEmployeeCode(tenantA.getId(), "EMP-IMM")
@@ -659,6 +662,10 @@ class IdentityLifecycleTest {
                 .andExpect(jsonPath("$.subject").value(kcLocalSub))
                 .andExpect(jsonPath("$.issuer").value(tenantA.getIssuerUrl()));
 
+        ArgumentCaptor<KeycloakUserRequest> localUpdateCaptor = ArgumentCaptor.forClass(KeycloakUserRequest.class);
+        verify(keycloakAdminGateway).updateUser(eq(tenantA.getSlug()), eq(kcLocalSub), localUpdateCaptor.capture());
+        assertThat(localUpdateCaptor.getValue().requiredActions()).isNull();
+
         // Stale expectedVersion on LOCAL user -> 409 Conflict
         mockMvc.perform(patch("/api/v1/admin/users/{id}", localUserId)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -843,6 +850,115 @@ class IdentityLifecycleTest {
                     assertThat(e.getEventType()).isEqualTo("USER_DISABLED");
                     assertThat(e.getSubject()).isEqualTo(hrmUser.getSubject());
                 });
+    }
+
+    @Test
+    void outboxEventVersionRemainsStrictlyMonotonicAcrossHrmRevokeSessionsAndUserDelete() {
+        String kcSub = "kc-mono-" + shortId();
+        when(keycloakAdminGateway.createUser(eq(tenantA.getSlug()), any(KeycloakUserRequest.class)))
+                .thenReturn(kcSub);
+
+        hrmSyncService.processEvent(
+                new HrmIdentityEventRequest("op-mono-1", tenantA.getSlug(), "EMP-MONO", 1L,
+                        HrmEventType.USER_CREATED, "mono@cty-a.vn", "Mono", "User"),
+                "idem-mono-1"
+        );
+        hrmSyncService.processEvent(
+                new HrmIdentityEventRequest("op-mono-50", tenantA.getSlug(), "EMP-MONO", 50L,
+                        HrmEventType.USER_UPDATED, "mono50@cty-a.vn", "Mono", "Fifty"),
+                "idem-mono-50"
+        );
+
+        IdentityRecordEntity user = identityRecordRepository
+                .findByTenantIdAndEmployeeCode(tenantA.getId(), "EMP-MONO")
+                .orElseThrow();
+        assertThat(user.getSourceVersion()).isEqualTo(50L);
+
+        // Two admin revokeSessions calls + approved USER_DELETE must emit strictly > 50 and strictly increasing versions
+        UserAdminService.RevokeSessionsResult rev1 = userAdminService.revokeSessions(tenantAAdmin1, user.getId());
+        UserAdminService.RevokeSessionsResult rev2 = userAdminService.revokeSessions(tenantAAdmin1, user.getId());
+
+        UserAdminService.UserApprovalSubmission delSub =
+                userAdminService.requestDelete(tenantAAdmin1, user.getId(), "op-mono-del-" + shortId());
+        approvalService.approve(
+                delSub.approvalRequest().getId(),
+                tenantAAdmin2,
+                delSub.approvalRequest().getVersion(),
+                "Approved monotonic delete"
+        );
+
+        Map<String, OutboxEventEntity> byEventId = new java.util.HashMap<>();
+        for (OutboxEventEntity evt : outboxService.listOutboxEvents(tenantA.getId())) {
+            if (kcSub.equals(evt.getSubject())) {
+                byEventId.put(evt.getEventId(), evt);
+            }
+        }
+
+        OutboxEventEntity rev1Evt = byEventId.get(rev1.outboxEventId());
+        OutboxEventEntity rev2Evt = byEventId.get(rev2.outboxEventId());
+        OutboxEventEntity delEvt = byEventId.values().stream()
+                .filter(e -> "USER_DISABLED".equals(e.getEventType()))
+                .findFirst()
+                .orElseThrow();
+
+        assertThat(rev1Evt.getEventVersion()).isGreaterThan(50L);
+        assertThat(rev2Evt.getEventVersion()).isGreaterThan(rev1Evt.getEventVersion());
+        assertThat(delEvt.getEventVersion()).isGreaterThan(rev2Evt.getEventVersion());
+
+        // HRM sourceVersion must NOT have been mutated by admin operations
+        IdentityRecordEntity reloaded = identityRecordRepository.findById(user.getId()).orElseThrow();
+        assertThat(reloaded.getSourceVersion()).isEqualTo(50L);
+    }
+
+    @Test
+    void hrmInFlightEventsCannotResurrectConcurrentDeletingOrDeletedIdentity() {
+        // Case 1: Concurrent transition to DELETING while USER_ENABLED Keycloak call is in flight
+        IdentityRecordEntity deletingTarget = createHrmIdentity(tenantA, "EMP-RACE-DEL", "racedel@cty-a.vn", "Race Del");
+        deletingTarget.setStatus(IdentityStatus.DISABLED);
+        deletingTarget.setSourceVersion(2L);
+        identityRecordRepository.saveAndFlush(deletingTarget);
+
+        doAnswer(invocation -> {
+            IdentityRecordEntity concurrent = identityRecordRepository.findById(deletingTarget.getId()).orElseThrow();
+            concurrent.setStatus(IdentityStatus.DELETING);
+            concurrent.setUpdatedAt(Instant.now());
+            identityRecordRepository.saveAndFlush(concurrent);
+            return null;
+        }).when(keycloakAdminGateway).setUserEnabled(tenantA.getSlug(), deletingTarget.getSubject(), true);
+
+        assertThatThrownBy(() -> hrmSyncService.processEvent(
+                new HrmIdentityEventRequest("op-race-en", tenantA.getSlug(), "EMP-RACE-DEL", 3L,
+                        HrmEventType.USER_ENABLED, null, null, null),
+                "idem-race-en"
+        )).isInstanceOf(ConflictException.class);
+
+        IdentityRecordEntity afterDeletingRace = identityRecordRepository.findById(deletingTarget.getId()).orElseThrow();
+        assertThat(afterDeletingRace.getStatus()).isEqualTo(IdentityStatus.DELETING);
+        assertThat(afterDeletingRace.getSourceVersion()).isEqualTo(2L);
+        assertThat(outboxService.listOutboxEvents(tenantA.getId()))
+                .noneMatch(e -> "USER_ENABLED".equals(e.getEventType()) && deletingTarget.getSubject().equals(e.getSubject()));
+
+        // Case 2: Concurrent transition to DELETED while USER_UPDATED Keycloak call is in flight
+        IdentityRecordEntity deletedTarget = createHrmIdentity(tenantA, "EMP-RACE-UPD", "raceupd@cty-a.vn", "Race Upd");
+        doAnswer(invocation -> {
+            IdentityRecordEntity concurrent = identityRecordRepository.findById(deletedTarget.getId()).orElseThrow();
+            concurrent.setStatus(IdentityStatus.DELETED);
+            concurrent.setEmail("deleted-" + concurrent.getId() + "@anonymized.local");
+            concurrent.setFullName("Deleted User");
+            concurrent.setUpdatedAt(Instant.now());
+            identityRecordRepository.saveAndFlush(concurrent);
+            return null;
+        }).when(keycloakAdminGateway).updateUser(eq(tenantA.getSlug()), eq(deletedTarget.getSubject()), any(KeycloakUserRequest.class));
+
+        assertThatThrownBy(() -> hrmSyncService.processEvent(
+                new HrmIdentityEventRequest("op-race-upd", tenantA.getSlug(), "EMP-RACE-UPD", 5L,
+                        HrmEventType.USER_UPDATED, "resurrect@cty-a.vn", "Resurrect", "Attempt"),
+                "idem-race-upd"
+        )).isInstanceOf(ConflictException.class);
+
+        IdentityRecordEntity afterDeletedRace = identityRecordRepository.findById(deletedTarget.getId()).orElseThrow();
+        assertThat(afterDeletedRace.getStatus()).isEqualTo(IdentityStatus.DELETED);
+        assertThat(afterDeletedRace.getEmail()).doesNotContain("resurrect@cty-a.vn");
     }
 
     private TenantEntity createTenant(String slug, TenantStatus status) {

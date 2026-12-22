@@ -154,13 +154,22 @@ public class UserDeleteApprovalExecutor implements ApprovalActionExecutor {
             payload.put("operationId", request.getOperationId());
             payload.put("reason", "user_delete");
 
+            long floorVersion = Math.max(
+                    managed.getSourceVersion(),
+                    managed.getVersion() != null ? managed.getVersion() : 0L
+            );
+            long eventVersion = outboxService.nextEventVersionForSubject(
+                    managed.getIssuer(),
+                    managed.getSubject(),
+                    floorVersion
+            );
             return outboxService.enqueueEvent(
                     tenant.getId(),
                     tenant.getSlug(),
                     managed.getIssuer(),
                     managed.getSubject(),
                     "USER_DISABLED",
-                    managed.getVersion() != null ? managed.getVersion() + 1 : 1L,
+                    eventVersion,
                     payload
             );
         }));

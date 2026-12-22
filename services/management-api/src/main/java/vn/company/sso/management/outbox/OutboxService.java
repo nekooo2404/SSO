@@ -96,6 +96,15 @@ public class OutboxService {
     }
 
     @Transactional(readOnly = true)
+    public long nextEventVersionForSubject(String issuer, String subject, long floorVersion) {
+        Objects.requireNonNull(issuer, "issuer must not be null");
+        long maxExisting = (subject != null)
+                ? outboxEventRepository.findMaxEventVersionByIssuerAndSubject(issuer, subject)
+                : 0L;
+        return Math.max(maxExisting, floorVersion) + 1L;
+    }
+
+    @Transactional(readOnly = true)
     public boolean areAllDeliveriesAcked(String eventId) {
         Objects.requireNonNull(eventId, "eventId must not be null");
         return eventDeliveryRepository.countByEventIdAndStatusNot(eventId, "ACKED") == 0;
