@@ -23,6 +23,7 @@ public class HrmHmacFilter extends OncePerRequestFilter {
 
     public static final String SIGNATURE_HEADER = "X-HRM-Signature";
     public static final String IDEMPOTENCY_KEY_HEADER = "Idempotency-Key";
+    public static final int MAX_IDEMPOTENCY_KEY_LENGTH = 128;
 
     private final HrmHmacVerifier hmacVerifier;
     private final SecurityProperties securityProperties;
@@ -77,6 +78,16 @@ public class HrmHmacFilter extends OncePerRequestFilter {
             writeError(response, HttpServletResponse.SC_BAD_REQUEST, "BAD_REQUEST", "Missing Idempotency-Key header");
             return;
         }
+        if (idempotencyKey.length() > MAX_IDEMPOTENCY_KEY_LENGTH || containsControlChars(idempotencyKey)) {
+            auditDenied(actorIss, actorSub, sanitizeForAudit(idempotencyKey), "invalid_idempotency_key");
+            writeError(
+                    response,
+                    HttpServletResponse.SC_BAD_REQUEST,
+                    "BAD_REQUEST",
+                    "Invalid Idempotency-Key header: must be <= 128 characters with no control characters"
+            );
+            return;
+        }
 
         String signature = request.getHeader(SIGNATURE_HEADER);
         if (signature == null || signature.isBlank()) {
@@ -93,6 +104,27 @@ public class HrmHmacFilter extends OncePerRequestFilter {
         }
 
         filterChain.doFilter(wrappedRequest, response);
+    }
+
+    private boolean containsControlChars(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            if (Character.isISOControl(value.charAt(i))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private String sanitizeForAudit(String value) {
+        StringBuilder sb = new StringBuilder(Math.min(value.length(), MAX_IDEMPOTENCY_KEY_LENGTH));
+        for (int i = 0; i < value.length() && sb.length() < MAX_IDEMPOTENCY_KEY_LENGTH; i++) {
+            char c = value.charAt(i);
+            if (!Character.isISOControl(c)) {
+                sb.append(c);
+            }
+        }
+        String cleaned = sb.toString().trim();
+        return cleaned.isEmpty() ? null : cleaned;
     }
 
     private void auditDenied(String actorIss, String actorSub, String operationId, String reason) {

@@ -10,6 +10,7 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.PlatformTransactionManager;
 import vn.company.sso.management.audit.AuditLogEntity;
 import vn.company.sso.management.audit.AuditLogRepository;
 import vn.company.sso.management.audit.AuditService;
@@ -87,6 +88,9 @@ class GovernanceSecurityTest {
 
     @Autowired
     private AuditLogRepository auditLogRepository;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     @MockitoBean
     private SecretStore secretStore;
@@ -262,6 +266,7 @@ class GovernanceSecurityTest {
                 auditService,
                 autoProps,
                 List.of(executor),
+                transactionManager,
                 Clock.systemUTC()
         );
 
@@ -529,6 +534,215 @@ class GovernanceSecurityTest {
                 Instant.now(), Instant.now()
         ));
         assertThat(operationRepository.findById(op.getOperationId())).isPresent();
+    }
+
+    @Test
+    void crossTenantApproveWithStaleVersionReturnsForbiddenAndAuditsDeniedInsteadOfConflict() {
+        UUID tenantA = insertTenant("tenant-idor-a-" + UUID.randomUUID());
+        UUID tenantB = insertTenant("tenant-idor-b-" + UUID.randomUUID());
+        String opId = "op-idor-" + UUID.randomUUID();
+
+        AdminPrincipal makerTenantA = new AdminPrincipal(
+                "https://login.sso.local/realms/idor-a",
+                "ta-idor-a",
+                "a@company.vn",
+                AdminRole.TENANT_ADMIN,
+                tenantA,
+                Instant.now().minusSeconds(30)
+        );
+        AdminPrincipal attackerTenantB = new AdminPrincipal(
+                "https://login.sso.local/realms/idor-b",
+                "ta-idor-b",
+                "b@company.vn",
+                AdminRole.TENANT_ADMIN,
+                tenantB,
+                Instant.now().minusSeconds(30)
+        );
+
+        ApprovalRequestEntity pending = approvalService.submitRequest(
+                makerTenantA, ActionType.USER_DELETE, tenantA, "user-victim", "{}", opId
+        );
+        long deliberatelyStaleVersion = pending.getVersion() + 99;
+
+        assertThatThrownBy(() -> approvalService.approve(
+                pending.getId(), attackerTenantB, deliberatelyStaleVersion, "probing stale version"
+        ))
+                .isInstanceOf(ForbiddenException.class);
+
+        List<AuditLogEntity> audits = auditLogRepository.findByOperationIdOrderByCreatedAtDesc(opId);
+        assertThat(audits).anySatisfy(a -> {
+            assertThat(a.getOutcome()).isEqualTo("DENIED");
+            assertThat(a.getActorSub()).isEqualTo("ta-idor-b");
+            assertThat(a.getTenantId()).isEqualTo(tenantA);
+            assertThat(a.getAction()).isEqualTo("APPROVAL_APPROVE");
+        });
+
+        // Also verify reject enforces tenant scope before version/status check
+        assertThatThrownBy(() -> approvalService.reject(
+                pending.getId(), attackerTenantB, deliberatelyStaleVersion, "probing reject"
+        ))
+                .isInstanceOf(ForbiddenException.class);
+    }
+
+    @Test
+    void executorFailurePersistsFailedStatusWithoutRollingBackApprovalOrDivergingAudit() {
+        UUID tenantA = insertTenant("tenant-exec-fail-" + UUID.randomUUID());
+        GovernanceProperties props = new GovernanceProperties();
+        props.setAutoApproveEnabled(false);
+        props.setStepUpMaxAgeSeconds(900);
+        props.setApprovalTtlHours(24);
+
+        ApprovalActionExecutor failingExecutor = new ApprovalActionExecutor() {
+            @Override
+            public ActionType supportedAction() {
+                return ActionType.APP_REGISTER;
+            }
+
+            @Override
+            public void execute(ApprovalRequestEntity request, AdminPrincipal actor) {
+                throw new IllegalStateException("Keycloak downstream unavailable");
+            }
+        };
+
+        ApprovalService serviceWithFailingExec = new ApprovalService(
+                approvalRequestRepository,
+                adminPrincipalResolver,
+                new StepUpMfaGuard(props, Clock.systemUTC()),
+                auditService,
+                props,
+                List.of(failingExecutor),
+                transactionManager,
+                Clock.systemUTC()
+        );
+
+        AdminPrincipal maker = new AdminPrincipal(
+                PLATFORM_ISS, "maker-exec-fail", "maker@company.vn", AdminRole.GLOBAL_ADMIN, null,
+                Instant.now().minusSeconds(30)
+        );
+        AdminPrincipal checker = new AdminPrincipal(
+                PLATFORM_ISS, "checker-exec-fail", "checker@company.vn", AdminRole.SECURITY_APPROVER, null,
+                Instant.now().minusSeconds(30)
+        );
+
+        String opId = "op-exec-fail-" + UUID.randomUUID();
+        ApprovalRequestEntity pending = serviceWithFailingExec.submitRequest(
+                maker, ActionType.APP_REGISTER, tenantA, "app-fail", "{\"appCode\":\"fail-app\"}", opId
+        );
+
+        assertThatThrownBy(() -> serviceWithFailingExec.approve(
+                pending.getId(), checker, pending.getVersion(), "approve then fail"
+        ))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("Keycloak downstream unavailable");
+
+        ApprovalRequestEntity reloaded = approvalRequestRepository.findById(pending.getId()).orElseThrow();
+        assertThat(reloaded.getStatus()).isEqualTo(ApprovalStatus.FAILED);
+        assertThat(reloaded.getApproverSub()).isEqualTo("checker-exec-fail");
+
+        List<AuditLogEntity> audits = auditLogRepository.findByOperationIdOrderByCreatedAtDesc(opId);
+        assertThat(audits).extracting(AuditLogEntity::getOutcome)
+                .contains("SUBMITTED", "APPROVED", "FAILED");
+
+        // Also verify auto-approve mode with throwing executor persists FAILED (does not vanish)
+        GovernanceProperties autoProps = new GovernanceProperties();
+        autoProps.setAutoApproveEnabled(true);
+        ApprovalService autoFailService = new ApprovalService(
+                approvalRequestRepository,
+                adminPrincipalResolver,
+                new StepUpMfaGuard(autoProps, Clock.systemUTC()),
+                auditService,
+                autoProps,
+                List.of(failingExecutor),
+                transactionManager,
+                Clock.systemUTC()
+        );
+
+        String autoOpId = "op-auto-exec-fail-" + UUID.randomUUID();
+        assertThatThrownBy(() -> autoFailService.submitRequest(
+                maker, ActionType.APP_REGISTER, tenantA, "app-auto-fail", "{}", autoOpId
+        ))
+                .isInstanceOf(IllegalStateException.class);
+
+        ApprovalRequestEntity autoReloaded = approvalRequestRepository.findByOperationId(autoOpId).orElseThrow();
+        assertThat(autoReloaded.getStatus()).isEqualTo(ApprovalStatus.FAILED);
+        assertThat(auditLogRepository.findByOperationIdOrderByCreatedAtDesc(autoOpId))
+                .extracting(AuditLogEntity::getOutcome)
+                .contains("SUBMITTED", "AUTO_APPROVED", "FAILED");
+    }
+
+    @Test
+    void oversizedAndControlCharCorrelationIdAndIdempotencyKeyHeadersAreSafelyHandledWithout500() throws Exception {
+        String signingKey = "hrm-header-safety-key";
+        when(secretStore.getSecret("sso/hrm/hmac"))
+                .thenReturn(Optional.of(Map.of("signing_key", signingKey)));
+
+        String oversizedCorrId = "corr-" + "x".repeat(200) + "\r\nX-Injected: evil";
+        String unknownSub = "unknown-corr-" + UUID.randomUUID();
+
+        // >128-char & CR/LF X-Correlation-Id on /api/v1/auth/me (triggers audit persistence) -> 403 (NOT 500)
+        var mvcResult = mockMvc.perform(get("/api/v1/auth/me")
+                        .header(CorrelationIdFilter.HEADER_NAME, oversizedCorrId)
+                        .with(jwt().jwt(j -> j.issuer(PLATFORM_ISS).subject(unknownSub))))
+                .andExpect(status().isForbidden())
+                .andReturn();
+
+        String returnedCorrId = mvcResult.getResponse().getHeader(CorrelationIdFilter.HEADER_NAME);
+        assertThat(returnedCorrId).isNotBlank();
+        assertThat(returnedCorrId.length()).isLessThanOrEqualTo(CorrelationIdFilter.MAX_LENGTH);
+        assertThat(returnedCorrId).doesNotContain("\r").doesNotContain("\n");
+
+        List<AuditLogEntity> corrAudits = auditLogRepository.findByCorrelationIdOrderByCreatedAtDesc(returnedCorrId);
+        assertThat(corrAudits).isNotEmpty();
+        assertThat(corrAudits.get(0).getOutcome()).isEqualTo("DENIED");
+
+        // >128-char Idempotency-Key on /api/v1/hrm/events -> 400 Bad Request (NOT 500 DB truncation)
+        String payload = "{\"employeeCode\":\"E200\"}";
+        String validSig = HexFormat.of().formatHex(computeHmacSha256(signingKey, payload.getBytes(StandardCharsets.UTF_8)));
+        String oversizedIdemKey = "idem-" + "y".repeat(200);
+
+        mockMvc.perform(post("/api/v1/hrm/events")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(payload)
+                        .header(CorrelationIdFilter.HEADER_NAME, oversizedCorrId)
+                        .header("Idempotency-Key", oversizedIdemKey)
+                        .header("X-HRM-Signature", validSig)
+                        .with(jwt()
+                                .authorities(new SimpleGrantedAuthority("SCOPE_hrm:sync"))
+                                .jwt(j -> j
+                                        .issuer(PLATFORM_ISS)
+                                        .audience(List.of("management-api"))
+                                        .claim("scope", "hrm:sync"))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("BAD_REQUEST"));
+
+        // Control char (HTAB passes StrictHttpFirewall) -> rejected by HrmHmacFilter with 400 JSON
+        mockMvc.perform(post("/api/v1/hrm/events")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(payload)
+                        .header("Idempotency-Key", "idem-bad\tkey")
+                        .header("X-HRM-Signature", validSig)
+                        .with(jwt()
+                                .authorities(new SimpleGrantedAuthority("SCOPE_hrm:sync"))
+                                .jwt(j -> j
+                                        .issuer(PLATFORM_ISS)
+                                        .audience(List.of("management-api"))
+                                        .claim("scope", "hrm:sync"))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("BAD_REQUEST"));
+
+        // CR/LF in Idempotency-Key -> rejected with 400 (firewall/filter defense-in-depth, never 500)
+        mockMvc.perform(post("/api/v1/hrm/events")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(payload)
+                        .header("Idempotency-Key", "idem-bad\r\nkey")
+                        .header("X-HRM-Signature", validSig)
+                        .with(jwt()
+                                .authorities(new SimpleGrantedAuthority("SCOPE_hrm:sync"))
+                                .jwt(j -> j
+                                        .issuer(PLATFORM_ISS)
+                                        .audience(List.of("management-api"))
+                                        .claim("scope", "hrm:sync"))))
+                .andExpect(status().isBadRequest());
     }
 
     private String createGlobalAdminBinding() {

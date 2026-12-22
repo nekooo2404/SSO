@@ -20,6 +20,7 @@ public class CorrelationIdFilter extends OncePerRequestFilter {
     public static final String HEADER_NAME = "X-Correlation-Id";
     public static final String MDC_KEY = "correlationId";
     public static final String REQUEST_ATTR = "correlationId";
+    public static final int MAX_LENGTH = 128;
 
     @Override
     protected void doFilterInternal(
@@ -27,10 +28,7 @@ public class CorrelationIdFilter extends OncePerRequestFilter {
             HttpServletResponse response,
             FilterChain filterChain
     ) throws ServletException, IOException {
-        String incoming = request.getHeader(HEADER_NAME);
-        String correlationId = (incoming != null && !incoming.isBlank())
-                ? incoming.trim()
-                : UUID.randomUUID().toString();
+        String correlationId = sanitizeCorrelationId(request.getHeader(HEADER_NAME));
 
         MDC.put(MDC_KEY, correlationId);
         request.setAttribute(REQUEST_ATTR, correlationId);
@@ -42,8 +40,28 @@ public class CorrelationIdFilter extends OncePerRequestFilter {
         }
     }
 
+    public static String sanitizeCorrelationId(String raw) {
+        if (raw == null) {
+            return UUID.randomUUID().toString();
+        }
+        StringBuilder cleaned = new StringBuilder(Math.min(raw.length(), MAX_LENGTH));
+        for (int i = 0; i < raw.length() && cleaned.length() < MAX_LENGTH; i++) {
+            char c = raw.charAt(i);
+            if (!Character.isISOControl(c)) {
+                cleaned.append(c);
+            }
+        }
+        String sanitized = cleaned.toString().trim();
+        if (sanitized.isEmpty()) {
+            return UUID.randomUUID().toString();
+        }
+        return sanitized.length() > MAX_LENGTH ? sanitized.substring(0, MAX_LENGTH) : sanitized;
+    }
+
     public static String currentCorrelationId() {
         String fromMdc = MDC.get(MDC_KEY);
-        return (fromMdc != null && !fromMdc.isBlank()) ? fromMdc : UUID.randomUUID().toString();
+        return (fromMdc != null && !fromMdc.isBlank())
+                ? sanitizeCorrelationId(fromMdc)
+                : UUID.randomUUID().toString();
     }
 }

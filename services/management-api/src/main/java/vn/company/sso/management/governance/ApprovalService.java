@@ -2,7 +2,9 @@ package vn.company.sso.management.governance;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import vn.company.sso.management.audit.AuditRecordCmd;
 import vn.company.sso.management.audit.AuditService;
 import vn.company.sso.management.config.GovernanceProperties;
@@ -33,6 +35,7 @@ public class ApprovalService {
     private final AuditService auditService;
     private final GovernanceProperties governanceProperties;
     private final Map<ActionType, ApprovalActionExecutor> executorsByAction;
+    private final TransactionTemplate transactionTemplate;
     private final Clock clock;
 
     @Autowired
@@ -42,10 +45,11 @@ public class ApprovalService {
             StepUpMfaGuard stepUpMfaGuard,
             AuditService auditService,
             GovernanceProperties governanceProperties,
-            List<ApprovalActionExecutor> executors
+            List<ApprovalActionExecutor> executors,
+            PlatformTransactionManager transactionManager
     ) {
         this(approvalRequestRepository, adminPrincipalResolver, stepUpMfaGuard, auditService,
-                governanceProperties, executors, Clock.systemUTC());
+                governanceProperties, executors, transactionManager, Clock.systemUTC());
     }
 
     public ApprovalService(
@@ -55,6 +59,7 @@ public class ApprovalService {
             AuditService auditService,
             GovernanceProperties governanceProperties,
             List<ApprovalActionExecutor> executors,
+            PlatformTransactionManager transactionManager,
             Clock clock
     ) {
         this.approvalRequestRepository = Objects.requireNonNull(approvalRequestRepository);
@@ -62,6 +67,7 @@ public class ApprovalService {
         this.stepUpMfaGuard = Objects.requireNonNull(stepUpMfaGuard);
         this.auditService = Objects.requireNonNull(auditService);
         this.governanceProperties = Objects.requireNonNull(governanceProperties);
+        this.transactionTemplate = new TransactionTemplate(Objects.requireNonNull(transactionManager));
         this.clock = Objects.requireNonNull(clock);
         this.executorsByAction = new EnumMap<>(ActionType.class);
         if (executors != null) {
@@ -71,7 +77,6 @@ public class ApprovalService {
         }
     }
 
-    @Transactional
     public ApprovalRequestEntity submitRequest(
             AdminPrincipal requester,
             ActionType actionType,
@@ -90,25 +95,39 @@ public class ApprovalService {
         stepUpMfaGuard.requireFreshMfa(requester);
         enforceMakerEligibility(requester, actionType, tenantId, effectiveOpId);
 
-        Instant now = clock.instant();
-        Instant expiresAt = now.plus(Duration.ofHours(governanceProperties.getApprovalTtlHours()));
         String normalizedPayload = (payloadJson == null || payloadJson.isBlank()) ? "{}" : payloadJson;
+        boolean autoApprove = governanceProperties.isAutoApproveEnabled();
 
-        ApprovalRequestEntity entity = new ApprovalRequestEntity(
-                UUID.randomUUID(),
-                effectiveOpId,
-                actionType,
-                tenantId,
-                targetId,
-                normalizedPayload,
-                ApprovalStatus.PENDING,
-                requester.issuer(),
-                requester.subject(),
-                expiresAt,
-                now,
-                now
-        );
-        entity = approvalRequestRepository.saveAndFlush(entity);
+        // Transaction 1: persist SUBMITTED (and APPROVED if dev auto-approve is enabled)
+        ApprovalRequestEntity committed = Objects.requireNonNull(transactionTemplate.execute(status -> {
+            Instant now = clock.instant();
+            Instant expiresAt = now.plus(Duration.ofHours(governanceProperties.getApprovalTtlHours()));
+            ApprovalRequestEntity entity = new ApprovalRequestEntity(
+                    UUID.randomUUID(),
+                    effectiveOpId,
+                    actionType,
+                    tenantId,
+                    targetId,
+                    normalizedPayload,
+                    ApprovalStatus.PENDING,
+                    requester.issuer(),
+                    requester.subject(),
+                    expiresAt,
+                    now,
+                    now
+            );
+            entity = approvalRequestRepository.saveAndFlush(entity);
+
+            if (autoApprove) {
+                entity.setStatus(ApprovalStatus.APPROVED);
+                entity.setApproverIss("system:auto-approve");
+                entity.setApproverSub("auto-approve");
+                entity.setDecisionReason("Auto-approved (dev governance mode)");
+                entity.setUpdatedAt(clock.instant());
+                entity = approvalRequestRepository.saveAndFlush(entity);
+            }
+            return entity;
+        }));
 
         auditService.record(new AuditRecordCmd(
                 CorrelationIdFilter.currentCorrelationId(),
@@ -118,19 +137,12 @@ public class ApprovalService {
                 tenantId,
                 actionType.name(),
                 "APPROVAL_REQUEST",
-                entity.getId().toString(),
+                committed.getId().toString(),
                 "SUBMITTED",
                 normalizedPayload
         ));
 
-        if (governanceProperties.isAutoApproveEnabled()) {
-            entity.setStatus(ApprovalStatus.APPROVED);
-            entity.setApproverIss("system:auto-approve");
-            entity.setApproverSub("auto-approve");
-            entity.setDecisionReason("Auto-approved (dev governance mode)");
-            entity.setUpdatedAt(clock.instant());
-            entity = approvalRequestRepository.saveAndFlush(entity);
-
+        if (autoApprove) {
             auditService.record(new AuditRecordCmd(
                     CorrelationIdFilter.currentCorrelationId(),
                     effectiveOpId,
@@ -139,18 +151,16 @@ public class ApprovalService {
                     tenantId,
                     actionType.name(),
                     "APPROVAL_REQUEST",
-                    entity.getId().toString(),
+                    committed.getId().toString(),
                     "AUTO_APPROVED",
                     normalizedPayload
             ));
-
-            entity = executeIfRegistered(entity, requester);
+            return executeIfRegistered(committed, requester);
         }
 
-        return entity;
+        return committed;
     }
 
-    @Transactional
     public ApprovalRequestEntity approve(
             UUID requestId,
             AdminPrincipal approver,
@@ -162,33 +172,35 @@ public class ApprovalService {
 
         stepUpMfaGuard.requireFreshMfa(approver);
 
-        ApprovalRequestEntity request = loadPendingForDecision(requestId, expectedVersion);
-        enforceCheckerEligibility(request, approver, "APPROVAL_APPROVE");
-
-        request.setStatus(ApprovalStatus.APPROVED);
-        request.setApproverIss(approver.issuer());
-        request.setApproverSub(approver.subject());
-        request.setDecisionReason(reason);
-        request.setUpdatedAt(clock.instant());
-        request = approvalRequestRepository.saveAndFlush(request);
+        // Transaction 1: authorize FIRST, validate state/version, commit APPROVED
+        ApprovalRequestEntity approved = Objects.requireNonNull(transactionTemplate.execute(status -> {
+            ApprovalRequestEntity request = loadAuthorizedPendingForDecision(
+                    requestId, approver, expectedVersion, "APPROVAL_APPROVE"
+            );
+            request.setStatus(ApprovalStatus.APPROVED);
+            request.setApproverIss(approver.issuer());
+            request.setApproverSub(approver.subject());
+            request.setDecisionReason(reason);
+            request.setUpdatedAt(clock.instant());
+            return approvalRequestRepository.saveAndFlush(request);
+        }));
 
         auditService.record(new AuditRecordCmd(
                 CorrelationIdFilter.currentCorrelationId(),
-                request.getOperationId(),
+                approved.getOperationId(),
                 approver.issuer(),
                 approver.subject(),
-                request.getTenantId(),
-                request.getActionType().name(),
+                approved.getTenantId(),
+                approved.getActionType().name(),
                 "APPROVAL_REQUEST",
-                request.getId().toString(),
+                approved.getId().toString(),
                 "APPROVED",
                 buildDecisionDetails(reason)
         ));
 
-        return executeIfRegistered(request, approver);
+        return executeIfRegistered(approved, approver);
     }
 
-    @Transactional
     public ApprovalRequestEntity reject(
             UUID requestId,
             AdminPrincipal approver,
@@ -200,30 +212,32 @@ public class ApprovalService {
 
         stepUpMfaGuard.requireFreshMfa(approver);
 
-        ApprovalRequestEntity request = loadPendingForDecision(requestId, expectedVersion);
-        enforceCheckerEligibility(request, approver, "APPROVAL_REJECT");
-
-        request.setStatus(ApprovalStatus.REJECTED);
-        request.setApproverIss(approver.issuer());
-        request.setApproverSub(approver.subject());
-        request.setDecisionReason(reason);
-        request.setUpdatedAt(clock.instant());
-        request = approvalRequestRepository.saveAndFlush(request);
+        ApprovalRequestEntity rejected = Objects.requireNonNull(transactionTemplate.execute(status -> {
+            ApprovalRequestEntity request = loadAuthorizedPendingForDecision(
+                    requestId, approver, expectedVersion, "APPROVAL_REJECT"
+            );
+            request.setStatus(ApprovalStatus.REJECTED);
+            request.setApproverIss(approver.issuer());
+            request.setApproverSub(approver.subject());
+            request.setDecisionReason(reason);
+            request.setUpdatedAt(clock.instant());
+            return approvalRequestRepository.saveAndFlush(request);
+        }));
 
         auditService.record(new AuditRecordCmd(
                 CorrelationIdFilter.currentCorrelationId(),
-                request.getOperationId(),
+                rejected.getOperationId(),
                 approver.issuer(),
                 approver.subject(),
-                request.getTenantId(),
-                request.getActionType().name(),
+                rejected.getTenantId(),
+                rejected.getActionType().name(),
                 "APPROVAL_REQUEST",
-                request.getId().toString(),
+                rejected.getId().toString(),
                 "REJECTED",
                 buildDecisionDetails(reason)
         ));
 
-        return request;
+        return rejected;
     }
 
     @Transactional(readOnly = true)
@@ -235,10 +249,30 @@ public class ApprovalService {
         return approvalRequestRepository.findByTenantIdOrderByCreatedAtDesc(viewer.tenantId());
     }
 
-    private ApprovalRequestEntity loadPendingForDecision(UUID requestId, long expectedVersion) {
+    /**
+     * Loads the approval request and enforces authorization strictly BEFORE checking state/expiry/version
+     * to prevent cross-tenant IDOR state/version leakage and ensure cross-tenant probes emit DENIED audits.
+     */
+    private ApprovalRequestEntity loadAuthorizedPendingForDecision(
+            UUID requestId,
+            AdminPrincipal approver,
+            long expectedVersion,
+            String auditAction
+    ) {
         ApprovalRequestEntity request = approvalRequestRepository.findById(requestId)
                 .orElseThrow(() -> new NotFoundException("Approval request not found: " + requestId));
 
+        // 1. Tenant scope FIRST (for non-global principals)
+        if (!approver.isGlobal()) {
+            adminPrincipalResolver.assertCanAccessTenant(
+                    approver, request.getTenantId(), auditAction, request.getOperationId()
+            );
+        }
+
+        // 2. SoD and Checker role eligibility
+        enforceCheckerEligibility(request, approver, auditAction);
+
+        // 3. Only AFTER authorization passes, validate status, expiry, and optimistic lock version
         if (request.getStatus() != ApprovalStatus.PENDING) {
             throw new ConflictException("Approval request is not PENDING (status=" + request.getStatus() + ")");
         }
@@ -246,8 +280,8 @@ public class ApprovalService {
             auditService.record(new AuditRecordCmd(
                     CorrelationIdFilter.currentCorrelationId(),
                     request.getOperationId(),
-                    null,
-                    null,
+                    approver.issuer(),
+                    approver.subject(),
                     request.getTenantId(),
                     request.getActionType().name(),
                     "APPROVAL_REQUEST",
@@ -312,14 +346,12 @@ public class ApprovalService {
                     request.getId().toString(), "checker_role_not_allowed");
             throw new ForbiddenException("Role " + approver.role() + " cannot approve/reject action " + actionType);
         }
-
-        if (approver.role() == AdminRole.TENANT_ADMIN) {
-            adminPrincipalResolver.assertCanAccessTenant(
-                    approver, request.getTenantId(), auditAction, request.getOperationId()
-            );
-        }
     }
 
+    /**
+     * Runs the registered executor outside Transaction 1 (after APPROVED/AUTO_APPROVED has committed),
+     * then commits EXECUTED or FAILED in Transaction 2 so DB state and audit logs never diverge.
+     */
     private ApprovalRequestEntity executeIfRegistered(ApprovalRequestEntity request, AdminPrincipal actor) {
         ApprovalActionExecutor executor = executorsByAction.get(request.getActionType());
         if (executor == null) {
@@ -327,24 +359,36 @@ public class ApprovalService {
         }
         try {
             executor.execute(request, actor);
-            request.setStatus(ApprovalStatus.EXECUTED);
-            request.setUpdatedAt(clock.instant());
-            request = approvalRequestRepository.saveAndFlush(request);
+            ApprovalRequestEntity executed = Objects.requireNonNull(transactionTemplate.execute(status -> {
+                ApprovalRequestEntity reloaded = approvalRequestRepository.findById(request.getId())
+                        .orElseThrow(() -> new NotFoundException("Approval request not found: " + request.getId()));
+                reloaded.setStatus(ApprovalStatus.EXECUTED);
+                reloaded.setUpdatedAt(clock.instant());
+                return approvalRequestRepository.saveAndFlush(reloaded);
+            }));
 
             auditService.record(new AuditRecordCmd(
                     CorrelationIdFilter.currentCorrelationId(),
-                    request.getOperationId(),
+                    executed.getOperationId(),
                     actor.issuer(),
                     actor.subject(),
-                    request.getTenantId(),
-                    request.getActionType().name(),
+                    executed.getTenantId(),
+                    executed.getActionType().name(),
                     "APPROVAL_REQUEST",
-                    request.getId().toString(),
+                    executed.getId().toString(),
                     "EXECUTED",
                     "{\"executor\":\"" + executor.getClass().getSimpleName() + "\"}"
             ));
-            return request;
+            return executed;
         } catch (RuntimeException ex) {
+            transactionTemplate.executeWithoutResult(status -> {
+                approvalRequestRepository.findById(request.getId()).ifPresent(reloaded -> {
+                    reloaded.setStatus(ApprovalStatus.FAILED);
+                    reloaded.setUpdatedAt(clock.instant());
+                    approvalRequestRepository.saveAndFlush(reloaded);
+                });
+            });
+
             auditService.record(new AuditRecordCmd(
                     CorrelationIdFilter.currentCorrelationId(),
                     request.getOperationId(),
