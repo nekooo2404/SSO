@@ -480,6 +480,7 @@ class TenantLifecycleTest {
         TenantEntity deletedTenant = tenantRepository.findById(tenant.getId()).orElseThrow();
         assertThat(deletedTenant.getStatus()).isEqualTo(TenantStatus.DELETED);
         assertThat(deletedTenant.getTombstoneAt()).isNotNull();
+        assertThat(adminBindingRepository.findByTenantIdAndActiveTrue(tenant.getId())).isEmpty();
     }
 
     @Test
@@ -730,6 +731,344 @@ class TenantLifecycleTest {
                 .andExpect(jsonPath("$.finalized").value(true))
                 .andExpect(jsonPath("$.tenant.status").value("DELETED"))
                 .andExpect(jsonPath("$.tenant.tombstoneAt").isNotEmpty());
+    }
+
+    @Test
+    void displayNameContainingSecretPlaceholderDoesNotLeakAdminPortalSecret() throws Exception {
+        String slug = "cty-inj-" + shortId();
+        String opId = "op-inj-" + shortId();
+        String maliciousDisplayName = "Cong ty {{ADMIN_PORTAL_SECRET}}";
+
+        when(keycloakAdminGateway.realmExists(slug)).thenReturn(false);
+        when(keycloakAdminGateway.createUser(eq(slug), any(KeycloakUserRequest.class)))
+                .thenReturn("kc-user-inj-001");
+
+        TenantService.TenantApprovalSubmission submission = tenantService.requestCreateTenant(
+                globalMaker,
+                new TenantService.CreateTenantCmd(
+                        slug,
+                        maliciousDisplayName,
+                        IsolationMode.LOGICAL_REALM,
+                        "admin-inj",
+                        "admin@inj.vn",
+                        opId
+                )
+        );
+
+        approvalService.approve(
+                submission.approvalRequest().getId(),
+                securityApprover,
+                submission.approvalRequest().getVersion(),
+                "Approve injection regression test"
+        );
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Map<String, String>> secretCaptor = ArgumentCaptor.forClass(Map.class);
+        verify(secretStore).putSecret(eq("sso/tenants/" + slug + "/clients/admin-portal"), secretCaptor.capture());
+        String generatedSecret = secretCaptor.getValue().get("client_secret");
+        assertThat(generatedSecret).isNotBlank();
+
+        ArgumentCaptor<String> realmJsonCaptor = ArgumentCaptor.forClass(String.class);
+        verify(keycloakAdminGateway).createRealmFromJson(realmJsonCaptor.capture());
+        String rawRealmJson = realmJsonCaptor.getValue();
+        JsonNode realmJson = objectMapper.readTree(rawRealmJson);
+
+        assertThat(realmJson.path("displayName").asText()).isEqualTo(maliciousDisplayName);
+        assertThat(realmJson.path("displayNameHtml").asText()).isEqualTo(maliciousDisplayName);
+        assertThat(realmJson.path("smtpServer").path("fromDisplayName").asText())
+                .isEqualTo(maliciousDisplayName + " SSO");
+        assertThat(realmJson.path("clients").get(0).path("name").asText())
+                .isEqualTo("Enterprise SSO Admin Portal (" + maliciousDisplayName + ")");
+        assertThat(realmJson.path("clients").get(0).path("secret").asText()).isEqualTo(generatedSecret);
+
+        // Generated secret must appear ONLY once in the rendered JSON (strictly in clients[0].secret)
+        int firstIdx = rawRealmJson.indexOf(generatedSecret);
+        int lastIdx = rawRealmJson.lastIndexOf(generatedSecret);
+        assertThat(firstIdx).isGreaterThan(0);
+        assertThat(lastIdx).isEqualTo(firstIdx);
+    }
+
+    @Test
+    void keycloakAdminHttpGatewayRefreshesStaleTokenOn401AndRetriesOnce() {
+        KeycloakProperties kcProps = new KeycloakProperties();
+        kcProps.setBaseUrl("http://kc.local:8080");
+        kcProps.setPublicBaseUrl("https://login.sso.local");
+        kcProps.setTokenRealm("master");
+        kcProps.setAdminSecretPath("sso/keycloak/admin");
+
+        when(secretStore.getSecret("sso/keycloak/admin")).thenReturn(Optional.of(Map.of(
+                "client_id", "admin-cli",
+                "username", "kc_admin",
+                "password", "kc_pass"
+        )));
+
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        KeycloakAdminHttpGateway gateway = new KeycloakAdminHttpGateway(builder, secretStore, kcProps);
+
+        // 1. Initial token cached
+        server.expect(requestTo("http://kc.local:8080/realms/master/protocol/openid-connect/token"))
+                .andExpect(method(HttpMethod.POST))
+                .andRespond(withSuccess("{\"access_token\":\"kc-tok-stale\",\"expires_in\":300}", MediaType.APPLICATION_JSON));
+
+        // 2. First admin call returns 401 (e.g., Keycloak restarted)
+        server.expect(requestTo("http://kc.local:8080/admin/realms/acme"))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer kc-tok-stale"))
+                .andRespond(withStatus(HttpStatus.UNAUTHORIZED));
+
+        // 3. Gateway refreshes token automatically
+        server.expect(requestTo("http://kc.local:8080/realms/master/protocol/openid-connect/token"))
+                .andExpect(method(HttpMethod.POST))
+                .andRespond(withSuccess("{\"access_token\":\"kc-tok-fresh\",\"expires_in\":300}", MediaType.APPLICATION_JSON));
+
+        // 4. Retry succeeds with fresh token
+        server.expect(requestTo("http://kc.local:8080/admin/realms/acme"))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer kc-tok-fresh"))
+                .andRespond(withSuccess("{\"realm\":\"acme\"}", MediaType.APPLICATION_JSON));
+
+        // 5. Persistent 401 (both attempt and single retry fail) -> permanent KeycloakOperationException(401, retryable=false)
+        server.expect(requestTo("http://kc.local:8080/admin/realms/broken"))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer kc-tok-fresh"))
+                .andRespond(withStatus(HttpStatus.UNAUTHORIZED));
+        server.expect(requestTo("http://kc.local:8080/realms/master/protocol/openid-connect/token"))
+                .andExpect(method(HttpMethod.POST))
+                .andRespond(withSuccess("{\"access_token\":\"kc-tok-fresh-2\",\"expires_in\":300}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo("http://kc.local:8080/admin/realms/broken"))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer kc-tok-fresh-2"))
+                .andRespond(withStatus(HttpStatus.UNAUTHORIZED));
+
+        assertThat(gateway.realmExists("acme")).isTrue();
+
+        assertThatThrownBy(() -> gateway.realmExists("broken"))
+                .isInstanceOf(KeycloakOperationException.class)
+                .satisfies(ex -> {
+                    KeycloakOperationException kex = (KeycloakOperationException) ex;
+                    assertThat(kex.getHttpStatus()).isEqualTo(401);
+                    assertThat(kex.isRetryable()).isFalse();
+                });
+
+        server.verify();
+    }
+
+    @Test
+    void duplicateOperationIdOnCreateTenantDoesNotOrphanProvisioningTenantSlug() {
+        String sharedOpId = "op-reuse-" + shortId();
+        String firstSlug = "cty-first-" + shortId();
+        String secondSlug = "cty-second-" + shortId();
+
+        tenantService.requestCreateTenant(
+                globalMaker,
+                new TenantService.CreateTenantCmd(
+                        firstSlug,
+                        "First Co",
+                        IsolationMode.LOGICAL_REALM,
+                        "admin-first",
+                        "admin@first.vn",
+                        sharedOpId
+                )
+        );
+
+        assertThatThrownBy(() -> tenantService.requestCreateTenant(
+                globalMaker,
+                new TenantService.CreateTenantCmd(
+                        secondSlug,
+                        "Second Co",
+                        IsolationMode.LOGICAL_REALM,
+                        "admin-second",
+                        "admin@second.vn",
+                        sharedOpId
+                )
+        )).isInstanceOf(ConflictException.class);
+
+        // secondSlug must NOT be orphaned/reserved in tenants table
+        assertThat(tenantRepository.findBySlug(secondSlug)).isEmpty();
+
+        // Retrying secondSlug with a fresh operationId succeeds cleanly
+        TenantService.TenantApprovalSubmission retrySubmission = tenantService.requestCreateTenant(
+                globalMaker,
+                new TenantService.CreateTenantCmd(
+                        secondSlug,
+                        "Second Co",
+                        IsolationMode.LOGICAL_REALM,
+                        "admin-second",
+                        "admin@second.vn",
+                        "op-fresh-" + shortId()
+                )
+        );
+        assertThat(retrySubmission.tenant().getSlug()).isEqualTo(secondSlug);
+        assertThat(retrySubmission.tenant().getStatus()).isEqualTo(TenantStatus.PROVISIONING);
+    }
+
+    @Test
+    void reconcilerBoundsUnexpectedExceptionsAndFailsUnsupportedImmediately() {
+        // Case A: Non-KeycloakOperationException (e.g. Vault runtime failure) increments attempts & eventually marks FAILED
+        String slugRuntime = "cty-rt-" + shortId();
+        String opRuntimeId = "op-rt-" + shortId();
+        TenantEntity runtimeTenant = tenantRepository.saveAndFlush(new TenantEntity(
+                UUID.randomUUID(),
+                slugRuntime,
+                "Runtime Failure Co",
+                IsolationMode.LOGICAL_REALM,
+                "https://login.sso.local/realms/" + slugRuntime,
+                "http://127.0.0.1:18080",
+                LogicalRealmProvisioner.adminPortalSecretPath(slugRuntime),
+                TenantStatus.PROVISIONING,
+                false,
+                Instant.now(),
+                Instant.now()
+        ));
+        OperationEntity runtimeOp = new OperationEntity(
+                opRuntimeId,
+                "TENANT_CREATE",
+                runtimeTenant.getId(),
+                runtimeTenant.getId().toString(),
+                "PENDING_RECONCILE",
+                0,
+                3,
+                "{\"initialAdminUsername\":\"u\",\"initialAdminEmail\":\"u@rt.vn\"}",
+                "corr-rt-1",
+                Instant.now(),
+                Instant.now()
+        );
+        runtimeOp.setNextRetryAt(Instant.now().minusSeconds(1));
+        operationRepository.saveAndFlush(runtimeOp);
+
+        when(secretStore.getSecret(LogicalRealmProvisioner.adminPortalSecretPath(slugRuntime)))
+                .thenThrow(new IllegalStateException("Vault transient outage"));
+
+        reconciliationScheduler.reconcilePendingOperations();
+        OperationEntity afterAttempt1 = operationRepository.findById(opRuntimeId).orElseThrow();
+        assertThat(afterAttempt1.getAttempts()).isEqualTo(1);
+        assertThat(afterAttempt1.getStatus()).isEqualTo("PENDING_RECONCILE");
+        assertThat(afterAttempt1.getLastError()).contains("Vault transient outage");
+
+        reconciliationScheduler.reconcilePendingOperations();
+        reconciliationScheduler.reconcilePendingOperations();
+
+        OperationEntity exhaustedOp = operationRepository.findById(opRuntimeId).orElseThrow();
+        assertThat(exhaustedOp.getAttempts()).isEqualTo(3);
+        assertThat(exhaustedOp.getStatus()).isEqualTo("FAILED");
+        assertThat(tenantRepository.findById(runtimeTenant.getId()).orElseThrow().getStatus())
+                .isEqualTo(TenantStatus.FAILED);
+
+        // Case B: UnsupportedOperationException (PHYSICAL_INSTANCE) fails immediately on first tick
+        String slugPhys = "cty-phys-rec-" + shortId();
+        String opPhysId = "op-phys-rec-" + shortId();
+        TenantEntity physTenant = tenantRepository.saveAndFlush(new TenantEntity(
+                UUID.randomUUID(),
+                slugPhys,
+                "Physical Reconcile Co",
+                IsolationMode.PHYSICAL_INSTANCE,
+                "https://login.sso.local/realms/" + slugPhys,
+                "http://127.0.0.1:18080",
+                LogicalRealmProvisioner.adminPortalSecretPath(slugPhys),
+                TenantStatus.PROVISIONING,
+                false,
+                Instant.now(),
+                Instant.now()
+        ));
+        OperationEntity physOp = new OperationEntity(
+                opPhysId,
+                "TENANT_CREATE",
+                physTenant.getId(),
+                physTenant.getId().toString(),
+                "PENDING_RECONCILE",
+                0,
+                5,
+                "{\"initialAdminUsername\":\"u\",\"initialAdminEmail\":\"u@phys.vn\"}",
+                "corr-phys-1",
+                Instant.now(),
+                Instant.now()
+        );
+        physOp.setNextRetryAt(Instant.now().minusSeconds(1));
+        operationRepository.saveAndFlush(physOp);
+
+        reconciliationScheduler.reconcilePendingOperations();
+
+        OperationEntity failedPhysOp = operationRepository.findById(opPhysId).orElseThrow();
+        assertThat(failedPhysOp.getAttempts()).isEqualTo(1);
+        assertThat(failedPhysOp.getStatus()).isEqualTo("FAILED");
+        assertThat(failedPhysOp.getLastError()).contains("Phase 4 K8s automation");
+        assertThat(tenantRepository.findById(physTenant.getId()).orElseThrow().getStatus())
+                .isEqualTo(TenantStatus.FAILED);
+    }
+
+    @Test
+    void staleTenantDeleteApprovalAndReconcilerCannotOverwriteDeletedOrDecommissioningTenant() {
+        String slug = "cty-stale-del-" + shortId();
+        TenantEntity tenant = createActiveTenant(slug, "Stale Delete Co");
+
+        // Two TENANT_DELETE approval requests submitted while tenant is still ACTIVE
+        TenantService.TenantApprovalSubmission req1 =
+                tenantService.requestDecommission(globalMaker, tenant.getId(), "op-sdel-1-" + shortId());
+        TenantService.TenantApprovalSubmission req2 =
+                tenantService.requestDecommission(globalMaker, tenant.getId(), "op-sdel-2-" + shortId());
+
+        // Approve first request -> ACTIVE -> DECOMMISSIONING, 1 TENANT_DISABLED outbox event
+        approvalService.approve(
+                req1.approvalRequest().getId(),
+                securityApprover,
+                req1.approvalRequest().getVersion(),
+                "First delete approved"
+        );
+        assertThat(tenantRepository.findById(tenant.getId()).orElseThrow().getStatus())
+                .isEqualTo(TenantStatus.DECOMMISSIONING);
+        assertThat(outboxService.listOutboxEvents(tenant.getId())).hasSize(1);
+        verify(keycloakAdminGateway, times(1)).setRealmEnabled(slug, false);
+
+        // Finalize -> DELETED (no apps registered so deliveries already acked)
+        TenantService.FinalizeDecommissionResult finalized =
+                tenantService.finalizeDecommission(globalMaker, tenant.getId());
+        assertThat(finalized.finalized()).isTrue();
+        assertThat(tenantRepository.findById(tenant.getId()).orElseThrow().getStatus())
+                .isEqualTo(TenantStatus.DELETED);
+
+        // Approving the stale second TENANT_DELETE request on DELETED tenant must fail with ConflictException
+        // and must NOT disable realm again, overwrite DELETED -> DECOMMISSIONING, or emit duplicate outbox event
+        assertThatThrownBy(() -> approvalService.approve(
+                req2.approvalRequest().getId(),
+                securityApprover,
+                req2.approvalRequest().getVersion(),
+                "Stale second delete approval"
+        )).isInstanceOf(ConflictException.class);
+
+        assertThat(tenantRepository.findById(tenant.getId()).orElseThrow().getStatus())
+                .isEqualTo(TenantStatus.DELETED);
+        assertThat(outboxService.listOutboxEvents(tenant.getId())).hasSize(1);
+        verify(keycloakAdminGateway, times(1)).setRealmEnabled(slug, false);
+
+        // Reconciler encountering a PENDING_RECONCILE TENANT_DELETE op for an already DELETED tenant
+        // must mark the op FAILED and never overwrite DELETED -> DECOMMISSIONING
+        String staleOpId = "op-rec-del-stale-" + shortId();
+        OperationEntity staleDeleteOp = new OperationEntity(
+                staleOpId,
+                "TENANT_DELETE",
+                tenant.getId(),
+                tenant.getId().toString(),
+                "PENDING_RECONCILE",
+                1,
+                5,
+                "{}",
+                "corr-sdel-1",
+                Instant.now(),
+                Instant.now()
+        );
+        staleDeleteOp.setNextRetryAt(Instant.now().minusSeconds(1));
+        operationRepository.saveAndFlush(staleDeleteOp);
+
+        reconciliationScheduler.reconcilePendingOperations();
+
+        OperationEntity reconciledOp = operationRepository.findById(staleOpId).orElseThrow();
+        assertThat(reconciledOp.getStatus()).isEqualTo("FAILED");
+        assertThat(reconciledOp.getLastError()).contains("DELETED");
+        assertThat(tenantRepository.findById(tenant.getId()).orElseThrow().getStatus())
+                .isEqualTo(TenantStatus.DELETED);
+        assertThat(outboxService.listOutboxEvents(tenant.getId())).hasSize(1);
+        verify(keycloakAdminGateway, times(1)).setRealmEnabled(slug, false);
     }
 
     private TenantEntity createActiveTenant(String slug, String displayName) {

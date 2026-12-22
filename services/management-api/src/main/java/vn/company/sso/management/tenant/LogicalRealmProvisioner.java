@@ -23,11 +23,15 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 @Component
 public class LogicalRealmProvisioner implements TenantProvisioner {
 
     private static final String TEMPLATE_PATH = "keycloak/tenant-realm-template.json";
+    private static final Pattern PLACEHOLDER_PATTERN =
+            Pattern.compile("\\{\\{(TENANT_SLUG|TENANT_DISPLAY_NAME|ADMIN_PORTAL_SECRET)\\}\\}");
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
     private final KeycloakAdminGateway keycloakAdminGateway;
@@ -138,10 +142,19 @@ public class LogicalRealmProvisioner implements TenantProvisioner {
     }
 
     private String renderRealmTemplate(String slug, String displayName, String adminPortalSecret) {
-        String rendered = realmTemplate
-                .replace("{{TENANT_SLUG}}", escapeJsonValue(slug))
-                .replace("{{TENANT_DISPLAY_NAME}}", escapeJsonValue(displayName))
-                .replace("{{ADMIN_PORTAL_SECRET}}", escapeJsonValue(adminPortalSecret));
+        Map<String, String> values = Map.of(
+                "TENANT_SLUG", escapeJsonValue(slug),
+                "TENANT_DISPLAY_NAME", escapeJsonValue(displayName),
+                "ADMIN_PORTAL_SECRET", escapeJsonValue(adminPortalSecret)
+        );
+        Matcher matcher = PLACEHOLDER_PATTERN.matcher(realmTemplate);
+        StringBuilder renderedBuilder = new StringBuilder(realmTemplate.length() + 128);
+        while (matcher.find()) {
+            String replacement = values.get(matcher.group(1));
+            matcher.appendReplacement(renderedBuilder, Matcher.quoteReplacement(replacement));
+        }
+        matcher.appendTail(renderedBuilder);
+        String rendered = renderedBuilder.toString();
         try {
             objectMapper.readTree(rendered);
         } catch (JsonProcessingException e) {

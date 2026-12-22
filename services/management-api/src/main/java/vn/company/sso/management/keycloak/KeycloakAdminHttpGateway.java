@@ -415,12 +415,31 @@ public class KeycloakAdminHttpGateway implements KeycloakAdminGateway {
                 );
             }
 
-            JsonNode tokenResp = restClient.post()
-                    .uri("/realms/{realm}/protocol/openid-connect/token", properties.getTokenRealm())
-                    .contentType(MediaType.APPLICATION_FORM_URLENCODED)
-                    .body(form)
-                    .retrieve()
-                    .body(JsonNode.class);
+            JsonNode tokenResp;
+            try {
+                tokenResp = restClient.post()
+                        .uri("/realms/{realm}/protocol/openid-connect/token", properties.getTokenRealm())
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                        .body(form)
+                        .retrieve()
+                        .body(JsonNode.class);
+            } catch (RestClientResponseException ex) {
+                int status = ex.getStatusCode().value();
+                boolean retryable = (status == 429 || status >= 500);
+                throw new KeycloakOperationException(
+                        "Keycloak token endpoint failed with HTTP " + status,
+                        status,
+                        retryable,
+                        ex
+                );
+            } catch (ResourceAccessException ex) {
+                throw new KeycloakOperationException(
+                        "Keycloak token endpoint failed due to network/timeout error",
+                        503,
+                        true,
+                        ex
+                );
+            }
 
             if (tokenResp == null || !StringUtils.hasText(tokenResp.path("access_token").asText())) {
                 throw new KeycloakOperationException("Keycloak token endpoint did not return access_token", 502, true);
@@ -442,29 +461,36 @@ public class KeycloakAdminHttpGateway implements KeycloakAdminGateway {
     }
 
     private <T> T executeWithClassification(String operation, Supplier<T> action) {
-        try {
-            return action.get();
-        } catch (KeycloakOperationException ex) {
-            throw ex;
-        } catch (RestClientResponseException ex) {
-            int status = ex.getStatusCode().value();
-            if (status == 401) {
-                invalidateCachedToken();
+        boolean retriedOnUnauthorized = false;
+        while (true) {
+            try {
+                return action.get();
+            } catch (KeycloakOperationException ex) {
+                throw ex;
+            } catch (RestClientResponseException ex) {
+                int status = ex.getStatusCode().value();
+                if (status == 401) {
+                    invalidateCachedToken();
+                    if (!retriedOnUnauthorized) {
+                        retriedOnUnauthorized = true;
+                        continue;
+                    }
+                }
+                boolean retryable = (status == 429 || status >= 500);
+                throw new KeycloakOperationException(
+                        "Keycloak operation " + operation + " failed with HTTP " + status,
+                        status,
+                        retryable,
+                        ex
+                );
+            } catch (ResourceAccessException ex) {
+                throw new KeycloakOperationException(
+                        "Keycloak operation " + operation + " failed due to network/timeout error",
+                        503,
+                        true,
+                        ex
+                );
             }
-            boolean retryable = (status == 429 || status >= 500);
-            throw new KeycloakOperationException(
-                    "Keycloak operation " + operation + " failed with HTTP " + status,
-                    status,
-                    retryable,
-                    ex
-            );
-        } catch (ResourceAccessException ex) {
-            throw new KeycloakOperationException(
-                    "Keycloak operation " + operation + " failed due to network/timeout error",
-                    503,
-                    true,
-                    ex
-            );
         }
     }
 

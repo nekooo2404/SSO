@@ -3,7 +3,9 @@ package vn.company.sso.management.tenant;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.StringUtils;
 import vn.company.sso.management.audit.AuditRecordCmd;
 import vn.company.sso.management.audit.AuditService;
@@ -12,6 +14,7 @@ import vn.company.sso.management.exception.ForbiddenException;
 import vn.company.sso.management.exception.NotFoundException;
 import vn.company.sso.management.governance.ActionType;
 import vn.company.sso.management.governance.ApprovalRequestEntity;
+import vn.company.sso.management.governance.ApprovalRequestRepository;
 import vn.company.sso.management.governance.ApprovalService;
 import vn.company.sso.management.keycloak.KeycloakProperties;
 import vn.company.sso.management.outbox.OutboxEventEntity;
@@ -39,6 +42,7 @@ public class TenantService {
 
     private final TenantRepository tenantRepository;
     private final ApprovalService approvalService;
+    private final ApprovalRequestRepository approvalRequestRepository;
     private final OutboxService outboxService;
     private final Map<IsolationMode, TenantProvisioner> provisionersByMode;
     private final AdminBindingRepository adminBindingRepository;
@@ -46,26 +50,31 @@ public class TenantService {
     private final AuditService auditService;
     private final KeycloakProperties keycloakProperties;
     private final ObjectMapper objectMapper;
+    private final TransactionTemplate transactionTemplate;
 
     public TenantService(
             TenantRepository tenantRepository,
             ApprovalService approvalService,
+            ApprovalRequestRepository approvalRequestRepository,
             OutboxService outboxService,
             List<TenantProvisioner> provisioners,
             AdminBindingRepository adminBindingRepository,
             StepUpMfaGuard stepUpMfaGuard,
             AuditService auditService,
             KeycloakProperties keycloakProperties,
-            ObjectMapper objectMapper
+            ObjectMapper objectMapper,
+            PlatformTransactionManager transactionManager
     ) {
         this.tenantRepository = Objects.requireNonNull(tenantRepository);
         this.approvalService = Objects.requireNonNull(approvalService);
+        this.approvalRequestRepository = Objects.requireNonNull(approvalRequestRepository);
         this.outboxService = Objects.requireNonNull(outboxService);
         this.adminBindingRepository = Objects.requireNonNull(adminBindingRepository);
         this.stepUpMfaGuard = Objects.requireNonNull(stepUpMfaGuard);
         this.auditService = Objects.requireNonNull(auditService);
         this.keycloakProperties = Objects.requireNonNull(keycloakProperties);
         this.objectMapper = Objects.requireNonNull(objectMapper);
+        this.transactionTemplate = new TransactionTemplate(Objects.requireNonNull(transactionManager));
         this.provisionersByMode = new EnumMap<>(IsolationMode.class);
         if (provisioners != null) {
             for (TenantProvisioner provisioner : provisioners) {
@@ -108,6 +117,10 @@ public class TenantService {
         if (tenantRepository.existsBySlug(slug)) {
             throw new ConflictException("Tenant slug already exists: " + slug);
         }
+        String normalizedOpId = StringUtils.hasText(cmd.operationId()) ? cmd.operationId().trim() : null;
+        if (normalizedOpId != null && approvalRequestRepository.findByOperationId(normalizedOpId).isPresent()) {
+            throw new ConflictException("Operation ID already exists: " + normalizedOpId);
+        }
 
         IsolationMode mode = cmd.isolationMode() != null ? cmd.isolationMode() : IsolationMode.LOGICAL_REALM;
         Instant now = Instant.now();
@@ -139,14 +152,22 @@ public class TenantService {
         payload.put("initialAdminUsername", cmd.initialAdminUsername().trim());
         payload.put("initialAdminEmail", cmd.initialAdminEmail().trim());
 
-        ApprovalRequestEntity approval = approvalService.submitRequest(
-                requester,
-                ActionType.TENANT_CREATE,
-                tenant.getId(),
-                tenant.getId().toString(),
-                toJson(payload),
-                cmd.operationId()
-        );
+        ApprovalRequestEntity approval;
+        try {
+            approval = approvalService.submitRequest(
+                    requester,
+                    ActionType.TENANT_CREATE,
+                    tenant.getId(),
+                    tenant.getId().toString(),
+                    toJson(payload),
+                    normalizedOpId
+            );
+        } catch (RuntimeException ex) {
+            if (approvalRequestRepository.findByTenantIdOrderByCreatedAtDesc(tenantId).isEmpty()) {
+                transactionTemplate.executeWithoutResult(status -> tenantRepository.deleteById(tenantId));
+            }
+            throw ex;
+        }
 
         TenantEntity reloaded = tenantRepository.findById(tenant.getId()).orElse(tenant);
         return new TenantApprovalSubmission(reloaded, approval);
@@ -302,18 +323,22 @@ public class TenantService {
         provisioner.decommission(tenant);
 
         Instant now = Instant.now();
-        List<AdminBindingEntity> activeBindings = adminBindingRepository.findByTenantIdAndActiveTrue(tenant.getId());
-        for (AdminBindingEntity binding : activeBindings) {
-            binding.setActive(false);
-        }
-        if (!activeBindings.isEmpty()) {
-            adminBindingRepository.saveAllAndFlush(activeBindings);
-        }
+        TenantEntity deleted = Objects.requireNonNull(transactionTemplate.execute(status -> {
+            List<AdminBindingEntity> activeBindings = adminBindingRepository.findByTenantIdAndActiveTrue(tenant.getId());
+            for (AdminBindingEntity binding : activeBindings) {
+                binding.setActive(false);
+            }
+            if (!activeBindings.isEmpty()) {
+                adminBindingRepository.saveAllAndFlush(activeBindings);
+            }
 
-        tenant.setStatus(TenantStatus.DELETED);
-        tenant.setTombstoneAt(now);
-        tenant.setUpdatedAt(now);
-        TenantEntity deleted = tenantRepository.saveAndFlush(tenant);
+            TenantEntity managed = tenantRepository.findById(tenant.getId())
+                    .orElseThrow(() -> new NotFoundException("Tenant not found: " + tenant.getId()));
+            managed.setStatus(TenantStatus.DELETED);
+            managed.setTombstoneAt(now);
+            managed.setUpdatedAt(now);
+            return tenantRepository.saveAndFlush(managed);
+        }));
 
         auditService.record(new AuditRecordCmd(
                 CorrelationIdFilter.currentCorrelationId(),

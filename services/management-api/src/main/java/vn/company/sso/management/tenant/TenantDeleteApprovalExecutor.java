@@ -73,6 +73,15 @@ public class TenantDeleteApprovalExecutor implements ApprovalActionExecutor {
         if (tenant.isLegalHold()) {
             throw new ConflictException("LEGAL_HOLD: Tenant " + tenant.getSlug() + " is under legal hold");
         }
+        if (tenant.getStatus() != TenantStatus.ACTIVE) {
+            String reason = "Tenant " + tenant.getSlug()
+                    + " cannot be decommissioned from status=" + tenant.getStatus();
+            String correlationId = CorrelationIdFilter.currentCorrelationId();
+            transactionTemplate.executeWithoutResult(status ->
+                    upsertOperation(request, "FAILED", 1, reason, null, correlationId, Instant.now())
+            );
+            throw new ConflictException(reason);
+        }
 
         TenantProvisioner provisioner = provisionersByMode.get(tenant.getIsolationMode());
         if (provisioner == null) {

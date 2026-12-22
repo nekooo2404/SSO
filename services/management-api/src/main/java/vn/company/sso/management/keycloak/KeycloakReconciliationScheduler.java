@@ -82,8 +82,15 @@ public class KeycloakReconciliationScheduler {
         for (OperationEntity op : pendingOps) {
             try {
                 reconcileSingle(op);
+            } catch (UnsupportedOperationException ex) {
+                log.warn("Unsupported error reconciling operation {}: {}", op.getOperationId(), ex.getMessage());
+                TenantEntity tenant = op.getTenantId() != null
+                        ? tenantRepository.findById(op.getTenantId()).orElse(null)
+                        : null;
+                markFailed(op, tenant, ex.getMessage());
             } catch (Exception ex) {
                 log.warn("Unexpected error reconciling operation {}: {}", op.getOperationId(), ex.getMessage());
+                handleUnexpectedFailure(op, ex);
             }
         }
     }
@@ -175,6 +182,14 @@ public class KeycloakReconciliationScheduler {
             markFailed(op, tenant, "LEGAL_HOLD prevents tenant decommission");
             return;
         }
+        if (tenant.getStatus() == TenantStatus.DELETED) {
+            markFailed(op, tenant, "Tenant " + tenant.getSlug() + " is already DELETED");
+            return;
+        }
+        if (tenant.getStatus() != TenantStatus.ACTIVE && tenant.getStatus() != TenantStatus.DECOMMISSIONING) {
+            markFailed(op, tenant, "Tenant " + tenant.getSlug() + " cannot be decommissioned from status=" + tenant.getStatus());
+            return;
+        }
 
         TenantProvisioner provisioner = provisionersByMode.get(tenant.getIsolationMode());
         if (provisioner == null) {
@@ -187,9 +202,19 @@ public class KeycloakReconciliationScheduler {
                 provisioner.disable(tenant);
             }
 
-            transactionTemplate.executeWithoutResult(status -> {
+            boolean skippedDeleted = Boolean.TRUE.equals(transactionTemplate.execute(status -> {
                 Instant now = Instant.now();
                 TenantEntity managedTenant = tenantRepository.findById(tenant.getId()).orElseThrow();
+                if (managedTenant.getStatus() == TenantStatus.DELETED) {
+                    OperationEntity managedOp = operationRepository.findById(op.getOperationId()).orElseThrow();
+                    managedOp.setAttempts(managedOp.getAttempts() + 1);
+                    managedOp.setStatus("FAILED");
+                    managedOp.setLastError("Tenant " + managedTenant.getSlug() + " is already DELETED");
+                    managedOp.setNextRetryAt(null);
+                    managedOp.setUpdatedAt(now);
+                    operationRepository.saveAndFlush(managedOp);
+                    return true;
+                }
                 managedTenant.setStatus(TenantStatus.DECOMMISSIONING);
                 managedTenant.setUpdatedAt(now);
                 tenantRepository.saveAndFlush(managedTenant);
@@ -221,20 +246,23 @@ public class KeycloakReconciliationScheduler {
                 managedOp.setNextRetryAt(null);
                 managedOp.setUpdatedAt(now);
                 operationRepository.saveAndFlush(managedOp);
-            });
+                return false;
+            }));
 
-            auditService.record(new AuditRecordCmd(
-                    op.getCorrelationId(),
-                    op.getOperationId(),
-                    "system:reconciler",
-                    "keycloak-reconciliation-scheduler",
-                    tenant.getId(),
-                    "TENANT_DELETE_RECONCILE",
-                    "TENANT",
-                    tenant.getId().toString(),
-                    "DECOMMISSIONING",
-                    "{\"slug\":\"" + tenant.getSlug() + "\"}"
-            ));
+            if (!skippedDeleted) {
+                auditService.record(new AuditRecordCmd(
+                        op.getCorrelationId(),
+                        op.getOperationId(),
+                        "system:reconciler",
+                        "keycloak-reconciliation-scheduler",
+                        tenant.getId(),
+                        "TENANT_DELETE_RECONCILE",
+                        "TENANT",
+                        tenant.getId().toString(),
+                        "DECOMMISSIONING",
+                        "{\"slug\":\"" + tenant.getSlug() + "\"}"
+                ));
+            }
         } catch (KeycloakOperationException ex) {
             handleKeycloakFailure(op, tenant, "TENANT_DELETE_RECONCILE", ex);
         }
@@ -260,9 +288,11 @@ public class KeycloakReconciliationScheduler {
                 managedOp.setNextRetryAt(null);
                 if (tenant != null && ActionType.TENANT_CREATE.name().equals(op.getActionType())) {
                     tenantRepository.findById(tenant.getId()).ifPresent(managedTenant -> {
-                        managedTenant.setStatus(TenantStatus.FAILED);
-                        managedTenant.setUpdatedAt(now);
-                        tenantRepository.saveAndFlush(managedTenant);
+                        if (managedTenant.getStatus() == TenantStatus.PROVISIONING) {
+                            managedTenant.setStatus(TenantStatus.FAILED);
+                            managedTenant.setUpdatedAt(now);
+                            tenantRepository.saveAndFlush(managedTenant);
+                        }
                     });
                 }
             } else {
@@ -287,6 +317,50 @@ public class KeycloakReconciliationScheduler {
         ));
     }
 
+    private void handleUnexpectedFailure(OperationEntity op, Exception ex) {
+        String errorMessage = ex.getMessage() != null ? ex.getMessage() : ex.getClass().getSimpleName();
+        int nextAttempts = op.getAttempts() + 1;
+        boolean exhausted = nextAttempts >= op.getMaxAttempts();
+
+        transactionTemplate.executeWithoutResult(status -> {
+            Instant now = Instant.now();
+            OperationEntity managedOp = operationRepository.findById(op.getOperationId()).orElseThrow();
+            managedOp.setAttempts(nextAttempts);
+            managedOp.setLastError(errorMessage);
+            managedOp.setUpdatedAt(now);
+            if (exhausted) {
+                managedOp.setStatus("FAILED");
+                managedOp.setNextRetryAt(null);
+                if (op.getTenantId() != null && ActionType.TENANT_CREATE.name().equals(op.getActionType())) {
+                    tenantRepository.findById(op.getTenantId()).ifPresent(managedTenant -> {
+                        if (managedTenant.getStatus() == TenantStatus.PROVISIONING) {
+                            managedTenant.setStatus(TenantStatus.FAILED);
+                            managedTenant.setUpdatedAt(now);
+                            tenantRepository.saveAndFlush(managedTenant);
+                        }
+                    });
+                }
+            } else {
+                managedOp.setStatus(STATUS_PENDING_RECONCILE);
+                managedOp.setNextRetryAt(now.plusSeconds(Math.max(0L, keycloakProperties.getReconcileBackoffSeconds())));
+            }
+            operationRepository.saveAndFlush(managedOp);
+        });
+
+        auditService.record(new AuditRecordCmd(
+                op.getCorrelationId(),
+                op.getOperationId(),
+                "system:reconciler",
+                "keycloak-reconciliation-scheduler",
+                op.getTenantId(),
+                op.getActionType() + "_RECONCILE",
+                "TENANT",
+                op.getTargetId(),
+                exhausted ? "FAILED" : "RETRY_SCHEDULED",
+                "{\"attempts\":" + nextAttempts + ",\"maxAttempts\":" + op.getMaxAttempts() + "}"
+        ));
+    }
+
     private void markFailed(OperationEntity op, TenantEntity tenant, String reason) {
         transactionTemplate.executeWithoutResult(status -> {
             Instant now = Instant.now();
@@ -300,9 +374,11 @@ public class KeycloakReconciliationScheduler {
 
             if (tenant != null && ActionType.TENANT_CREATE.name().equals(op.getActionType())) {
                 tenantRepository.findById(tenant.getId()).ifPresent(managedTenant -> {
-                    managedTenant.setStatus(TenantStatus.FAILED);
-                    managedTenant.setUpdatedAt(now);
-                    tenantRepository.saveAndFlush(managedTenant);
+                    if (managedTenant.getStatus() == TenantStatus.PROVISIONING) {
+                        managedTenant.setStatus(TenantStatus.FAILED);
+                        managedTenant.setUpdatedAt(now);
+                        tenantRepository.saveAndFlush(managedTenant);
+                    }
                 });
             }
         });
