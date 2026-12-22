@@ -5,8 +5,10 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.TransactionException;
 import org.springframework.web.filter.OncePerRequestFilter;
 import vn.company.sso.crm.service.CrmSessionRevocationService;
 import vn.company.sso.sdk.jwt.JwtValidationException;
@@ -69,6 +71,9 @@ public class CrmBearerAuthFilter extends OncePerRequestFilter {
             filterChain.doFilter(request, response);
         } catch (JwtValidationException ex) {
             writeError(response, ex.getHttpStatus(), ex.getErrorCode(), ex.getMessage());
+        } catch (DataAccessException | TransactionException ex) {
+            writeError(response, HttpServletResponse.SC_SERVICE_UNAVAILABLE,
+                    "SESSION_STORE_UNAVAILABLE", "Local session revocation store is unavailable");
         }
     }
 

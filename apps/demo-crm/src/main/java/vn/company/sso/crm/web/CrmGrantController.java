@@ -9,6 +9,8 @@ import org.springframework.core.env.Profiles;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -134,7 +136,7 @@ public class CrmGrantController {
         targetUser.setUpdatedAt(now);
         localUserRepository.saveAndFlush(targetUser);
 
-        authorizationService.invalidateUser(targetUser.getIssuer(), targetUser.getSubject());
+        invalidateUserAfterCommit(targetUser.getIssuer(), targetUser.getSubject());
         return ResponseEntity.ok(toGrantView(savedGrant));
     }
 
@@ -186,7 +188,7 @@ public class CrmGrantController {
 
         targetUser.setUpdatedAt(now);
         localUserRepository.saveAndFlush(targetUser);
-        authorizationService.invalidateUser(targetUser.getIssuer(), targetUser.getSubject());
+        invalidateUserAfterCommit(targetUser.getIssuer(), targetUser.getSubject());
 
         if (savedGrant != null) {
             Map<String, Object> view = toGrantView(savedGrant);
@@ -231,7 +233,7 @@ public class CrmGrantController {
         targetUser.setUpdatedAt(now);
         localUserRepository.saveAndFlush(targetUser);
 
-        authorizationService.invalidateUser(targetUser.getIssuer(), targetUser.getSubject());
+        invalidateUserAfterCommit(targetUser.getIssuer(), targetUser.getSubject());
         return ResponseEntity.ok(toGrantView(saved));
     }
 
@@ -258,8 +260,21 @@ public class CrmGrantController {
         targetUser.setUpdatedAt(now);
         localUserRepository.saveAndFlush(targetUser);
 
-        authorizationService.invalidateUser(targetUser.getIssuer(), targetUser.getSubject());
+        invalidateUserAfterCommit(targetUser.getIssuer(), targetUser.getSubject());
         return ResponseEntity.ok(toGrantView(saved));
+    }
+
+    private void invalidateUserAfterCommit(String issuer, String subject) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    authorizationService.invalidateUser(issuer, subject);
+                }
+            });
+        } else {
+            authorizationService.invalidateUser(issuer, subject);
+        }
     }
 
     private void requireCrmAdmin(VerifiedPrincipal caller) {

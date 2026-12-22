@@ -6,6 +6,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import vn.company.sso.crm.config.CrmProperties;
 import vn.company.sso.crm.domain.CrmLocalUserEntity;
 import vn.company.sso.crm.domain.CrmLocalUserRepository;
@@ -32,6 +34,7 @@ public class CrmLifecycleService {
 
     private final CrmLocalUserRepository localUserRepository;
     private final CrmProcessedEventRepository processedEventRepository;
+    private final LocalAuthorizationService authorizationService;
     private final CrmProperties crmProperties;
     private final ObjectMapper objectMapper;
     private final Clock clock;
@@ -47,6 +50,7 @@ public class CrmLifecycleService {
     ) {
         this.localUserRepository = localUserRepository;
         this.processedEventRepository = processedEventRepository;
+        this.authorizationService = authorizationService;
         this.crmProperties = crmProperties;
         this.objectMapper = objectMapper;
         this.clock = clock;
@@ -75,17 +79,50 @@ public class CrmLifecycleService {
             }
         };
 
+        // Pass null for authorizationService so cache eviction runs strictly post-commit
+        // (via TransactionSynchronization.afterCommit and post-commit listener hook)
         this.processor = new LifecycleEventProcessor(
                 stateStore,
                 this::applyEvent,
-                authorizationService,
+                null,
                 clock
         );
     }
 
     @Transactional
     public ProcessOutcome processEventTransactional(LifecycleEventEnvelope event) {
-        return processor.process(event);
+        ProcessOutcome outcome = processor.process(event);
+        if (outcome == ProcessOutcome.PROCESSED) {
+            if (TransactionSynchronizationManager.isSynchronizationActive()) {
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
+                        invalidateAuthorizationCache(event);
+                    }
+                });
+            } else {
+                invalidateAuthorizationCache(event);
+            }
+        }
+        return outcome;
+    }
+
+    public void invalidateAuthorizationCache(LifecycleEventEnvelope event) {
+        if (event == null || authorizationService == null) {
+            return;
+        }
+        if (event.isSubjectScoped()) {
+            authorizationService.invalidateUser(event.issuer(), event.subject());
+        }
+        String eventType = event.eventType() == null ? "" : event.eventType().trim().toUpperCase(Locale.ROOT);
+        if (!event.isSubjectScoped() || eventType.startsWith("TENANT_")) {
+            String tenantSlug = (event.tenantSlug() != null && !event.tenantSlug().isBlank())
+                    ? event.tenantSlug().trim()
+                    : crmProperties.getSso().getTenantSlug();
+            if (tenantSlug != null && !tenantSlug.isBlank()) {
+                authorizationService.invalidateTenant(tenantSlug);
+            }
+        }
     }
 
     public DeliveryAckPayload buildDeliveryAck(LifecycleEventEnvelope event) {

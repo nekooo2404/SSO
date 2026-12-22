@@ -53,10 +53,14 @@ public class CrmRabbitLifecycleListener {
 
         // 1. Commit local DB transaction first (idempotency + monotonic version + user update)
         ProcessOutcome outcome = lifecycleService.processEventTransactional(envelope);
+        // 2. Ensure local authorization cache is invalidated strictly AFTER DB commit
+        if (outcome == ProcessOutcome.PROCESSED) {
+            lifecycleService.invalidateAuthorizationCache(envelope);
+        }
         log.info("Processed lifecycle eventId={} type={} version={} outcome={}",
                 envelope.eventId(), envelope.eventType(), envelope.eventVersion(), outcome);
 
-        // 2. Publish DeliveryAckPayload AFTER local DB commit
+        // 3. Publish DeliveryAckPayload AFTER local DB commit
         DeliveryAckPayload ackPayload = lifecycleService.buildDeliveryAck(envelope);
         rabbitTemplate.convertAndSend(crmProperties.getSso().getAckQueue(), ackPayload);
     }

@@ -2,7 +2,9 @@ package vn.company.sso.crm.service;
 
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionException;
+import org.springframework.transaction.support.TransactionTemplate;
 import vn.company.sso.crm.domain.CrmGrantEntity;
 import vn.company.sso.crm.domain.CrmGrantRepository;
 import vn.company.sso.crm.domain.CrmLocalUserEntity;
@@ -23,41 +25,47 @@ public class CrmGrantStoreAdapter implements LocalGrantStore {
 
     private final CrmLocalUserRepository localUserRepository;
     private final CrmGrantRepository grantRepository;
+    private final TransactionTemplate readOnlyTxTemplate;
 
     public CrmGrantStoreAdapter(
             CrmLocalUserRepository localUserRepository,
-            CrmGrantRepository grantRepository
+            CrmGrantRepository grantRepository,
+            PlatformTransactionManager transactionManager
     ) {
         this.localUserRepository = localUserRepository;
         this.grantRepository = grantRepository;
+        this.readOnlyTxTemplate = new TransactionTemplate(transactionManager);
+        this.readOnlyTxTemplate.setReadOnly(true);
     }
 
     @Override
-    @Transactional(readOnly = true)
     public Optional<LocalGrantSnapshot> loadUserAndGrants(String issuer, String subject)
             throws GrantStoreUnavailableException {
         try {
-            Optional<CrmLocalUserEntity> userOpt = localUserRepository.findByIssuerAndSubject(issuer, subject);
-            if (userOpt.isEmpty()) {
-                return Optional.empty();
-            }
-            CrmLocalUserEntity user = userOpt.get();
-            LocalUserRecord userRecord = new LocalUserRecord(
-                    user.getIssuer(),
-                    user.getSubject(),
-                    user.getTenantSlug(),
-                    user.isActive(),
-                    user.isTenantActive(),
-                    user.getGrantVersion()
-            );
+            Optional<LocalGrantSnapshot> result = readOnlyTxTemplate.execute(status -> {
+                Optional<CrmLocalUserEntity> userOpt = localUserRepository.findByIssuerAndSubject(issuer, subject);
+                if (userOpt.isEmpty()) {
+                    return Optional.empty();
+                }
+                CrmLocalUserEntity user = userOpt.get();
+                LocalUserRecord userRecord = new LocalUserRecord(
+                        user.getIssuer(),
+                        user.getSubject(),
+                        user.getTenantSlug(),
+                        user.isActive(),
+                        user.isTenantActive(),
+                        user.getGrantVersion()
+                );
 
-            List<LocalGrantRecord> grants = grantRepository.findByLocalUserId(user.getId())
-                    .stream()
-                    .map(CrmGrantStoreAdapter::toGrantRecord)
-                    .toList();
+                List<LocalGrantRecord> grants = grantRepository.findByLocalUserId(user.getId())
+                        .stream()
+                        .map(CrmGrantStoreAdapter::toGrantRecord)
+                        .toList();
 
-            return Optional.of(new LocalGrantSnapshot(userRecord, grants));
-        } catch (DataAccessException ex) {
+                return Optional.of(new LocalGrantSnapshot(userRecord, grants));
+            });
+            return result != null ? result : Optional.empty();
+        } catch (DataAccessException | TransactionException ex) {
             throw new GrantStoreUnavailableException("Failed to load CRM grants from local database", ex);
         }
     }

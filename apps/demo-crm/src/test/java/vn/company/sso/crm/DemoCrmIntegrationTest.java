@@ -32,27 +32,40 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.transaction.CannotCreateTransactionException;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
+import vn.company.sso.crm.domain.CrmGrantEntity;
 import vn.company.sso.crm.domain.CrmGrantRepository;
 import vn.company.sso.crm.domain.CrmGrantRequestRepository;
 import vn.company.sso.crm.domain.CrmLocalUserEntity;
 import vn.company.sso.crm.domain.CrmLocalUserRepository;
 import vn.company.sso.crm.domain.CrmProcessedEventRepository;
 import vn.company.sso.crm.domain.CrmRevokedSessionRepository;
+import vn.company.sso.crm.service.CrmGrantStoreAdapter;
 import vn.company.sso.crm.service.CrmOfflineSimulator;
 import vn.company.sso.crm.service.CrmRabbitLifecycleListener;
+import vn.company.sso.crm.service.CrmSessionRevocationService;
+import vn.company.sso.sdk.authz.GrantDecision;
+import vn.company.sso.sdk.authz.GrantStoreUnavailableException;
 import vn.company.sso.sdk.authz.LocalAuthorizationService;
 import vn.company.sso.sdk.jwt.JwksProvider;
+import vn.company.sso.sdk.jwt.VerifiedPrincipal;
 import vn.company.sso.sdk.lifecycle.BackchannelLogoutVerifier;
 import vn.company.sso.sdk.lifecycle.DeliveryAckPayload;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
@@ -60,10 +73,17 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doCallRealMethod;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -208,8 +228,17 @@ class DemoCrmIntegrationTest {
     @Autowired
     private CrmRevokedSessionRepository revokedSessionRepository;
 
-    @Autowired
+    @MockitoSpyBean
     private LocalAuthorizationService authorizationService;
+
+    @MockitoSpyBean
+    private CrmSessionRevocationService sessionRevocationService;
+
+    @MockitoSpyBean
+    private CrmGrantStoreAdapter grantStoreAdapter;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     @Autowired
     private CrmRabbitLifecycleListener rabbitLifecycleListener;
@@ -602,6 +631,128 @@ class DemoCrmIntegrationTest {
                         .contentType(MediaType.APPLICATION_FORM_URLENCODED)
                         .param("logout_token", logoutToken))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    void localDatabaseOutageFailsClosedWith503InSessionRevocationFilterAndGrantStore() throws Exception {
+        // 1. Direct CrmGrantStoreAdapter test: CannotCreateTransactionException from PlatformTransactionManager
+        //    MUST be translated to GrantStoreUnavailableException so LocalAuthorizationService returns 503.
+        PlatformTransactionManager brokenTxManager = mock(PlatformTransactionManager.class);
+        when(brokenTxManager.getTransaction(any()))
+                .thenThrow(new CannotCreateTransactionException("Simulated Postgres connection refused"));
+
+        CrmGrantStoreAdapter adapterWithBrokenDb =
+                new CrmGrantStoreAdapter(localUserRepository, grantRepository, brokenTxManager);
+        assertThatThrownBy(() -> adapterWithBrokenDb.loadUserAndGrants(ISSUER, USER_SUB))
+                .isInstanceOf(GrantStoreUnavailableException.class);
+
+        LocalAuthorizationService isolatedAuthz = new LocalAuthorizationService(adapterWithBrokenDb);
+        VerifiedPrincipal principal = new VerifiedPrincipal(
+                ISSUER, USER_SUB, "sid-db-down", List.of(EXPECTED_AUD),
+                Instant.now().minusSeconds(5), Instant.now().plusSeconds(300), "jti-db-down", null
+        );
+        GrantDecision decision = isolatedAuthz.authorize(principal, "customer.read", Map.of());
+        assertThat(decision.allowed()).isFalse();
+        assertThat(decision.httpStatus()).isEqualTo(503);
+        assertThat(decision.reason()).isEqualTo("GRANT_STORE_UNAVAILABLE");
+
+        // 2. End-to-end MockMvc test: CannotCreateTransactionException in CrmBearerAuthFilter's
+        //    session revocation check MUST fail closed with HTTP 503 (never 500).
+        String validToken = signAccessToken(USER_SUB, "sid-db-outage-1", List.of(EXPECTED_AUD),
+                Instant.now().plusSeconds(300), "Bearer", null);
+        try {
+            doThrow(new CannotCreateTransactionException("Simulated DB pool exhaustion"))
+                    .when(sessionRevocationService).isSessionRevoked(any(VerifiedPrincipal.class));
+
+            mockMvc.perform(get("/api/customers")
+                            .header("Authorization", "Bearer " + validToken))
+                    .andExpect(status().isServiceUnavailable())
+                    .andExpect(jsonPath("$.error").value("SESSION_STORE_UNAVAILABLE"));
+        } finally {
+            doCallRealMethod().when(sessionRevocationService).isSessionRevoked(any(VerifiedPrincipal.class));
+        }
+
+        // 3. End-to-end MockMvc test: DataAccessResourceFailureException / GrantStoreUnavailableException
+        //    during grant lookup MUST fail closed with HTTP 503 (never 500).
+        authorizationService.invalidateUser(ISSUER, USER_SUB);
+        try {
+            doThrow(new GrantStoreUnavailableException(
+                    "Simulated Postgres outage", new DataAccessResourceFailureException("Connection reset")))
+                    .when(grantStoreAdapter).loadUserAndGrants(ISSUER, USER_SUB);
+
+            mockMvc.perform(get("/api/customers")
+                            .header("Authorization", "Bearer " + validToken))
+                    .andExpect(status().isServiceUnavailable())
+                    .andExpect(jsonPath("$.error").value("GRANT_STORE_UNAVAILABLE"));
+        } finally {
+            doCallRealMethod().when(grantStoreAdapter).loadUserAndGrants(ISSUER, USER_SUB);
+        }
+    }
+
+    @Test
+    void cacheInvalidationExecutesStrictlyAfterDatabaseTransactionCommits() throws Exception {
+        seedCrmAdmin(ADMIN_SUB);
+        String adminToken = signAccessToken(ADMIN_SUB, "sid-admin-tx", List.of(EXPECTED_AUD),
+                Instant.now().plusSeconds(300), "Bearer", null);
+
+        // Create grant for USER_SUB
+        MvcResult createResult = mockMvc.perform(post("/api/grants/direct")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "issuer", ISSUER,
+                                "subject", USER_SUB,
+                                "permission", "customer.read",
+                                "validFrom", Instant.now().minusSeconds(60).toString(),
+                                "validUntil", Instant.now().plusSeconds(3600).toString()
+                        ))))
+                .andExpect(status().isCreated())
+                .andReturn();
+        UUID grantId = UUID.fromString(
+                objectMapper.readTree(createResult.getResponse().getContentAsString()).get("id").asText());
+
+        TransactionTemplate requiresNewTx = new TransactionTemplate(transactionManager);
+        requiresNewTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        requiresNewTx.setReadOnly(true);
+
+        // 1. Verify CrmGrantController.revokeGrant invalidates cache ONLY AFTER commit:
+        //    A concurrent REQUIRES_NEW transaction reading DB inside invalidateUser MUST already see revoked=true.
+        List<Boolean> observedRevokedInSeparateTx = new ArrayList<>();
+        try {
+            doAnswer(inv -> {
+                Boolean revokedCommitted = requiresNewTx.execute(status ->
+                        grantRepository.findById(grantId).map(CrmGrantEntity::isRevoked).orElse(false));
+                observedRevokedInSeparateTx.add(revokedCommitted);
+                return inv.callRealMethod();
+            }).when(authorizationService).invalidateUser(ISSUER, USER_SUB);
+
+            mockMvc.perform(post("/api/grants/{grantId}/revoke", grantId)
+                            .header("Authorization", "Bearer " + adminToken))
+                    .andExpect(status().isOk());
+        } finally {
+            doCallRealMethod().when(authorizationService).invalidateUser(ISSUER, USER_SUB);
+        }
+        assertThat(observedRevokedInSeparateTx).isNotEmpty().containsOnly(true);
+
+        // 2. Verify CrmRabbitLifecycleListener + CrmLifecycleService invalidate cache ONLY AFTER commit:
+        //    A concurrent REQUIRES_NEW transaction reading DB inside invalidateUser MUST already see active=false.
+        List<Boolean> observedActiveInSeparateTx = new ArrayList<>();
+        try {
+            doAnswer(inv -> {
+                Boolean activeCommitted = requiresNewTx.execute(status ->
+                        localUserRepository.findByIssuerAndSubject(ISSUER, USER_SUB)
+                                .map(CrmLocalUserEntity::isActive)
+                                .orElse(true));
+                observedActiveInSeparateTx.add(activeCommitted);
+                return inv.callRealMethod();
+            }).when(authorizationService).invalidateUser(ISSUER, USER_SUB);
+
+            Message disableMsg = buildLifecycleMessage("evt-post-commit-10", "USER_DISABLED", USER_SUB, 10L, "{}");
+            rabbitLifecycleListener.onLifecycleEvent(disableMsg);
+        } finally {
+            doCallRealMethod().when(authorizationService).invalidateUser(ISSUER, USER_SUB);
+        }
+        assertThat(observedActiveInSeparateTx).isNotEmpty().containsOnly(false);
     }
 
     private void seedCrmAdmin(String subject) {
