@@ -1,0 +1,61 @@
+server:
+  port: ${SERVER_PORT:8081}
+  forward-headers-strategy: framework
+  servlet:
+    session:
+      cookie:
+        http-only: true
+        secure: true
+        same-site: lax
+
+spring:
+  application:
+    name: management-api
+  task:
+    scheduling:
+      pool:
+        size: 4
+  datasource:
+    url: ${MGMT_DB_URL:jdbc:postgresql://127.0.0.1:5432/management}
+    username: ${MGMT_DB_USER:mgmt_user}
+    password: ${MGMT_DB_PASSWORD:dev_mgmt_db_change_me}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+
+sso:
+  governance:
+    auto-approve-enabled: ${SSO_AUTO_APPROVE_ENABLED:false}
+    step-up-max-age-seconds: ${SSO_STEP_UP_MAX_AGE_SECONDS:900}
+    approval-ttl-hours: ${SSO_APPROVAL_TTL_HOURS:24}
+  security:
+    platform-issuer: ${SSO_PLATFORM_ISSUER:https://login.sso.local/realms/platform}
+    hrm-audience: ${SSO_HRM_AUDIENCE:management-api}
+    hrm-required-scope: ${SSO_HRM_REQUIRED_SCOPE:hrm:sync}
+    trusted-issuers:
+      - ${SSO_PLATFORM_ISSUER:https://login.sso.local/realms/platform}
+  vault:
+    uri: ${VAULT_ADDR:http://127.0.0.1:8200}
+    mount: ${VAULT_KV_MOUNT:secret}
+    token: ${VAULT_TOKEN:}
+    role-id: ${VAULT_ROLE_ID:}
+    secret-id: ${VAULT_SECRET_ID:}
+  keycloak:
+    base-url: ${KEYCLOAK_INTERNAL_URL:http://127.0.0.1:8080}
+    public-base-url: ${KEYCLOAK_PUBLIC_URL:https://login.sso.local}
+    token-realm: ${KEYCLOAK_TOKEN_REALM:master}
+    admin-secret-path: ${KEYCLOAK_ADMIN_SECRET_PATH:sso/keycloak/admin}
+    reconcile-fixed-delay-ms: ${SSO_RECONCILE_FIXED_DELAY_MS:30000}
+    reconcile-initial-delay-ms: ${SSO_RECONCILE_INITIAL_DELAY_MS:30000}
+    reconcile-max-attempts: ${SSO_RECONCILE_MAX_ATTEMPTS:5}
+    reconcile-backoff-seconds: ${SSO_RECONCILE_BACKOFF_SECONDS:30}

@@ -1,0 +1,10 @@
+.git
+.superpowers
+**/node_modules
+**/target
+**/dist
+**/dist_keycloak
+infra/docker/certs
+infra/docker/keycloak/providers
+.env
+.env.*

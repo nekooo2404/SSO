@@ -154,6 +154,29 @@ function Ensure-RealmFromJson {
     Write-Host "[kc-bootstrap] Realm '$RealmName' created successfully."
 }
 
+function Ensure-ClientRedirectUri {
+    param([string]$RealmName, [string]$ClientId, [string]$RedirectUri)
+    $cRes = Invoke-KcApi -Method "GET" -Path "/admin/realms/$RealmName/clients?clientId=$ClientId" -Token $token
+    if ($cRes.Status -ne 200) {
+        throw "Failed to fetch client '$ClientId' in '$RealmName' (HTTP $($cRes.Status))"
+    }
+    $clientObj = ($cRes.Body | ConvertFrom-Json) | Select-Object -First 1
+    if (-not $clientObj) {
+        return
+    }
+    $uris = @($clientObj.redirectUris)
+    if ($uris -contains $RedirectUri) {
+        return
+    }
+    Write-Host "[kc-bootstrap] Adding redirectUri '$RedirectUri' to '$ClientId' in '$RealmName'..."
+    $clientObj.redirectUris = @($uris + $RedirectUri)
+    $updateJson = $clientObj | ConvertTo-Json -Depth 12 -Compress
+    $putRes = Invoke-KcApi -Method "PUT" -Path "/admin/realms/$RealmName/clients/$($clientObj.id)" -Token $token -BodyJson $updateJson
+    if ($putRes.Status -lt 200 -or $putRes.Status -ge 300) {
+        throw "Failed to update redirectUris for '$ClientId' in '$RealmName' (HTTP $($putRes.Status)): $($putRes.Body)"
+    }
+}
+
 # 1. Platform realm (Global Admins + HRM Sync Client) — idempotent Vault secret read/seed
 $platformAdminPortalSecret = Get-OrCreateVaultClientSecret `
     -Path "secret/sso/platform/admin-portal" `
@@ -171,6 +194,7 @@ $platformJson = $platformTemplate.
 
 Ensure-RealmFromJson -RealmName "platform" -JsonContent $platformJson
 Remove-RolesFromRealmDefaults -RealmName "platform"
+Ensure-ClientRedirectUri -RealmName "platform" -ClientId "admin-portal" -RedirectUri "https://admin.sso.local/login/oauth2/code/platform"
 Ensure-CustomClientScope `
     -RealmName "platform" `
     -ScopeName "hrm:sync" `
@@ -191,5 +215,6 @@ $ctyBJson = $tenantTemplate.
 
 Ensure-RealmFromJson -RealmName "cty-b" -JsonContent $ctyBJson
 Remove-RolesFromRealmDefaults -RealmName "cty-b"
+Ensure-ClientRedirectUri -RealmName "cty-b" -ClientId "admin-portal" -RedirectUri "https://admin.sso.local/login/oauth2/code/cty-b"
 
 Write-Host "[kc-bootstrap] All realms bootstrapped, roles scope detached from defaults, and secrets synced idempotently."

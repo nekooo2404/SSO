@@ -1,0 +1,195 @@
+package vn.company.sso.management.tenant;
+
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+import vn.company.sso.management.governance.ApprovalStatus;
+import vn.company.sso.management.security.AdminPrincipal;
+import vn.company.sso.management.security.AdminPrincipalResolver;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+
+@RestController
+@RequestMapping("/api/v1/admin/tenants")
+public class TenantController {
+
+    private final TenantService tenantService;
+    private final AdminPrincipalResolver adminPrincipalResolver;
+
+    public TenantController(
+            TenantService tenantService,
+            AdminPrincipalResolver adminPrincipalResolver
+    ) {
+        this.tenantService = tenantService;
+        this.adminPrincipalResolver = adminPrincipalResolver;
+    }
+
+    @GetMapping
+    public List<TenantResponse> listTenants(Authentication authentication) {
+        AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
+        return tenantService.listTenants(principal).stream()
+                .map(TenantResponse::from)
+                .toList();
+    }
+
+    @PostMapping
+    public ResponseEntity<TenantApprovalResponse> createTenant(
+            @Valid @RequestBody CreateTenantRequest request,
+            Authentication authentication
+    ) {
+        AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
+        TenantService.TenantApprovalSubmission submission = tenantService.requestCreateTenant(
+                principal,
+                new TenantService.CreateTenantCmd(
+                        request.slug(),
+                        request.displayName(),
+                        request.isolationMode(),
+                        request.initialAdminUsername(),
+                        request.initialAdminEmail(),
+                        request.operationId()
+                )
+        );
+        return ResponseEntity.status(HttpStatus.ACCEPTED).body(TenantApprovalResponse.from(submission));
+    }
+
+    @PatchMapping("/{id}")
+    public TenantResponse updateTenant(
+            @PathVariable("id") UUID id,
+            @Valid @RequestBody UpdateTenantRequest request,
+            Authentication authentication
+    ) {
+        AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
+        TenantEntity updated = tenantService.updateTenant(
+                principal,
+                id,
+                new TenantService.UpdateTenantCmd(
+                        request.displayName(),
+                        request.legalHold(),
+                        request.expectedVersion()
+                )
+        );
+        return TenantResponse.from(updated);
+    }
+
+    @PostMapping("/{id}/decommission")
+    public ResponseEntity<TenantApprovalResponse> decommissionTenant(
+            @PathVariable("id") UUID id,
+            @RequestBody(required = false) DecommissionRequest request,
+            Authentication authentication
+    ) {
+        AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
+        String operationId = request != null ? request.operationId() : null;
+        TenantService.TenantApprovalSubmission submission =
+                tenantService.requestDecommission(principal, id, operationId);
+        return ResponseEntity.status(HttpStatus.ACCEPTED).body(TenantApprovalResponse.from(submission));
+    }
+
+    @PostMapping("/{id}/finalize-decommission")
+    public ResponseEntity<FinalizeDecommissionResponse> finalizeDecommission(
+            @PathVariable("id") UUID id,
+            Authentication authentication
+    ) {
+        AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
+        TenantService.FinalizeDecommissionResult result = tenantService.finalizeDecommission(principal, id);
+        HttpStatus status = result.finalized() ? HttpStatus.OK : HttpStatus.ACCEPTED;
+        return ResponseEntity.status(status).body(new FinalizeDecommissionResponse(
+                result.outcome(),
+                result.finalized(),
+                TenantResponse.from(result.tenant())
+        ));
+    }
+
+    public record CreateTenantRequest(
+            @NotBlank String slug,
+            @NotBlank String displayName,
+            IsolationMode isolationMode,
+            @NotBlank String initialAdminUsername,
+            @NotBlank @Email String initialAdminEmail,
+            String operationId
+    ) {
+    }
+
+    public record UpdateTenantRequest(
+            String displayName,
+            Boolean legalHold,
+            @NotNull Long expectedVersion
+    ) {
+    }
+
+    public record DecommissionRequest(
+            String operationId
+    ) {
+    }
+
+    public record TenantResponse(
+            UUID id,
+            String slug,
+            String displayName,
+            IsolationMode isolationMode,
+            String issuerUrl,
+            String keycloakEndpoint,
+            String vaultSecretPath,
+            TenantStatus status,
+            boolean legalHold,
+            Long version,
+            Instant tombstoneAt,
+            Instant createdAt,
+            Instant updatedAt
+    ) {
+        public static TenantResponse from(TenantEntity entity) {
+            return new TenantResponse(
+                    entity.getId(),
+                    entity.getSlug(),
+                    entity.getDisplayName(),
+                    entity.getIsolationMode(),
+                    entity.getIssuerUrl(),
+                    entity.getKeycloakEndpoint(),
+                    entity.getVaultSecretPath(),
+                    entity.getStatus(),
+                    entity.isLegalHold(),
+                    entity.getVersion(),
+                    entity.getTombstoneAt(),
+                    entity.getCreatedAt(),
+                    entity.getUpdatedAt()
+            );
+        }
+    }
+
+    public record TenantApprovalResponse(
+            TenantResponse tenant,
+            UUID approvalRequestId,
+            String operationId,
+            ApprovalStatus approvalStatus,
+            Long approvalVersion
+    ) {
+        public static TenantApprovalResponse from(TenantService.TenantApprovalSubmission submission) {
+            return new TenantApprovalResponse(
+                    TenantResponse.from(submission.tenant()),
+                    submission.approvalRequest().getId(),
+                    submission.approvalRequest().getOperationId(),
+                    submission.approvalRequest().getStatus(),
+                    submission.approvalRequest().getVersion()
+            );
+        }
+    }
+
+    public record FinalizeDecommissionResponse(
+            String status,
+            boolean finalized,
+            TenantResponse tenant
+    ) {
+    }
+}

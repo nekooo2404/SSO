@@ -1,0 +1,23 @@
+@import "tailwindcss";
+
+:root {
+  --brand-primary: #0f4c81;
+  --brand-primary-hover: #0a3860;
+  --brand-primary-soft: #e6eff8;
+  --brand-surface: #f4f7fb;
+  --brand-border: #dce4ee;
+  --brand-text: #0f172a;
+  --brand-muted: #475569;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  background-color: var(--brand-surface);
+  color: var(--brand-text);
+  -webkit-font-smoothing: antialiased;
+}

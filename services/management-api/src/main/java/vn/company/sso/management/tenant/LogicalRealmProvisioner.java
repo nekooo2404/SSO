@@ -1,0 +1,202 @@
+package vn.company.sso.management.tenant;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.stereotype.Component;
+import org.springframework.util.StringUtils;
+import vn.company.sso.management.app.AppClientProvisioningHelper;
+import vn.company.sso.management.app.ApplicationEntity;
+import vn.company.sso.management.app.ApplicationRepository;
+import vn.company.sso.management.keycloak.KeycloakAdminGateway;
+import vn.company.sso.management.keycloak.KeycloakUserRequest;
+import vn.company.sso.management.secret.SecretStore;
+import vn.company.sso.management.security.AdminBindingEntity;
+import vn.company.sso.management.security.AdminBindingRepository;
+import vn.company.sso.management.security.AdminRole;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
+import java.time.Instant;
+import java.util.Base64;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+@Component
+public class LogicalRealmProvisioner implements TenantProvisioner {
+
+    private static final String TEMPLATE_PATH = "keycloak/tenant-realm-template.json";
+    private static final Pattern PLACEHOLDER_PATTERN =
+            Pattern.compile("\\{\\{(TENANT_SLUG|TENANT_DISPLAY_NAME|ADMIN_PORTAL_SECRET)\\}\\}");
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
+
+    private final KeycloakAdminGateway keycloakAdminGateway;
+    private final SecretStore secretStore;
+    private final AdminBindingRepository adminBindingRepository;
+    private final ApplicationRepository applicationRepository;
+    private final ObjectMapper objectMapper;
+    private final String realmTemplate;
+
+    public LogicalRealmProvisioner(
+            KeycloakAdminGateway keycloakAdminGateway,
+            SecretStore secretStore,
+            AdminBindingRepository adminBindingRepository,
+            ApplicationRepository applicationRepository,
+            ObjectMapper objectMapper
+    ) {
+        this.keycloakAdminGateway = Objects.requireNonNull(keycloakAdminGateway);
+        this.secretStore = Objects.requireNonNull(secretStore);
+        this.adminBindingRepository = Objects.requireNonNull(adminBindingRepository);
+        this.applicationRepository = Objects.requireNonNull(applicationRepository);
+        this.objectMapper = Objects.requireNonNull(objectMapper);
+        this.realmTemplate = loadTemplate();
+    }
+
+    @Override
+    public IsolationMode supportedMode() {
+        return IsolationMode.LOGICAL_REALM;
+    }
+
+    @Override
+    public void provision(
+            TenantEntity tenant,
+            String initialAdminUsername,
+            String initialAdminEmail,
+            String operationId
+    ) {
+        Objects.requireNonNull(tenant, "tenant must not be null");
+
+        String slug = tenant.getSlug();
+        String vaultPath = adminPortalSecretPath(slug);
+        tenant.setVaultSecretPath(vaultPath);
+
+        String adminPortalSecret = resolveOrCreateAdminPortalSecret(vaultPath);
+
+        if (!keycloakAdminGateway.realmExists(slug)) {
+            String renderedRealmJson = renderRealmTemplate(slug, tenant.getDisplayName(), adminPortalSecret);
+            keycloakAdminGateway.createRealmFromJson(renderedRealmJson);
+        }
+
+        keycloakAdminGateway.detachDefaultRolesScope(slug);
+
+        if (StringUtils.hasText(initialAdminUsername)
+                && StringUtils.hasText(initialAdminEmail)
+                && adminBindingRepository.countByTenantIdAndRoleAndActiveTrue(tenant.getId(), AdminRole.TENANT_ADMIN) == 0) {
+            String userId = keycloakAdminGateway.createUser(
+                    slug,
+                    new KeycloakUserRequest(
+                            initialAdminUsername.trim(),
+                            initialAdminEmail.trim(),
+                            initialAdminUsername.trim(),
+                            "Admin",
+                            true,
+                            List.of("UPDATE_PASSWORD", "CONFIGURE_TOTP")
+                    )
+            );
+            AdminBindingEntity binding = new AdminBindingEntity(
+                    UUID.randomUUID(),
+                    tenant.getIssuerUrl(),
+                    userId,
+                    initialAdminEmail.trim(),
+                    AdminRole.TENANT_ADMIN,
+                    tenant.getId(),
+                    true,
+                    Instant.now()
+            );
+            adminBindingRepository.saveAndFlush(binding);
+        }
+    }
+
+    @Override
+    public void disable(TenantEntity tenant) {
+        Objects.requireNonNull(tenant, "tenant must not be null");
+        keycloakAdminGateway.setRealmEnabled(tenant.getSlug(), false);
+    }
+
+    @Override
+    public void decommission(TenantEntity tenant) {
+        Objects.requireNonNull(tenant, "tenant must not be null");
+        keycloakAdminGateway.deleteRealm(tenant.getSlug());
+        List<ApplicationEntity> apps = applicationRepository.findByTenantIdOrderByCreatedAtDesc(tenant.getId());
+        for (ApplicationEntity app : apps) {
+            String appVaultPath = StringUtils.hasText(app.getVaultSecretPath())
+                    ? app.getVaultSecretPath()
+                    : AppClientProvisioningHelper.clientSecretPath(tenant.getSlug(), app.getClientId());
+            secretStore.destroySecret(appVaultPath);
+        }
+        String vaultPath = StringUtils.hasText(tenant.getVaultSecretPath())
+                ? tenant.getVaultSecretPath()
+                : adminPortalSecretPath(tenant.getSlug());
+        secretStore.destroySecret(vaultPath);
+    }
+
+    public static String adminPortalSecretPath(String slug) {
+        return "sso/tenants/" + slug + "/clients/admin-portal";
+    }
+
+    private String resolveOrCreateAdminPortalSecret(String vaultPath) {
+        Optional<Map<String, String>> existing = secretStore.getSecret(vaultPath);
+        if (existing.isPresent() && StringUtils.hasText(existing.get().get("client_secret"))) {
+            return existing.get().get("client_secret");
+        }
+        String generated = generateSecret();
+        secretStore.putSecret(vaultPath, Map.of(
+                "client_id", "admin-portal",
+                "client_secret", generated
+        ));
+        return generated;
+    }
+
+    private String renderRealmTemplate(String slug, String displayName, String adminPortalSecret) {
+        Map<String, String> values = Map.of(
+                "TENANT_SLUG", escapeJsonValue(slug),
+                "TENANT_DISPLAY_NAME", escapeJsonValue(displayName),
+                "ADMIN_PORTAL_SECRET", escapeJsonValue(adminPortalSecret)
+        );
+        Matcher matcher = PLACEHOLDER_PATTERN.matcher(realmTemplate);
+        StringBuilder renderedBuilder = new StringBuilder(realmTemplate.length() + 128);
+        while (matcher.find()) {
+            String replacement = values.get(matcher.group(1));
+            matcher.appendReplacement(renderedBuilder, Matcher.quoteReplacement(replacement));
+        }
+        matcher.appendTail(renderedBuilder);
+        String rendered = renderedBuilder.toString();
+        try {
+            objectMapper.readTree(rendered);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("Rendered tenant realm template is invalid JSON", e);
+        }
+        return rendered;
+    }
+
+    private String escapeJsonValue(String value) {
+        try {
+            String quoted = objectMapper.writeValueAsString(value == null ? "" : value);
+            return quoted.substring(1, quoted.length() - 1);
+        } catch (JsonProcessingException e) {
+            throw new IllegalArgumentException("Failed to JSON-escape template value", e);
+        }
+    }
+
+    private static String generateSecret() {
+        byte[] bytes = new byte[32];
+        SECURE_RANDOM.nextBytes(bytes);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+    }
+
+    private static String loadTemplate() {
+        ClassPathResource resource = new ClassPathResource(TEMPLATE_PATH);
+        try (InputStream in = resource.getInputStream()) {
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new IllegalStateException("Failed to load classpath resource " + TEMPLATE_PATH, e);
+        }
+    }
+}

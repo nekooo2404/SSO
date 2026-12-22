@@ -1,0 +1,470 @@
+package vn.company.sso.management.audit;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.security.core.Authentication;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.util.StringUtils;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import vn.company.sso.management.app.AppStatus;
+import vn.company.sso.management.app.ApplicationRepository;
+import vn.company.sso.management.exception.ConflictException;
+import vn.company.sso.management.exception.ForbiddenException;
+import vn.company.sso.management.exception.NotFoundException;
+import vn.company.sso.management.governance.ApprovalRequestRepository;
+import vn.company.sso.management.governance.ApprovalStatus;
+import vn.company.sso.management.outbox.EventDeliveryEntity;
+import vn.company.sso.management.outbox.EventDeliveryRepository;
+import vn.company.sso.management.outbox.OutboxEventEntity;
+import vn.company.sso.management.outbox.OutboxEventRepository;
+import vn.company.sso.management.security.AdminPrincipal;
+import vn.company.sso.management.security.AdminPrincipalResolver;
+import vn.company.sso.management.security.AdminRole;
+import vn.company.sso.management.security.CorrelationIdFilter;
+import vn.company.sso.management.tenant.TenantEntity;
+import vn.company.sso.management.tenant.TenantRepository;
+import vn.company.sso.management.tenant.TenantStatus;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
+
+@RestController
+@RequestMapping("/api/v1/admin")
+public class AuditAndOutboxController {
+
+    private static final List<String> DLQ_STATUSES = List.of("FAILED", "DLQ");
+
+    private final TenantRepository tenantRepository;
+    private final ApplicationRepository applicationRepository;
+    private final ApprovalRequestRepository approvalRequestRepository;
+    private final AuditLogRepository auditLogRepository;
+    private final AuditService auditService;
+    private final OutboxEventRepository outboxEventRepository;
+    private final EventDeliveryRepository eventDeliveryRepository;
+    private final AdminPrincipalResolver adminPrincipalResolver;
+    private final ObjectMapper objectMapper;
+    private final TransactionTemplate transactionTemplate;
+
+    public AuditAndOutboxController(
+            TenantRepository tenantRepository,
+            ApplicationRepository applicationRepository,
+            ApprovalRequestRepository approvalRequestRepository,
+            AuditLogRepository auditLogRepository,
+            AuditService auditService,
+            OutboxEventRepository outboxEventRepository,
+            EventDeliveryRepository eventDeliveryRepository,
+            AdminPrincipalResolver adminPrincipalResolver,
+            ObjectMapper objectMapper,
+            PlatformTransactionManager transactionManager
+    ) {
+        this.tenantRepository = Objects.requireNonNull(tenantRepository);
+        this.applicationRepository = Objects.requireNonNull(applicationRepository);
+        this.approvalRequestRepository = Objects.requireNonNull(approvalRequestRepository);
+        this.auditLogRepository = Objects.requireNonNull(auditLogRepository);
+        this.auditService = Objects.requireNonNull(auditService);
+        this.outboxEventRepository = Objects.requireNonNull(outboxEventRepository);
+        this.eventDeliveryRepository = Objects.requireNonNull(eventDeliveryRepository);
+        this.adminPrincipalResolver = Objects.requireNonNull(adminPrincipalResolver);
+        this.objectMapper = Objects.requireNonNull(objectMapper);
+        this.transactionTemplate = new TransactionTemplate(Objects.requireNonNull(transactionManager));
+    }
+
+    @GetMapping("/dashboard/summary")
+    @Transactional(readOnly = true)
+    public DashboardSummaryResponse dashboardSummary(Authentication authentication) {
+        AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
+        if (principal.isGlobal()) {
+            long totalTenants = tenantRepository.countByStatusNot(TenantStatus.DELETED);
+            long activeTenants = tenantRepository.countByStatus(TenantStatus.ACTIVE);
+            long totalApps = applicationRepository.countByStatusNot(AppStatus.DELETED);
+            long activeApps = applicationRepository.countByStatus(AppStatus.ACTIVE);
+            long pendingApprovals = approvalRequestRepository.countByStatus(ApprovalStatus.PENDING);
+            long pendingOutboxEvents = outboxEventRepository.countByStatus("PENDING");
+            long failedOutboxEvents = outboxEventRepository.countByStatus("FAILED");
+            long pendingDeliveries = eventDeliveryRepository.countByStatus("PENDING");
+            long dlqDeliveries = eventDeliveryRepository.countByStatusIn(DLQ_STATUSES);
+            return new DashboardSummaryResponse(
+                    totalTenants,
+                    activeTenants,
+                    totalApps,
+                    activeApps,
+                    pendingApprovals,
+                    pendingOutboxEvents,
+                    failedOutboxEvents,
+                    pendingDeliveries,
+                    dlqDeliveries
+            );
+        }
+
+        UUID tenantId = principal.tenantId();
+        if (tenantId == null) {
+            return new DashboardSummaryResponse(0, 0, 0, 0, 0, 0, 0, 0, 0);
+        }
+        Optional<TenantEntity> tenantOpt = tenantRepository.findById(tenantId);
+        long totalTenants = tenantOpt.filter(t -> t.getStatus() != TenantStatus.DELETED).isPresent() ? 1L : 0L;
+        long activeTenants = tenantOpt.filter(t -> t.getStatus() == TenantStatus.ACTIVE).isPresent() ? 1L : 0L;
+        long totalApps = applicationRepository.countByTenantIdAndStatusNot(tenantId, AppStatus.DELETED);
+        long activeApps = applicationRepository.countByTenantIdAndStatus(tenantId, AppStatus.ACTIVE);
+        long pendingApprovals = approvalRequestRepository.countByTenantIdAndStatus(tenantId, ApprovalStatus.PENDING);
+        long pendingOutboxEvents = outboxEventRepository.countByTenantIdAndStatus(tenantId, "PENDING");
+        long failedOutboxEvents = outboxEventRepository.countByTenantIdAndStatus(tenantId, "FAILED");
+        long pendingDeliveries = eventDeliveryRepository.countByTenantIdAndStatus(tenantId, "PENDING");
+        long dlqDeliveries = eventDeliveryRepository.countByTenantIdAndStatusIn(tenantId, DLQ_STATUSES);
+
+        return new DashboardSummaryResponse(
+                totalTenants,
+                activeTenants,
+                totalApps,
+                activeApps,
+                pendingApprovals,
+                pendingOutboxEvents,
+                failedOutboxEvents,
+                pendingDeliveries,
+                dlqDeliveries
+        );
+    }
+
+    @GetMapping("/audit-logs")
+    @Transactional(readOnly = true)
+    public List<AuditLogResponse> listAuditLogs(
+            @RequestParam(value = "operationId", required = false) String operationId,
+            @RequestParam(value = "correlationId", required = false) String correlationId,
+            @RequestParam(value = "tenantId", required = false) UUID tenantId,
+            Authentication authentication
+    ) {
+        AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
+        List<AuditLogEntity> logs;
+
+        if (principal.isGlobal()) {
+            if (StringUtils.hasText(operationId)) {
+                logs = auditLogRepository.findByOperationIdOrderByCreatedAtDesc(operationId.trim());
+            } else if (StringUtils.hasText(correlationId)) {
+                logs = auditLogRepository.findByCorrelationIdOrderByCreatedAtDesc(correlationId.trim());
+            } else if (tenantId != null) {
+                logs = auditLogRepository.findByTenantIdOrderByCreatedAtDesc(tenantId);
+            } else {
+                logs = auditLogRepository.findAllByOrderByCreatedAtDesc();
+            }
+
+            if (StringUtils.hasText(correlationId) && StringUtils.hasText(operationId)) {
+                String corr = correlationId.trim();
+                logs = logs.stream().filter(l -> corr.equals(l.getCorrelationId())).toList();
+            }
+            if (tenantId != null) {
+                logs = logs.stream().filter(l -> tenantId.equals(l.getTenantId())).toList();
+            }
+        } else {
+            if (tenantId != null) {
+                adminPrincipalResolver.assertCanAccessTenant(principal, tenantId, "AUDIT_LOG_LIST", null);
+            }
+            UUID scopedTenantId = principal.tenantId();
+            if (scopedTenantId == null) {
+                return List.of();
+            }
+            if (StringUtils.hasText(operationId)) {
+                logs = auditLogRepository.findByTenantIdAndOperationIdOrderByCreatedAtDesc(
+                        scopedTenantId, operationId.trim()
+                );
+            } else if (StringUtils.hasText(correlationId)) {
+                logs = auditLogRepository.findByTenantIdAndCorrelationIdOrderByCreatedAtDesc(
+                        scopedTenantId, correlationId.trim()
+                );
+            } else {
+                logs = auditLogRepository.findByTenantIdOrderByCreatedAtDesc(scopedTenantId);
+            }
+            if (StringUtils.hasText(correlationId) && StringUtils.hasText(operationId)) {
+                String corr = correlationId.trim();
+                logs = logs.stream().filter(l -> corr.equals(l.getCorrelationId())).toList();
+            }
+        }
+
+        return logs.stream().map(AuditLogResponse::from).toList();
+    }
+
+    @GetMapping("/outbox")
+    @Transactional(readOnly = true)
+    public List<OutboxEventResponse> listOutbox(
+            @RequestParam(value = "tenantId", required = false) UUID tenantId,
+            @RequestParam(value = "status", required = false) String statusFilter,
+            Authentication authentication
+    ) {
+        AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
+        List<OutboxEventEntity> events;
+
+        if (principal.isGlobal()) {
+            events = (tenantId != null)
+                    ? outboxEventRepository.findByTenantIdOrderByCreatedAtDesc(tenantId)
+                    : outboxEventRepository.findAllByOrderByCreatedAtDesc();
+        } else {
+            if (tenantId != null) {
+                adminPrincipalResolver.assertCanAccessTenant(principal, tenantId, "OUTBOX_LIST", null);
+            }
+            if (principal.tenantId() == null) {
+                return List.of();
+            }
+            events = outboxEventRepository.findByTenantIdOrderByCreatedAtDesc(principal.tenantId());
+        }
+
+        if (StringUtils.hasText(statusFilter)) {
+            String normalizedStatus = statusFilter.trim();
+            events = events.stream()
+                    .filter(e -> normalizedStatus.equalsIgnoreCase(e.getStatus()))
+                    .toList();
+        }
+
+        if (events.isEmpty()) {
+            return List.of();
+        }
+
+        List<String> eventIds = events.stream().map(OutboxEventEntity::getEventId).toList();
+        List<EventDeliveryEntity> deliveries =
+                eventDeliveryRepository.findByEventIdInOrderByCreatedAtAsc(eventIds);
+        Map<String, List<DeliveryResponse>> deliveriesByEventId = new LinkedHashMap<>();
+        for (EventDeliveryEntity delivery : deliveries) {
+            deliveriesByEventId
+                    .computeIfAbsent(delivery.getEventId(), ignored -> new ArrayList<>())
+                    .add(DeliveryResponse.from(delivery));
+        }
+
+        return events.stream()
+                .map(e -> OutboxEventResponse.from(
+                        e, deliveriesByEventId.getOrDefault(e.getEventId(), List.of())
+                ))
+                .toList();
+    }
+
+    @PostMapping("/outbox/{eventId}/retry")
+    public OutboxEventResponse retryOutboxEvent(
+            @PathVariable("eventId") String eventId,
+            Authentication authentication
+    ) {
+        AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
+
+        // 1. Role check
+        if (principal.role() != AdminRole.GLOBAL_ADMIN && principal.role() != AdminRole.TENANT_ADMIN) {
+            auditService.record(new AuditRecordCmd(
+                    CorrelationIdFilter.currentCorrelationId(),
+                    null,
+                    principal.issuer(),
+                    principal.subject(),
+                    principal.tenantId(),
+                    "OUTBOX_RETRY",
+                    "OUTBOX_EVENT",
+                    eventId,
+                    "DENIED",
+                    toJson(Map.of("reason", "admin_role_not_allowed", "role", principal.role().name()))
+            ));
+            throw new ForbiddenException("Role " + principal.role() + " is not permitted to retry outbox events");
+        }
+
+        // 2. Load event & enforce tenant scope FIRST before status check
+        OutboxEventEntity event = findOutboxEvent(eventId)
+                .orElseThrow(() -> new NotFoundException("Outbox event not found: " + eventId));
+        adminPrincipalResolver.assertCanAccessTenant(principal, event.getTenantId(), "OUTBOX_RETRY", null);
+
+        // 3. Require FAILED status
+        if (!"FAILED".equals(event.getStatus())) {
+            throw new ConflictException(
+                    "Only FAILED outbox events can be retried (eventId=" + event.getEventId()
+                            + ", status=" + event.getStatus() + ")"
+            );
+        }
+
+        int previousAttempts = event.getAttempts();
+        OutboxEventEntity retried = Objects.requireNonNull(transactionTemplate.execute(status -> {
+            Instant now = Instant.now();
+            OutboxEventEntity managed = outboxEventRepository.findById(event.getId())
+                    .orElseThrow(() -> new NotFoundException("Outbox event not found: " + eventId));
+            if (!"FAILED".equals(managed.getStatus())) {
+                throw new ConflictException(
+                        "Outbox event is no longer FAILED (status=" + managed.getStatus() + ")"
+                );
+            }
+            managed.setStatus("PENDING");
+            managed.setAttempts(0);
+            managed.setNextRetryAt(now);
+            managed.setUpdatedAt(now);
+            managed = outboxEventRepository.saveAndFlush(managed);
+
+            List<EventDeliveryEntity> eventDeliveries =
+                    eventDeliveryRepository.findByEventIdOrderByCreatedAtAsc(managed.getEventId());
+            boolean modifiedDeliveries = false;
+            for (EventDeliveryEntity delivery : eventDeliveries) {
+                if ("FAILED".equals(delivery.getStatus()) || "DLQ".equals(delivery.getStatus())) {
+                    delivery.setStatus("PENDING");
+                    delivery.setAttempts(0);
+                    delivery.setUpdatedAt(now);
+                    modifiedDeliveries = true;
+                }
+            }
+            if (modifiedDeliveries) {
+                eventDeliveryRepository.saveAllAndFlush(eventDeliveries);
+            }
+            return managed;
+        }));
+
+        auditService.record(new AuditRecordCmd(
+                CorrelationIdFilter.currentCorrelationId(),
+                null,
+                principal.issuer(),
+                principal.subject(),
+                retried.getTenantId(),
+                "OUTBOX_RETRY",
+                "OUTBOX_EVENT",
+                retried.getEventId(),
+                "RETRIED",
+                toJson(Map.of(
+                        "eventId", retried.getEventId(),
+                        "eventType", retried.getEventType(),
+                        "previousAttempts", previousAttempts
+                ))
+        ));
+
+        List<DeliveryResponse> deliveries = eventDeliveryRepository
+                .findByEventIdOrderByCreatedAtAsc(retried.getEventId())
+                .stream()
+                .map(DeliveryResponse::from)
+                .toList();
+        return OutboxEventResponse.from(retried, deliveries);
+    }
+
+    private Optional<OutboxEventEntity> findOutboxEvent(String eventIdOrUuid) {
+        Optional<OutboxEventEntity> byEventId = outboxEventRepository.findByEventId(eventIdOrUuid);
+        if (byEventId.isPresent()) {
+            return byEventId;
+        }
+        try {
+            return outboxEventRepository.findById(UUID.fromString(eventIdOrUuid));
+        } catch (IllegalArgumentException ignored) {
+            return Optional.empty();
+        }
+    }
+
+    private String toJson(Object value) {
+        try {
+            return objectMapper.writeValueAsString(value);
+        } catch (JsonProcessingException ex) {
+            throw new IllegalStateException("Failed to serialize JSON", ex);
+        }
+    }
+
+    public record DashboardSummaryResponse(
+            long totalTenants,
+            long activeTenants,
+            long totalApps,
+            long activeApps,
+            long pendingApprovals,
+            long pendingOutboxEvents,
+            long failedOutboxEvents,
+            long pendingDeliveries,
+            long dlqDeliveries
+    ) {
+    }
+
+    public record AuditLogResponse(
+            UUID id,
+            String correlationId,
+            String operationId,
+            String actorIss,
+            String actorSub,
+            UUID tenantId,
+            String action,
+            String targetType,
+            String targetId,
+            String outcome,
+            String detailsJson,
+            Instant createdAt
+    ) {
+        public static AuditLogResponse from(AuditLogEntity entity) {
+            return new AuditLogResponse(
+                    entity.getId(),
+                    entity.getCorrelationId(),
+                    entity.getOperationId(),
+                    entity.getActorIss(),
+                    entity.getActorSub(),
+                    entity.getTenantId(),
+                    entity.getAction(),
+                    entity.getTargetType(),
+                    entity.getTargetId(),
+                    entity.getOutcome(),
+                    entity.getDetailsJson(),
+                    entity.getCreatedAt()
+            );
+        }
+    }
+
+    public record DeliveryResponse(
+            UUID id,
+            String eventId,
+            UUID applicationId,
+            String status,
+            Instant ackedAt,
+            int attempts,
+            Instant createdAt,
+            Instant updatedAt
+    ) {
+        public static DeliveryResponse from(EventDeliveryEntity entity) {
+            return new DeliveryResponse(
+                    entity.getId(),
+                    entity.getEventId(),
+                    entity.getApplicationId(),
+                    entity.getStatus(),
+                    entity.getAckedAt(),
+                    entity.getAttempts(),
+                    entity.getCreatedAt(),
+                    entity.getUpdatedAt()
+            );
+        }
+    }
+
+    public record OutboxEventResponse(
+            UUID id,
+            String eventId,
+            UUID tenantId,
+            String tenantSlug,
+            String issuer,
+            String subject,
+            String eventType,
+            long eventVersion,
+            String payloadJson,
+            String status,
+            int attempts,
+            Instant nextRetryAt,
+            Instant createdAt,
+            Instant updatedAt,
+            List<DeliveryResponse> deliveries
+    ) {
+        public static OutboxEventResponse from(OutboxEventEntity entity, List<DeliveryResponse> deliveries) {
+            return new OutboxEventResponse(
+                    entity.getId(),
+                    entity.getEventId(),
+                    entity.getTenantId(),
+                    entity.getTenantSlug(),
+                    entity.getIssuer(),
+                    entity.getSubject(),
+                    entity.getEventType(),
+                    entity.getEventVersion(),
+                    entity.getPayloadJson(),
+                    entity.getStatus(),
+                    entity.getAttempts(),
+                    entity.getNextRetryAt(),
+                    entity.getCreatedAt(),
+                    entity.getUpdatedAt(),
+                    deliveries
+            );
+        }
+    }
+}

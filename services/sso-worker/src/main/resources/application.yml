@@ -1,0 +1,50 @@
+server:
+  port: ${SERVER_PORT:8082}
+
+spring:
+  application:
+    name: sso-worker
+  task:
+    scheduling:
+      pool:
+        size: 4
+  datasource:
+    url: ${MGMT_DB_URL:jdbc:postgresql://127.0.0.1:5432/management}
+    username: ${MGMT_DB_USER:mgmt_user}
+    password: ${MGMT_DB_PASSWORD:dev_mgmt_db_change_me}
+  rabbitmq:
+    host: ${RABBITMQ_HOST:127.0.0.1}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_DEFAULT_USER:sso_broker}
+    password: ${RABBITMQ_DEFAULT_PASS:dev_rmq_change_me}
+    publisher-confirm-type: correlated
+    publisher-returns: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+sso:
+  worker:
+    probe:
+      enabled: ${SSO_WORKER_PROBE_ENABLED:true}
+      fixed-delay-ms: ${SSO_WORKER_PROBE_DELAY_MS:10000}
+      initial-delay-ms: ${SSO_WORKER_PROBE_INITIAL_DELAY_MS:5000}
+      batch-size: ${SSO_WORKER_PROBE_BATCH_SIZE:20}
+      connect-timeout-ms: ${SSO_WORKER_PROBE_CONNECT_TIMEOUT_MS:5000}
+      read-timeout-ms: ${SSO_WORKER_PROBE_READ_TIMEOUT_MS:5000}
+      max-attempts: ${SSO_WORKER_PROBE_MAX_ATTEMPTS:3}
+    outbox:
+      enabled: ${SSO_WORKER_OUTBOX_ENABLED:true}
+      fixed-delay-ms: ${SSO_WORKER_OUTBOX_DELAY_MS:3000}
+      initial-delay-ms: ${SSO_WORKER_OUTBOX_INITIAL_DELAY_MS:3000}
+      batch-size: ${SSO_WORKER_OUTBOX_BATCH_SIZE:50}
+      max-attempts: ${SSO_WORKER_OUTBOX_MAX_ATTEMPTS:5}
+      base-backoff-seconds: ${SSO_WORKER_OUTBOX_BACKOFF_SECONDS:10}
+    rabbit:
+      exchange: ${SSO_WORKER_EXCHANGE:sso.lifecycle.exchange}
+      dlx: ${SSO_WORKER_DLX:sso.lifecycle.dlx}
+      dlq: ${SSO_WORKER_DLQ:sso.lifecycle.dlq}
+      ack-queue: ${SSO_WORKER_ACK_QUEUE:sso.ack.queue}

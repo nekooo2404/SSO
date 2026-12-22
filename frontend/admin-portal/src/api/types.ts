@@ -1,0 +1,384 @@
+export type AdminRole = "GLOBAL_ADMIN" | "SECURITY_APPROVER" | "TENANT_ADMIN";
+
+export type IsolationMode = "LOGICAL_REALM" | "PHYSICAL_INSTANCE";
+
+export type TenantStatus =
+  | "PROVISIONING"
+  | "ACTIVE"
+  | "DECOMMISSIONING"
+  | "DELETED"
+  | "FAILED";
+
+export type AppStatus =
+  | "DRAFT"
+  | "PENDING_NETWORK"
+  | "REGISTERED"
+  | "PILOT"
+  | "ACTIVE"
+  | "DETACHED"
+  | "DELETED"
+  | "FAILED";
+
+export type IpConfigStatus = "STAGED" | "ACTIVE" | "ROLLED_BACK" | "RETIRED";
+
+export type ProbeStatus = "PENDING" | "PASSED" | "FAILED" | "EXEMPT_NA";
+
+export type IdentitySource = "HRM" | "LOCAL" | "AD_LDAP";
+
+export type IdentityStatus = "ACTIVE" | "DISABLED" | "DELETING" | "DELETED";
+
+export type HrmEventType =
+  | "USER_CREATED"
+  | "USER_UPDATED"
+  | "USER_DISABLED"
+  | "USER_ENABLED"
+  | "USER_DELETED";
+
+export type ActionType =
+  | "TENANT_CREATE"
+  | "TENANT_DELETE"
+  | "APP_REGISTER"
+  | "APP_IP_CHANGE"
+  | "APP_OFFBOARD"
+  | "USER_DELETE";
+
+export type ApprovalStatus =
+  | "PENDING"
+  | "APPROVED"
+  | "REJECTED"
+  | "EXPIRED"
+  | "EXECUTED"
+  | "FAILED";
+
+export interface ApiErrorBody {
+  error?: string;
+  message?: string;
+  maxAge?: number;
+}
+
+export interface AdminMeResponse {
+  issuer: string;
+  subject: string;
+  email: string | null;
+  role: AdminRole;
+  tenantId: string | null;
+  authTime: string | null;
+  global: boolean;
+}
+
+export interface DashboardSummaryResponse {
+  totalTenants: number;
+  activeTenants: number;
+  totalApps: number;
+  activeApps: number;
+  pendingApprovals: number;
+  pendingOutboxEvents: number;
+  failedOutboxEvents: number;
+  pendingDeliveries: number;
+  dlqDeliveries: number;
+}
+
+export interface TenantResponse {
+  id: string;
+  slug: string;
+  displayName: string;
+  isolationMode: IsolationMode;
+  issuerUrl: string | null;
+  keycloakEndpoint: string | null;
+  vaultSecretPath: string | null;
+  status: TenantStatus;
+  legalHold: boolean;
+  version: number;
+  tombstoneAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateTenantRequest {
+  slug: string;
+  displayName: string;
+  isolationMode?: IsolationMode;
+  initialAdminUsername: string;
+  initialAdminEmail: string;
+  operationId?: string;
+}
+
+export interface UpdateTenantRequest {
+  displayName?: string;
+  legalHold?: boolean;
+  expectedVersion: number;
+}
+
+export interface DecommissionRequest {
+  operationId?: string;
+}
+
+export interface TenantApprovalResponse {
+  tenant: TenantResponse;
+  approvalRequestId: string;
+  operationId: string;
+  approvalStatus: ApprovalStatus;
+  approvalVersion: number;
+}
+
+export interface FinalizeDecommissionResponse {
+  status: string;
+  finalized: boolean;
+  tenant: TenantResponse;
+}
+
+export interface IpConfigResponse {
+  id: string;
+  applicationId: string;
+  configVersion: number;
+  status: IpConfigStatus;
+  serviceCidrs: string[];
+  egressCidrs: string[];
+  port: number;
+  healthPath: string | null;
+  sharedVipApproved: boolean;
+  probeStatus: ProbeStatus;
+  probeAttempts: number;
+  probeLastError: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AppResponse {
+  id: string;
+  tenantId: string;
+  appCode: string;
+  environment: string;
+  clientId: string;
+  displayName: string;
+  ownerEmail: string;
+  fqdn: string;
+  redirectUris: string[];
+  logoutUri: string | null;
+  backchannelLogoutUri: string | null;
+  probeExemptNa: boolean;
+  secretHandedOff: boolean;
+  status: AppStatus;
+  vaultSecretPath: string | null;
+  version: number;
+  tombstoneAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  activeIpConfig: IpConfigResponse | null;
+  stagedIpConfig: IpConfigResponse | null;
+  ipConfigs: IpConfigResponse[];
+}
+
+export interface RegisterAppRequest {
+  tenantId?: string;
+  appCode: string;
+  environment: string;
+  clientId?: string;
+  displayName: string;
+  ownerEmail: string;
+  fqdn: string;
+  redirectUris: string[];
+  logoutUri?: string;
+  backchannelLogoutUri?: string;
+  probeExemptNa?: boolean;
+  serviceCidrs: string[];
+  egressCidrs?: string[];
+  port: number;
+  healthPath?: string;
+  sharedVipApproved?: boolean;
+  operationId?: string;
+}
+
+export interface VersionRequest {
+  expectedVersion: number;
+}
+
+export interface IpChangeRequest {
+  serviceCidrs: string[];
+  egressCidrs?: string[];
+  port: number;
+  healthPath?: string;
+  sharedVipApproved?: boolean;
+  expectedVersion: number;
+  operationId?: string;
+}
+
+export interface OffboardRequest {
+  expectedVersion: number;
+  operationId?: string;
+}
+
+export interface AppApprovalResponse {
+  app: AppResponse;
+  approvalRequestId: string;
+  operationId: string;
+  approvalStatus: ApprovalStatus;
+  approvalVersion: number;
+}
+
+export interface FinalizeOffboardResponse {
+  status: string;
+  finalized: boolean;
+  app: AppResponse;
+}
+
+export interface SecretHandoffResult {
+  clientId: string;
+  clientSecret: string;
+  issuer: string;
+  redirectUris: string[];
+}
+
+export interface UserResponse {
+  id: string;
+  tenantId: string;
+  employeeCode: string;
+  issuer: string;
+  subject: string;
+  email: string;
+  fullName: string;
+  identitySource: IdentitySource;
+  sourceVersion: number;
+  status: IdentityStatus;
+  legalHold: boolean;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateLocalUserRequest {
+  tenantId?: string;
+  employeeCode: string;
+  email: string;
+  firstName: string;
+  lastName: string;
+}
+
+export interface UpdateUserRequest {
+  email?: string;
+  firstName?: string;
+  lastName?: string;
+  legalHold?: boolean;
+  expectedVersion?: number;
+}
+
+export interface DeleteUserRequest {
+  operationId?: string;
+}
+
+export interface RevokeSessionsResult {
+  status: string;
+  identityId: string;
+  outboxEventId: string;
+}
+
+export interface ResetMfaResult {
+  status: string;
+  identityId: string;
+}
+
+export interface UserApprovalResponse {
+  user: UserResponse;
+  approvalRequestId: string;
+  operationId: string;
+  approvalStatus: ApprovalStatus;
+  approvalVersion: number;
+}
+
+export interface FinalizeUserDeleteResponse {
+  status: string;
+  finalized: boolean;
+  user: UserResponse;
+}
+
+export interface ApprovalRequestResponse {
+  id: string;
+  operationId: string;
+  actionType: ActionType;
+  tenantId: string | null;
+  targetId: string | null;
+  payloadJson: string;
+  status: ApprovalStatus;
+  requesterIss: string;
+  requesterSub: string;
+  approverIss: string | null;
+  approverSub: string | null;
+  decisionReason: string | null;
+  expiresAt: string;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ApprovalDecisionRequest {
+  expectedVersion: number;
+  reason?: string;
+}
+
+export interface AuditLogResponse {
+  id: string;
+  correlationId: string | null;
+  operationId: string | null;
+  actorIss: string;
+  actorSub: string;
+  tenantId: string | null;
+  action: string;
+  targetType: string | null;
+  targetId: string | null;
+  outcome: string;
+  detailsJson: string | null;
+  createdAt: string;
+}
+
+export interface DeliveryResponse {
+  id: string;
+  eventId: string;
+  applicationId: string;
+  status: string;
+  ackedAt: string | null;
+  attempts: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface OutboxEventResponse {
+  id: string;
+  eventId: string;
+  tenantId: string;
+  tenantSlug: string;
+  issuer: string;
+  subject: string;
+  eventType: string;
+  eventVersion: number;
+  payloadJson: string;
+  status: string;
+  attempts: number;
+  nextRetryAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  deliveries: DeliveryResponse[];
+}
+
+export interface HrmIdentityEventRequest {
+  operationId?: string;
+  tenantSlug: string;
+  employeeCode: string;
+  sourceVersion: number;
+  eventType: HrmEventType;
+  email?: string;
+  firstName?: string;
+  lastName?: string;
+}
+
+export interface HrmSyncResult {
+  outcome: string;
+  operationId: string;
+  identityId: string | null;
+  tenantId: string;
+  employeeCode: string;
+  issuer: string | null;
+  subject: string | null;
+  status: IdentityStatus | null;
+  sourceVersion: number;
+  outboxEventId: string | null;
+}
