@@ -54,17 +54,15 @@ describe("Enterprise SSO Keycloakify Login Pages (Proposal v2.3 H02, H11, H12)",
     expect(form?.getAttribute("action")).toBe(kcContext.url.loginAction);
     expect(form?.getAttribute("method")?.toLowerCase()).toBe("post");
 
-    // Language switcher VI / EN present
     expect(screen.getByText("Tiếng Việt")).toBeInTheDocument();
     expect(screen.getByText("English")).toBeInTheDocument();
 
-    // Generic auth error displayed (never leaking account existence)
     expect(screen.getByRole("alert")).toHaveTextContent(
       /Thông tin đăng nhập không hợp lệ hoặc tài khoản đã bị khóa/i
     );
   });
 
-  it("Forgot password page renders neutral anti-enumeration notice and AD read-only helpdesk guidance (H12)", () => {
+  it("Forgot password page renders neutral anti-enumeration notice, AD guidance, and suppresses raw backend error details (H12)", () => {
     const kcContext: any = {
       pageId: "login-reset-password.ftl",
       themeType: "login",
@@ -75,6 +73,10 @@ describe("Enterprise SSO Keycloakify Login Pages (Proposal v2.3 H02, H11, H12)",
         loginUrl: "https://login.sso.local/realms/cty-b/login-actions/authenticate"
       },
       auth: { attemptedUsername: "" },
+      message: {
+        type: "error",
+        summary: "SMTP connection refused for user lan@company.vn"
+      },
       messagesPerField: {
         existsError: () => false,
         get: () => ""
@@ -89,9 +91,11 @@ describe("Enterprise SSO Keycloakify Login Pages (Proposal v2.3 H02, H11, H12)",
       screen.getByText(/Nếu tài khoản hợp lệ, hướng dẫn đặt lại mật khẩu sẽ được gửi qua email đã xác minh/i)
     ).toBeInTheDocument();
     expect(screen.getByText(/Active Directory|AD|IT Helpdesk/i)).toBeInTheDocument();
+    // Raw backend SMTP/account error MUST NOT be leaked verbatim
+    expect(screen.queryByText(/SMTP connection refused/i)).not.toBeInTheDocument();
   });
 
-  it("TOTP config and OTP verify pages bind forms strictly to Keycloak loginAction (H11 Mandatory MFA)", () => {
+  it("TOTP config and OTP verify pages bind forms to Keycloak loginAction and expose tryAnotherWay switcher when available (H11)", () => {
     const configCtx: any = {
       pageId: "login-config-totp.ftl",
       themeType: "login",
@@ -126,6 +130,7 @@ describe("Enterprise SSO Keycloakify Login Pages (Proposal v2.3 H02, H11, H12)",
       url: {
         loginAction: "https://login.sso.local/realms/cty-b/login-actions/authenticate?step=otp"
       },
+      auth: { showTryAnotherWayLink: true },
       otpLogin: {
         userOtpCredentials: [{ id: "cred-1", userLabel: "Authenticator" }],
         selectedCredentialId: "cred-1"
@@ -140,6 +145,45 @@ describe("Enterprise SSO Keycloakify Login Pages (Proposal v2.3 H02, H11, H12)",
     const otpForm = otpContainer.querySelector("form#kc-otp-login-form");
     expect(otpForm?.getAttribute("action")).toBe(otpCtx.url.loginAction);
     expect(screen.getByLabelText(/Mã xác thực OTP/i)).toBeInTheDocument();
+    const tryAnotherForm = otpContainer.querySelector("form#kc-select-try-another-way-form");
+    expect(tryAnotherForm).not.toBeNull();
+    expect(tryAnotherForm?.querySelector('input[name="tryAnotherWay"]')?.getAttribute("value")).toBe("on");
+  });
+
+  it("WebAuthn Authenticate renders tryAnotherWay switcher and WebAuthn Register builds options with excludeCredentials and signatureAlgorithms", async () => {
+    const authCtx: any = {
+      pageId: "webauthn-authenticate.ftl",
+      themeType: "login",
+      realm: baseRealm,
+      locale: baseLocale,
+      url: { loginAction: "https://login.sso.local/realms/cty-b/login-actions/authenticate?step=webauthn" },
+      auth: { showTryAnotherWayLink: true },
+      challenge: "AAAA",
+      rpId: "login.sso.local",
+      authenticators: { authenticators: [] }
+    };
+
+    const { container, unmount } = render(<KcPage kcContext={authCtx} />);
+    expect(container.querySelector("form#kc-select-try-another-way-form")).not.toBeNull();
+    unmount();
+
+    const { buildWebauthnCreationOptions } = await import("../pages/WebauthnRegister");
+    const opts = buildWebauthnCreationOptions({
+      challenge: "AAAA",
+      userid: "BBBB",
+      username: "lan",
+      rpEntityName: "Enterprise SSO",
+      rpId: "login.sso.local",
+      signatureAlgorithms: ["-7", "-8", "-257"],
+      excludeCredentialIds: "CCCC,DDDD",
+      authenticatorAttachment: "platform",
+      userVerificationRequirement: "required",
+      attestationConveyancePreference: "none"
+    });
+    expect(opts.pubKeyCredParams.map((p) => p.alg)).toEqual([-7, -8, -257]);
+    expect(opts.excludeCredentials?.length).toBe(2);
+    expect(opts.authenticatorSelection?.authenticatorAttachment).toBe("platform");
+    expect(opts.authenticatorSelection?.userVerification).toBe("required");
   });
 
   it("Error page renders friendly message and hides raw technical stack traces", () => {

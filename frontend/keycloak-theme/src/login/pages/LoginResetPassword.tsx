@@ -6,9 +6,16 @@ export function LoginResetPassword({ kcContext }: { kcContext: any }) {
   const t = getMessages(kcContext.locale?.currentLanguageTag);
   const [submitting, setSubmitting] = useState(false);
 
+  // Proposal v2.3 H12 Step 01-03: never display raw backend SMTP or account-existence errors verbatim
+  const hasBackendError = kcContext.message?.type === "error";
+
   return (
-    <Template kcContext={kcContext} title={t.resetTitle} subtitle={t.resetSubtitle}>
-      {/* Proposal v2.3 H12 Step 01-02: neutral anti-enumeration notice & AD read-only guidance */}
+    <Template
+      kcContext={kcContext}
+      title={t.resetTitle}
+      subtitle={t.resetSubtitle}
+      hideGlobalAlert={hasBackendError}
+    >
       <div className="mb-4 rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 text-xs text-sky-900 space-y-1.5">
         <p className="m-0">{t.resetNeutralNotice}</p>
         <p className="m-0 text-slate-600">{t.resetAdNotice}</p>

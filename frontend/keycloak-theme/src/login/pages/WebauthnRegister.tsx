@@ -2,6 +2,72 @@ import { useRef, useState } from "react";
 import { Template } from "../Template";
 import { getMessages } from "../i18n";
 
+function base64UrlToBytes(input: string): Uint8Array<ArrayBuffer> {
+  const padded = input.replace(/-/g, "+").replace(/_/g, "/");
+  const pad = padded.length % 4 === 0 ? "" : "=".repeat(4 - (padded.length % 4));
+  const binary = atob(padded + pad);
+  const buffer = new ArrayBuffer(binary.length);
+  const bytes = new Uint8Array(buffer);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+export function buildWebauthnCreationOptions(kcContext: any): PublicKeyCredentialCreationOptions {
+  const rawAlgs: Array<string | number> =
+    Array.isArray(kcContext.signatureAlgorithms) && kcContext.signatureAlgorithms.length > 0
+      ? kcContext.signatureAlgorithms
+      : [-7, -257];
+
+  const pubKeyCredParams: PublicKeyCredentialParameters[] = rawAlgs
+    .map((a) => Number(a))
+    .filter((n) => !Number.isNaN(n))
+    .map((alg) => ({ type: "public-key" as const, alg }));
+
+  const excludeRaw: string[] =
+    typeof kcContext.excludeCredentialIds === "string" && kcContext.excludeCredentialIds.trim() !== ""
+      ? kcContext.excludeCredentialIds.split(",").map((s: string) => s.trim()).filter(Boolean)
+      : [];
+
+  const excludeCredentials: PublicKeyCredentialDescriptor[] = excludeRaw.map((id) => ({
+    id: base64UrlToBytes(id),
+    type: "public-key" as const
+  }));
+
+  const authenticatorSelection: AuthenticatorSelectionCriteria = {};
+  if (
+    kcContext.authenticatorAttachment &&
+    kcContext.authenticatorAttachment !== "not specified"
+  ) {
+    authenticatorSelection.authenticatorAttachment = kcContext.authenticatorAttachment;
+  }
+  if (
+    kcContext.userVerificationRequirement &&
+    kcContext.userVerificationRequirement !== "not specified"
+  ) {
+    authenticatorSelection.userVerification = kcContext.userVerificationRequirement;
+  }
+  if (kcContext.requireResidentKey === "Yes") {
+    authenticatorSelection.requireResidentKey = true;
+    authenticatorSelection.residentKey = "required";
+  }
+
+  return {
+    challenge: base64UrlToBytes(kcContext.challenge),
+    rp: { name: kcContext.rpEntityName, id: kcContext.rpId || undefined },
+    user: {
+      id: base64UrlToBytes(kcContext.userid),
+      name: kcContext.username,
+      displayName: kcContext.username
+    },
+    pubKeyCredParams,
+    excludeCredentials,
+    authenticatorSelection,
+    attestation: kcContext.attestationConveyancePreference || "none"
+  };
+}
+
 export function WebauthnRegister({ kcContext }: { kcContext: any }) {
   const t = getMessages(kcContext.locale?.currentLanguageTag);
   const formRef = useRef<HTMLFormElement>(null);
@@ -9,31 +75,8 @@ export function WebauthnRegister({ kcContext }: { kcContext: any }) {
 
   const handleRegister = async () => {
     try {
-      const challengeBytes = Uint8Array.from(
-        atob(kcContext.challenge.replace(/-/g, "+").replace(/_/g, "/")),
-        (c) => c.charCodeAt(0)
-      );
-      const userIdBytes = Uint8Array.from(
-        atob(kcContext.userid.replace(/-/g, "+").replace(/_/g, "/")),
-        (c) => c.charCodeAt(0)
-      );
-
-      const cred = (await navigator.credentials.create({
-        publicKey: {
-          challenge: challengeBytes,
-          rp: { name: kcContext.rpEntityName, id: kcContext.rpId || undefined },
-          user: {
-            id: userIdBytes,
-            name: kcContext.username,
-            displayName: kcContext.username
-          },
-          pubKeyCredParams: [
-            { type: "public-key", alg: -7 },
-            { type: "public-key", alg: -257 }
-          ],
-          attestation: kcContext.attestationConveyancePreference || "none"
-        }
-      })) as PublicKeyCredential | null;
+      const publicKey = buildWebauthnCreationOptions(kcContext);
+      const cred = (await navigator.credentials.create({ publicKey })) as PublicKeyCredential | null;
 
       if (!cred || !formRef.current) return;
       const resp = cred.response as AuthenticatorAttestationResponse;
@@ -52,6 +95,8 @@ export function WebauthnRegister({ kcContext }: { kcContext: any }) {
         cred.id;
       (formRef.current.elements.namedItem("authenticatorLabel") as HTMLInputElement).value =
         label || "Passkey";
+      const transports = typeof resp.getTransports === "function" ? resp.getTransports().join(",") : "";
+      (formRef.current.elements.namedItem("transports") as HTMLInputElement).value = transports;
       formRef.current.submit();
     } catch (err: any) {
       if (formRef.current) {

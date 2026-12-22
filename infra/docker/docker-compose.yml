@@ -5,11 +5,15 @@ services:
     environment:
       POSTGRES_USER: ${POSTGRES_SUPERUSER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:-dev_pg_super_change_me}
+      KC_DB_PASSWORD: ${KC_DB_PASSWORD:-dev_kc_db_change_me}
+      MGMT_DB_PASSWORD: ${MGMT_DB_PASSWORD:-dev_mgmt_db_change_me}
+      ERP_DB_PASSWORD: ${ERP_DB_PASSWORD:-dev_erp_db_change_me}
+      CRM_DB_PASSWORD: ${CRM_DB_PASSWORD:-dev_crm_db_change_me}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - pg_data:/var/lib/postgresql/data
-      - ./postgres/init-databases.sql:/docker-entrypoint-initdb.d/01-init-databases.sql:ro
+      - ./postgres/init-databases.sh:/docker-entrypoint-initdb.d/01-init-databases.sh:ro
     networks:
       - sso-internal
     healthcheck:
@@ -36,8 +40,8 @@ services:
       KC_HEALTH_ENABLED: "true"
       KC_METRICS_ENABLED: "true"
     ports:
-      - "8080:8080"
-      - "9000:9000"
+      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:9000:9000"
     volumes:
       - ./keycloak/providers:/opt/keycloak/providers:ro
     depends_on:
@@ -66,8 +70,10 @@ services:
       VAULT_DEV_ROOT_TOKEN_ID: ${VAULT_DEV_ROOT_TOKEN:-dev-root-token-change-me}
       VAULT_DEV_LISTEN_ADDRESS: 0.0.0.0:8200
       VAULT_ADDR: http://127.0.0.1:8200
+      KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN:-kc_breakglass_admin}
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-dev_kc_admin_change_me}
     ports:
-      - "8200:8200"
+      - "127.0.0.1:8200:8200"
     volumes:
       - ./vault/policies:/vault/policies:ro
     networks:
@@ -85,8 +91,8 @@ services:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER:-sso_broker}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:-dev_rmq_change_me}
     ports:
-      - "5672:5672"
-      - "15672:15672"
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"
     volumes:
       - rmq_data:/var/lib/rabbitmq
     networks:
@@ -101,7 +107,7 @@ services:
     image: redis:7-alpine
     container_name: sso-redis
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     networks:
       - sso-internal
     healthcheck:
@@ -114,8 +120,8 @@ services:
     image: axllent/mailpit:v1.21
     container_name: sso-mailpit
     ports:
-      - "1025:1025"
-      - "8025:8025"
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
     networks:
       - sso-internal
     healthcheck:

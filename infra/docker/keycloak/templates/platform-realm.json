@@ -21,6 +21,16 @@
   "revokeRefreshToken": true,
   "refreshTokenMaxReuse": 0,
   "defaultSignatureAlgorithm": "RS256",
+  "eventsEnabled": true,
+  "eventsExpiration": 2592000,
+  "adminEventsEnabled": true,
+  "adminEventsDetailsEnabled": true,
+  "webAuthnPolicyRpEntityName": "Enterprise SSO",
+  "webAuthnPolicyRpId": "login.sso.local",
+  "webAuthnPolicyUserVerificationRequirement": "preferred",
+  "webAuthnPolicyPasswordlessRpEntityName": "Enterprise SSO",
+  "webAuthnPolicyPasswordlessRpId": "login.sso.local",
+  "webAuthnPolicyPasswordlessUserVerificationRequirement": "preferred",
   "bruteForceProtected": true,
   "permanentLockout": false,
   "maxFailureWaitSeconds": 900,
@@ -139,17 +149,6 @@
       "priority": 40
     }
   ],
-  "clientScopes": [
-    {
-      "name": "hrm:sync",
-      "description": "Technical scope for authoritative HRM inbound identity synchronization",
-      "protocol": "openid-connect",
-      "attributes": {
-        "include.in.token.scope": "true",
-        "display.on.consent.screen": "false"
-      }
-    }
-  ],
   "clients": [
     {
       "clientId": "admin-portal",
@@ -157,23 +156,23 @@
       "enabled": true,
       "protocol": "openid-connect",
       "publicClient": false,
-      "secret": "dev-admin-portal-secret-change-me",
+      "secret": "{{ADMIN_PORTAL_SECRET}}",
+      "baseUrl": "https://admin.sso.local",
       "standardFlowEnabled": true,
       "implicitFlowEnabled": false,
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": false,
       "fullScopeAllowed": false,
       "redirectUris": [
-        "https://admin.sso.local/*",
-        "http://localhost:5173/*"
+        "https://admin.sso.local/login/oauth2/code/admin-portal",
+        "https://admin.sso.local/callback"
       ],
       "webOrigins": [
-        "https://admin.sso.local",
-        "http://localhost:5173"
+        "https://admin.sso.local"
       ],
       "attributes": {
         "pkce.code.challenge.method": "S256",
-        "post.logout.redirect.uris": "https://admin.sso.local/*##http://localhost:5173/*"
+        "post.logout.redirect.uris": "https://admin.sso.local"
       },
       "defaultClientScopes": ["basic", "profile", "email", "acr"],
       "optionalClientScopes": [],
@@ -197,13 +196,13 @@
       "enabled": true,
       "protocol": "openid-connect",
       "publicClient": false,
-      "secret": "dev-hrm-sync-secret-change-me",
+      "secret": "{{HRM_SYNC_SECRET}}",
       "standardFlowEnabled": false,
       "implicitFlowEnabled": false,
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": true,
       "fullScopeAllowed": false,
-      "defaultClientScopes": ["basic", "hrm:sync"],
+      "defaultClientScopes": ["basic"],
       "optionalClientScopes": [],
       "protocolMappers": [
         {

@@ -65,6 +65,24 @@ export function LoginOtp({ kcContext }: { kcContext: any }) {
           {t.otpVerifyButton}
         </button>
       </form>
+
+      {kcContext.auth?.showTryAnotherWayLink && (
+        <form
+          id="kc-select-try-another-way-form"
+          action={kcContext.url.loginAction}
+          method="post"
+          className="mt-4 text-center"
+        >
+          <input type="hidden" name="tryAnotherWay" value="on" />
+          <button
+            id="try-another-way"
+            type="submit"
+            className="text-sm font-medium text-[#0f4c81] hover:underline bg-transparent border-0 cursor-pointer"
+          >
+            {t.tryAnotherWay}
+          </button>
+        </form>
+      )}
     </Template>
   );
 }

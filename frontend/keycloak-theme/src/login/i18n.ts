@@ -34,6 +34,7 @@ const messages = {
     webauthnRegTitle: "Đăng ký Passkey / Khóa bảo mật",
     webauthnRegSubtitle: "Thêm khóa bảo mật hoặc sinh trắc học thiết bị để đăng nhập nhanh và an toàn hơn.",
     webauthnRegButton: "Đăng ký Passkey",
+    tryAnotherWay: "Thử phương thức xác thực khác",
     resetTitle: "Khôi phục mật khẩu",
     resetSubtitle: "Nhập tên đăng nhập hoặc email công việc của bạn.",
     resetNeutralNotice:
@@ -88,6 +89,7 @@ const messages = {
     webauthnRegTitle: "Register Passkey / Security Key",
     webauthnRegSubtitle: "Add a passkey or hardware security key for stronger passwordless MFA.",
     webauthnRegButton: "Register Passkey",
+    tryAnotherWay: "Try another authentication method",
     resetTitle: "Reset Password",
     resetSubtitle: "Enter your username or work email address.",
     resetNeutralNotice:
