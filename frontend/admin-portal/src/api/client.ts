@@ -1,0 +1,432 @@
+import type {
+  AdminMeResponse,
+  ApiErrorBody,
+  AppApprovalResponse,
+  AppResponse,
+  ApprovalDecisionRequest,
+  ApprovalRequestResponse,
+  AuditLogResponse,
+  CreateLocalUserRequest,
+  CreateTenantRequest,
+  DashboardSummaryResponse,
+  DecommissionRequest,
+  DeleteUserRequest,
+  FinalizeDecommissionResponse,
+  FinalizeOffboardResponse,
+  FinalizeUserDeleteResponse,
+  HrmIdentityEventRequest,
+  HrmSyncResult,
+  IpChangeRequest,
+  OffboardRequest,
+  OutboxEventResponse,
+  RegisterAppRequest,
+  ResetMfaResult,
+  RevokeSessionsResult,
+  SecretHandoffResult,
+  TenantApprovalResponse,
+  TenantResponse,
+  UpdateTenantRequest,
+  UpdateUserRequest,
+  UserApprovalResponse,
+  UserResponse
+} from "./types";
+
+export class StepUpRequiredError extends Error {
+  readonly status = 403;
+  readonly code = "STEP_UP_REQUIRED";
+  readonly maxAge: number;
+
+  constructor(maxAge: number) {
+    super(`Step-up MFA re-authentication required (maxAge=${maxAge}s)`);
+    this.name = "StepUpRequiredError";
+    this.maxAge = maxAge;
+  }
+}
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code: string;
+  readonly body?: ApiErrorBody;
+
+  constructor(status: number, code: string, message: string, body?: ApiErrorBody) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.code = code;
+    this.body = body;
+  }
+}
+
+type StepUpHandler = (maxAge: number) => void;
+
+const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+function readXsrfTokenFromCookie(): string | null {
+  if (typeof document === "undefined" || !document.cookie) {
+    return null;
+  }
+  const cookies = document.cookie.split(";");
+  for (const raw of cookies) {
+    const trimmed = raw.trim();
+    if (trimmed.startsWith("XSRF-TOKEN=")) {
+      return decodeURIComponent(trimmed.slice("XSRF-TOKEN=".length));
+    }
+  }
+  return null;
+}
+
+function generateCorrelationId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+    const r = Math.floor(Math.random() * 16);
+    const v = c === "x" ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
+function buildQuery(params: Record<string, string | undefined | null>): string {
+  const qs = new URLSearchParams();
+  for (const [key, val] of Object.entries(params)) {
+    if (val !== undefined && val !== null && val.trim() !== "") {
+      qs.set(key, val.trim());
+    }
+  }
+  const encoded = qs.toString();
+  return encoded ? `?${encoded}` : "";
+}
+
+class AdminApiClient {
+  private baseUrl: string;
+  private stepUpHandler: StepUpHandler | null = null;
+  // In-memory only for explicit dev context; NEVER persisted to localStorage or sessionStorage.
+  private inMemoryDevBearerToken: string | null = null;
+
+  constructor(baseUrl = "") {
+    this.baseUrl = baseUrl;
+  }
+
+  onStepUpRequired(handler: StepUpHandler | null): () => void {
+    this.stepUpHandler = handler;
+    return () => {
+      if (this.stepUpHandler === handler) {
+        this.stepUpHandler = null;
+      }
+    };
+  }
+
+  setDevBearerToken(token: string | null): void {
+    this.inMemoryDevBearerToken = token && token.trim() !== "" ? token.trim() : null;
+  }
+
+  async request<T>(path: string, init: RequestInit = {}): Promise<T> {
+    const method = (init.method ?? "GET").toUpperCase();
+    const headers = new Headers(init.headers);
+
+    if (!headers.has("Accept")) {
+      headers.set("Accept", "application/json");
+    }
+    if (!headers.has("X-Correlation-Id")) {
+      headers.set("X-Correlation-Id", generateCorrelationId());
+    }
+    if (init.body !== undefined && !headers.has("Content-Type")) {
+      headers.set("Content-Type", "application/json");
+    }
+    if (MUTATING_METHODS.has(method) && !headers.has("X-XSRF-TOKEN")) {
+      const xsrf = readXsrfTokenFromCookie();
+      if (xsrf) {
+        headers.set("X-XSRF-TOKEN", xsrf);
+      }
+    }
+    if (this.inMemoryDevBearerToken && !headers.has("Authorization")) {
+      headers.set("Authorization", `Bearer ${this.inMemoryDevBearerToken}`);
+    }
+
+    const response = await fetch(`${this.baseUrl}${path}`, {
+      ...init,
+      method,
+      headers,
+      credentials: "include"
+    });
+
+    const contentType = response.headers.get("Content-Type") ?? "";
+    let parsed: unknown = undefined;
+    if (response.status !== 204) {
+      const rawText = await response.text();
+      if (rawText.length > 0) {
+        if (contentType.includes("application/json") || rawText.trim().startsWith("{") || rawText.trim().startsWith("[")) {
+          try {
+            parsed = JSON.parse(rawText);
+          } catch {
+            parsed = { message: rawText };
+          }
+        } else {
+          parsed = { message: rawText };
+        }
+      }
+    }
+
+    if (!response.ok) {
+      const errBody = (parsed && typeof parsed === "object" ? parsed : {}) as ApiErrorBody;
+      if (response.status === 403 && errBody.error === "STEP_UP_REQUIRED") {
+        const maxAge = typeof errBody.maxAge === "number" ? errBody.maxAge : 900;
+        this.stepUpHandler?.(maxAge);
+        throw new StepUpRequiredError(maxAge);
+      }
+      throw new ApiError(
+        response.status,
+        errBody.error ?? "HTTP_ERROR",
+        errBody.message ?? `Request failed with status ${response.status}`,
+        errBody
+      );
+    }
+
+    return parsed as T;
+  }
+
+  getMe(): Promise<AdminMeResponse> {
+    return this.request<AdminMeResponse>("/api/v1/auth/me");
+  }
+
+  getDashboardSummary(): Promise<DashboardSummaryResponse> {
+    return this.request<DashboardSummaryResponse>("/api/v1/admin/dashboard/summary");
+  }
+
+  listTenants(): Promise<TenantResponse[]> {
+    return this.request<TenantResponse[]>("/api/v1/admin/tenants");
+  }
+
+  createTenant(req: CreateTenantRequest): Promise<TenantApprovalResponse> {
+    return this.request<TenantApprovalResponse>("/api/v1/admin/tenants", {
+      method: "POST",
+      body: JSON.stringify(req)
+    });
+  }
+
+  updateTenant(id: string, req: UpdateTenantRequest): Promise<TenantResponse> {
+    return this.request<TenantResponse>(`/api/v1/admin/tenants/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify(req)
+    });
+  }
+
+  decommissionTenant(id: string, req?: DecommissionRequest): Promise<TenantApprovalResponse> {
+    return this.request<TenantApprovalResponse>(
+      `/api/v1/admin/tenants/${encodeURIComponent(id)}/decommission`,
+      {
+        method: "POST",
+        body: JSON.stringify(req ?? {})
+      }
+    );
+  }
+
+  finalizeDecommissionTenant(id: string): Promise<FinalizeDecommissionResponse> {
+    return this.request<FinalizeDecommissionResponse>(
+      `/api/v1/admin/tenants/${encodeURIComponent(id)}/finalize-decommission`,
+      { method: "POST" }
+    );
+  }
+
+  listApps(tenantId?: string): Promise<AppResponse[]> {
+    return this.request<AppResponse[]>(`/api/v1/admin/apps${buildQuery({ tenantId })}`);
+  }
+
+  registerApp(req: RegisterAppRequest): Promise<AppApprovalResponse> {
+    return this.request<AppApprovalResponse>("/api/v1/admin/apps", {
+      method: "POST",
+      body: JSON.stringify(req)
+    });
+  }
+
+  finalizeAppRegistration(id: string): Promise<AppResponse> {
+    return this.request<AppResponse>(
+      `/api/v1/admin/apps/${encodeURIComponent(id)}/finalize-registration`,
+      { method: "POST" }
+    );
+  }
+
+  promoteAppPilot(id: string, expectedVersion: number): Promise<AppResponse> {
+    return this.request<AppResponse>(
+      `/api/v1/admin/apps/${encodeURIComponent(id)}/promote-pilot`,
+      {
+        method: "POST",
+        body: JSON.stringify({ expectedVersion })
+      }
+    );
+  }
+
+  activateApp(id: string, expectedVersion: number): Promise<AppResponse> {
+    return this.request<AppResponse>(
+      `/api/v1/admin/apps/${encodeURIComponent(id)}/activate`,
+      {
+        method: "POST",
+        body: JSON.stringify({ expectedVersion })
+      }
+    );
+  }
+
+  secretHandoff(id: string): Promise<SecretHandoffResult> {
+    return this.request<SecretHandoffResult>(
+      `/api/v1/admin/apps/${encodeURIComponent(id)}/secret-handoff`,
+      { method: "POST" }
+    );
+  }
+
+  requestAppIpChange(id: string, req: IpChangeRequest): Promise<AppApprovalResponse> {
+    return this.request<AppApprovalResponse>(
+      `/api/v1/admin/apps/${encodeURIComponent(id)}/ip-changes`,
+      {
+        method: "POST",
+        body: JSON.stringify(req)
+      }
+    );
+  }
+
+  cutoverAppIpConfig(id: string, configId: string): Promise<AppResponse> {
+    return this.request<AppResponse>(
+      `/api/v1/admin/apps/${encodeURIComponent(id)}/ip-changes/${encodeURIComponent(configId)}/cutover`,
+      { method: "POST" }
+    );
+  }
+
+  rollbackAppIpConfig(id: string, configId: string): Promise<AppResponse> {
+    return this.request<AppResponse>(
+      `/api/v1/admin/apps/${encodeURIComponent(id)}/ip-changes/${encodeURIComponent(configId)}/rollback`,
+      { method: "POST" }
+    );
+  }
+
+  requestAppOffboard(id: string, req: OffboardRequest): Promise<AppApprovalResponse> {
+    return this.request<AppApprovalResponse>(
+      `/api/v1/admin/apps/${encodeURIComponent(id)}/offboard`,
+      {
+        method: "POST",
+        body: JSON.stringify(req)
+      }
+    );
+  }
+
+  finalizeAppOffboard(id: string): Promise<FinalizeOffboardResponse> {
+    return this.request<FinalizeOffboardResponse>(
+      `/api/v1/admin/apps/${encodeURIComponent(id)}/finalize-offboard`,
+      { method: "POST" }
+    );
+  }
+
+  listUsers(tenantId?: string): Promise<UserResponse[]> {
+    return this.request<UserResponse[]>(`/api/v1/admin/users${buildQuery({ tenantId })}`);
+  }
+
+  createLocalUser(req: CreateLocalUserRequest): Promise<UserResponse> {
+    return this.request<UserResponse>("/api/v1/admin/users/local", {
+      method: "POST",
+      body: JSON.stringify(req)
+    });
+  }
+
+  updateUser(id: string, req: UpdateUserRequest): Promise<UserResponse> {
+    return this.request<UserResponse>(`/api/v1/admin/users/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify(req)
+    });
+  }
+
+  revokeUserSessions(id: string): Promise<RevokeSessionsResult> {
+    return this.request<RevokeSessionsResult>(
+      `/api/v1/admin/users/${encodeURIComponent(id)}/revoke-sessions`,
+      { method: "POST" }
+    );
+  }
+
+  resetUserMfa(id: string): Promise<ResetMfaResult> {
+    return this.request<ResetMfaResult>(
+      `/api/v1/admin/users/${encodeURIComponent(id)}/reset-mfa`,
+      { method: "POST" }
+    );
+  }
+
+  requestUserDelete(id: string, req?: DeleteUserRequest): Promise<UserApprovalResponse> {
+    return this.request<UserApprovalResponse>(
+      `/api/v1/admin/users/${encodeURIComponent(id)}/delete-request`,
+      {
+        method: "POST",
+        body: JSON.stringify(req ?? {})
+      }
+    );
+  }
+
+  finalizeUserDelete(id: string): Promise<FinalizeUserDeleteResponse> {
+    return this.request<FinalizeUserDeleteResponse>(
+      `/api/v1/admin/users/${encodeURIComponent(id)}/finalize-delete`,
+      { method: "POST" }
+    );
+  }
+
+  listApprovals(): Promise<ApprovalRequestResponse[]> {
+    return this.request<ApprovalRequestResponse[]>("/api/v1/admin/approvals");
+  }
+
+  approveRequest(id: string, req: ApprovalDecisionRequest): Promise<ApprovalRequestResponse> {
+    return this.request<ApprovalRequestResponse>(
+      `/api/v1/admin/approvals/${encodeURIComponent(id)}/approve`,
+      {
+        method: "POST",
+        body: JSON.stringify(req)
+      }
+    );
+  }
+
+  rejectRequest(id: string, req: ApprovalDecisionRequest): Promise<ApprovalRequestResponse> {
+    return this.request<ApprovalRequestResponse>(
+      `/api/v1/admin/approvals/${encodeURIComponent(id)}/reject`,
+      {
+        method: "POST",
+        body: JSON.stringify(req)
+      }
+    );
+  }
+
+  listAuditLogs(params?: {
+    operationId?: string;
+    correlationId?: string;
+    tenantId?: string;
+  }): Promise<AuditLogResponse[]> {
+    return this.request<AuditLogResponse[]>(
+      `/api/v1/admin/audit-logs${buildQuery(params ?? {})}`
+    );
+  }
+
+  listOutbox(params?: {
+    tenantId?: string;
+    status?: string;
+  }): Promise<OutboxEventResponse[]> {
+    return this.request<OutboxEventResponse[]>(
+      `/api/v1/admin/outbox${buildQuery(params ?? {})}`
+    );
+  }
+
+  retryOutboxEvent(eventId: string): Promise<OutboxEventResponse> {
+    return this.request<OutboxEventResponse>(
+      `/api/v1/admin/outbox/${encodeURIComponent(eventId)}/retry`,
+      { method: "POST" }
+    );
+  }
+
+  simulateHrmEvent(
+    req: HrmIdentityEventRequest,
+    idempotencyKey?: string
+  ): Promise<HrmSyncResult> {
+    const headers: Record<string, string> = {};
+    if (idempotencyKey && idempotencyKey.trim() !== "") {
+      headers["Idempotency-Key"] = idempotencyKey.trim();
+    }
+    return this.request<HrmSyncResult>("/api/v1/admin/dev/hrm-simulate", {
+      method: "POST",
+      headers,
+      body: JSON.stringify(req)
+    });
+  }
+}
+
+export const apiClient = new AdminApiClient();

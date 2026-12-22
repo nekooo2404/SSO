@@ -1,0 +1,547 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { apiClient, StepUpRequiredError } from "../api/client";
+import type {
+  AdminMeResponse,
+  ApprovalRequestResponse,
+  AppResponse,
+  AuditLogResponse,
+  DashboardSummaryResponse,
+  OutboxEventResponse,
+  SecretHandoffResult,
+  TenantResponse,
+  UserResponse
+} from "../api/types";
+import { App } from "../App";
+import { ApprovalsPage } from "../pages/ApprovalsPage";
+import { AppsPage } from "../pages/AppsPage";
+import { AuditDlqPage } from "../pages/AuditDlqPage";
+import { HrmSimulatorPage } from "../pages/HrmSimulatorPage";
+import { UsersPage } from "../pages/UsersPage";
+
+const CURRENT_USER: AdminMeResponse = {
+  issuer: "https://sso.company.vn/realms/platform",
+  subject: "admin-maker-01",
+  email: "maker@company.vn",
+  role: "GLOBAL_ADMIN",
+  tenantId: null,
+  authTime: "2026-12-22T06:00:00Z",
+  global: true
+};
+
+const TENANT_ID = "11111111-1111-1111-1111-111111111111";
+
+const SAMPLE_SUMMARY: DashboardSummaryResponse = {
+  totalTenants: 4,
+  activeTenants: 3,
+  totalApps: 12,
+  activeApps: 9,
+  pendingApprovals: 2,
+  pendingOutboxEvents: 5,
+  failedOutboxEvents: 1,
+  pendingDeliveries: 4,
+  dlqDeliveries: 2
+};
+
+const SAMPLE_TENANT: TenantResponse = {
+  id: TENANT_ID,
+  slug: "acme-vn",
+  displayName: "ACME Vietnam",
+  isolationMode: "LOGICAL_REALM",
+  issuerUrl: "https://sso.company.vn/realms/acme-vn",
+  keycloakEndpoint: "https://sso.company.vn",
+  vaultSecretPath: "secret/data/sso/tenants/acme-vn",
+  status: "ACTIVE",
+  legalHold: false,
+  version: 2,
+  tombstoneAt: null,
+  createdAt: "2026-12-01T00:00:00Z",
+  updatedAt: "2026-12-20T00:00:00Z"
+};
+
+const SAMPLE_USERS: UserResponse[] = [
+  {
+    id: "22222222-2222-2222-2222-222222222201",
+    tenantId: TENANT_ID,
+    employeeCode: "NV0001",
+    issuer: "https://sso.company.vn/realms/acme-vn",
+    subject: "sub-hrm-01",
+    email: "nguyen.van.a@acme.vn",
+    fullName: "Nguyen Van A",
+    identitySource: "HRM",
+    sourceVersion: 5,
+    status: "ACTIVE",
+    legalHold: false,
+    version: 3,
+    createdAt: "2026-12-01T00:00:00Z",
+    updatedAt: "2026-12-20T00:00:00Z"
+  },
+  {
+    id: "22222222-2222-2222-2222-222222222202",
+    tenantId: TENANT_ID,
+    employeeCode: "EXT-009",
+    issuer: "https://sso.company.vn/realms/acme-vn",
+    subject: "sub-local-01",
+    email: "contractor@partner.vn",
+    fullName: "Tran Thi B",
+    identitySource: "LOCAL",
+    sourceVersion: 1,
+    status: "ACTIVE",
+    legalHold: false,
+    version: 1,
+    createdAt: "2026-12-10T00:00:00Z",
+    updatedAt: "2026-12-20T00:00:00Z"
+  }
+];
+
+const SAMPLE_APPROVALS: ApprovalRequestResponse[] = [
+  {
+    id: "33333333-3333-3333-3333-333333333301",
+    operationId: "op-self-01",
+    actionType: "APP_REGISTER",
+    tenantId: TENANT_ID,
+    targetId: "44444444-4444-4444-4444-444444444401",
+    payloadJson: JSON.stringify({ appCode: "crm", fqdn: "crm.acme.vn" }),
+    status: "PENDING",
+    requesterIss: CURRENT_USER.issuer,
+    requesterSub: CURRENT_USER.subject,
+    approverIss: null,
+    approverSub: null,
+    decisionReason: null,
+    expiresAt: "2026-12-23T06:00:00Z",
+    version: 0,
+    createdAt: "2026-12-22T05:00:00Z",
+    updatedAt: "2026-12-22T05:00:00Z"
+  },
+  {
+    id: "33333333-3333-3333-3333-333333333302",
+    operationId: "op-other-02",
+    actionType: "APP_IP_CHANGE",
+    tenantId: TENANT_ID,
+    targetId: "44444444-4444-4444-4444-444444444401",
+    payloadJson: JSON.stringify({ serviceCidrs: ["10.20.0.0/24"], port: 443 }),
+    status: "PENDING",
+    requesterIss: CURRENT_USER.issuer,
+    requesterSub: "another-admin-99",
+    approverIss: null,
+    approverSub: null,
+    decisionReason: null,
+    expiresAt: "2026-12-23T06:00:00Z",
+    version: 1,
+    createdAt: "2026-12-22T05:30:00Z",
+    updatedAt: "2026-12-22T05:30:00Z"
+  }
+];
+
+const SAMPLE_APPS: AppResponse[] = [
+  {
+    id: "44444444-4444-4444-4444-444444444401",
+    tenantId: TENANT_ID,
+    appCode: "erp",
+    environment: "prod",
+    clientId: "acme-vn-erp-prod",
+    displayName: "ERP Core",
+    ownerEmail: "erp-owner@acme.vn",
+    fqdn: "erp.acme.vn",
+    redirectUris: ["https://erp.acme.vn/callback"],
+    logoutUri: "https://erp.acme.vn/logout",
+    backchannelLogoutUri: "https://erp.acme.vn/backchannel-logout",
+    probeExemptNa: false,
+    secretHandedOff: false,
+    status: "ACTIVE",
+    vaultSecretPath: "secret/data/sso/apps/erp",
+    version: 4,
+    tombstoneAt: null,
+    createdAt: "2026-12-01T00:00:00Z",
+    updatedAt: "2026-12-21T00:00:00Z",
+    activeIpConfig: {
+      id: "55555555-5555-5555-5555-555555555501",
+      applicationId: "44444444-4444-4444-4444-444444444401",
+      configVersion: 1,
+      status: "ACTIVE",
+      serviceCidrs: ["10.10.1.0/24"],
+      egressCidrs: ["10.10.2.0/24"],
+      port: 443,
+      healthPath: "/healthz",
+      sharedVipApproved: false,
+      probeStatus: "PASSED",
+      probeAttempts: 1,
+      probeLastError: null,
+      createdAt: "2026-12-01T00:00:00Z",
+      updatedAt: "2026-12-01T00:01:00Z"
+    },
+    stagedIpConfig: {
+      id: "55555555-5555-5555-5555-555555555502",
+      applicationId: "44444444-4444-4444-4444-444444444401",
+      configVersion: 2,
+      status: "STAGED",
+      serviceCidrs: ["10.20.1.0/24"],
+      egressCidrs: ["10.20.2.0/24"],
+      port: 8443,
+      healthPath: "/healthz",
+      sharedVipApproved: false,
+      probeStatus: "PASSED",
+      probeAttempts: 1,
+      probeLastError: null,
+      createdAt: "2026-12-22T01:00:00Z",
+      updatedAt: "2026-12-22T01:02:00Z"
+    },
+    ipConfigs: []
+  }
+];
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" }
+  });
+}
+
+describe("Custom Admin Portal", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    apiClient.onStepUpRequired(null);
+    document.cookie = "XSRF-TOKEN=csrf-test-token-123; path=/";
+  });
+
+  afterEach(() => {
+    apiClient.onStepUpRequired(null);
+    vi.unstubAllGlobals();
+  });
+
+  it("UsersPage renders read-only HRM badge and disables/omits profile edit for HRM while allowing edit for LOCAL", async () => {
+    const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/api/v1/admin/users")) {
+        return Promise.resolve(jsonResponse(SAMPLE_USERS));
+      }
+      if (url.includes("/api/v1/admin/tenants")) {
+        return Promise.resolve(jsonResponse([SAMPLE_TENANT]));
+      }
+      return Promise.resolve(jsonResponse({}));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<UsersPage locale="vi" currentUser={CURRENT_USER} />);
+
+    await waitFor(() => {
+      expect(screen.getByText("Nguyen Van A")).toBeInTheDocument();
+      expect(screen.getByText("Tran Thi B")).toBeInTheDocument();
+    });
+
+    const hrmRow = screen.getByTestId("user-row-NV0001");
+    expect(within(hrmRow).getByTestId("badge-hrm-readonly")).toBeInTheDocument();
+    expect(within(hrmRow).queryByTestId("edit-profile-btn-NV0001")).not.toBeInTheDocument();
+    expect(within(hrmRow).getByTestId("revoke-sessions-btn-NV0001")).toBeEnabled();
+    expect(within(hrmRow).getByTestId("reset-mfa-btn-NV0001")).toBeEnabled();
+
+    const localRow = screen.getByTestId("user-row-EXT-009");
+    expect(within(localRow).getByTestId("badge-local-editable")).toBeInTheDocument();
+    const editBtn = within(localRow).getByTestId("edit-profile-btn-EXT-009");
+    expect(editBtn).toBeEnabled();
+  });
+
+  it("ApprovalsPage disables Approve button when requesterSub === currentUser.subject (SoD guard) and enables for other requesters", async () => {
+    const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/api/v1/admin/approvals") && (!init?.method || init.method === "GET")) {
+        return Promise.resolve(jsonResponse(SAMPLE_APPROVALS));
+      }
+      if (url.includes("/approve") && init?.method === "POST") {
+        return Promise.resolve(
+          jsonResponse({
+            ...SAMPLE_APPROVALS[1],
+            status: "EXECUTED",
+            approverSub: CURRENT_USER.subject,
+            version: 2
+          })
+        );
+      }
+      return Promise.resolve(jsonResponse({}));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const user = userEvent.setup();
+    render(<ApprovalsPage locale="vi" currentUser={CURRENT_USER} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("approval-card-op-self-01")).toBeInTheDocument();
+      expect(screen.getByTestId("approval-card-op-other-02")).toBeInTheDocument();
+    });
+
+    const selfCard = screen.getByTestId("approval-card-op-self-01");
+    const selfApproveBtn = within(selfCard).getByTestId("approve-btn-op-self-01");
+    expect(selfApproveBtn).toBeDisabled();
+
+    const otherCard = screen.getByTestId("approval-card-op-other-02");
+    const otherApproveBtn = within(otherCard).getByTestId("approve-btn-op-other-02");
+    expect(otherApproveBtn).toBeEnabled();
+
+    await user.click(otherApproveBtn);
+    await waitFor(() => {
+      const approveCall = fetchMock.mock.calls.find(([url]) =>
+        String(url).includes("/api/v1/admin/approvals/33333333-3333-3333-3333-333333333302/approve")
+      );
+      expect(approveCall).toBeDefined();
+      const body = JSON.parse(String(approveCall?.[1]?.body));
+      expect(body.expectedVersion).toBe(1);
+    });
+  });
+
+  it("apiClient intercepts 403 STEP_UP_REQUIRED, triggers onStepUpRequired(900), throws StepUpRequiredError, sends BFF credentials+CSRF, and never touches localStorage/sessionStorage", async () => {
+    const localStorageGetSpy = vi.spyOn(Storage.prototype, "getItem");
+    const localStorageSetSpy = vi.spyOn(Storage.prototype, "setItem");
+
+    const stepUpHandler = vi.fn();
+    apiClient.onStepUpRequired(stepUpHandler);
+
+    const fetchMock = vi.fn().mockResolvedValue(
+      jsonResponse({ error: "STEP_UP_REQUIRED", maxAge: 900 }, 403)
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      apiClient.approveRequest("33333333-3333-3333-3333-333333333302", {
+        expectedVersion: 1,
+        reason: "Verified"
+      })
+    ).rejects.toThrow(StepUpRequiredError);
+
+    expect(stepUpHandler).toHaveBeenCalledTimes(1);
+    expect(stepUpHandler).toHaveBeenCalledWith(900);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [, init] = fetchMock.mock.calls[0];
+    expect(init?.credentials).toBe("include");
+    const headers = new Headers(init?.headers);
+    expect(headers.get("X-XSRF-TOKEN")).toBe("csrf-test-token-123");
+    expect(headers.get("X-Correlation-Id")).toBeTruthy();
+
+    expect(localStorageGetSpy).not.toHaveBeenCalled();
+    expect(localStorageSetSpy).not.toHaveBeenCalled();
+  });
+
+  it("AppsPage renders STAGED IP/CIDR cutover & rollback buttons and displays one-time secret handoff modal once", async () => {
+    const secretPayload: SecretHandoffResult = {
+      clientId: "acme-vn-erp-prod",
+      clientSecret: "super-secret-once-xyz-987",
+      issuer: "https://sso.company.vn/realms/acme-vn",
+      redirectUris: ["https://erp.acme.vn/callback"]
+    };
+
+    const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/admin/apps") && (!init?.method || init.method === "GET")) {
+        return Promise.resolve(jsonResponse(SAMPLE_APPS));
+      }
+      if (url.endsWith("/api/v1/admin/tenants")) {
+        return Promise.resolve(jsonResponse([SAMPLE_TENANT]));
+      }
+      if (url.includes("/secret-handoff") && init?.method === "POST") {
+        return Promise.resolve(jsonResponse(secretPayload));
+      }
+      if (url.includes("/cutover") && init?.method === "POST") {
+        return Promise.resolve(
+          jsonResponse({
+            ...SAMPLE_APPS[0],
+            activeIpConfig: { ...SAMPLE_APPS[0].stagedIpConfig!, status: "ACTIVE" },
+            stagedIpConfig: null
+          })
+        );
+      }
+      return Promise.resolve(jsonResponse({}));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const user = userEvent.setup();
+    render(<AppsPage locale="vi" currentUser={CURRENT_USER} />);
+
+    await waitFor(() => {
+      expect(screen.getByText("ERP Core")).toBeInTheDocument();
+    });
+
+    const cutoverBtn = screen.getByTestId("ip-cutover-btn-55555555-5555-5555-5555-555555555502");
+    const rollbackBtn = screen.getByTestId("ip-rollback-btn-55555555-5555-5555-5555-555555555502");
+    expect(cutoverBtn).toBeEnabled();
+    expect(rollbackBtn).toBeEnabled();
+
+    const handoffBtn = screen.getByTestId("secret-handoff-btn-44444444-4444-4444-4444-444444444401");
+    await user.click(handoffBtn);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("secret-handoff-modal")).toBeInTheDocument();
+      expect(screen.getByText("super-secret-once-xyz-987")).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByTestId("close-secret-modal-btn"));
+    expect(screen.queryByTestId("secret-handoff-modal")).not.toBeInTheDocument();
+
+    await user.click(cutoverBtn);
+    await waitFor(() => {
+      expect(
+        fetchMock.mock.calls.some(([url]) =>
+          String(url).includes(
+            "/api/v1/admin/apps/44444444-4444-4444-4444-444444444401/ip-changes/55555555-5555-5555-5555-555555555502/cutover"
+          )
+        )
+      ).toBe(true);
+    });
+  });
+
+  it("App shell defaults to VI, switches to EN, and renders Step-Up MFA banner when STEP_UP_REQUIRED occurs", async () => {
+    const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/api/v1/auth/me")) {
+        return Promise.resolve(jsonResponse(CURRENT_USER));
+      }
+      if (url.includes("/api/v1/admin/dashboard/summary")) {
+        return Promise.resolve(jsonResponse(SAMPLE_SUMMARY));
+      }
+      if (url.includes("/api/v1/admin/approvals") && (!init?.method || init.method === "GET")) {
+        return Promise.resolve(jsonResponse(SAMPLE_APPROVALS));
+      }
+      if (url.includes("/approve") && init?.method === "POST") {
+        return Promise.resolve(jsonResponse({ error: "STEP_UP_REQUIRED", maxAge: 900 }, 403));
+      }
+      return Promise.resolve(jsonResponse([]));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const user = userEvent.setup();
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByText("Tổng quan")).toBeInTheDocument();
+    });
+
+    // Switch VI -> EN
+    const langSwitcher = screen.getByTestId("locale-switcher");
+    await user.click(langSwitcher);
+    await waitFor(() => {
+      expect(screen.getByText("Overview")).toBeInTheDocument();
+    });
+
+    // Navigate to Approvals and trigger 403 STEP_UP_REQUIRED
+    await user.click(screen.getByTestId("nav-approvals"));
+    await waitFor(() => {
+      expect(screen.getByTestId("approve-btn-op-other-02")).toBeEnabled();
+    });
+
+    await user.click(screen.getByTestId("approve-btn-op-other-02"));
+
+    await waitFor(() => {
+      const banner = screen.getByTestId("step-up-banner");
+      expect(banner).toBeInTheDocument();
+      expect(banner).toHaveTextContent("900");
+    });
+  });
+
+  it("AuditDlqPage allows retrying FAILED outbox events and HrmSimulatorPage posts to dev hrm-simulate endpoint", async () => {
+    const sampleLogs: AuditLogResponse[] = [
+      {
+        id: "66666666-6666-6666-6666-666666666601",
+        correlationId: "corr-123",
+        operationId: "op-abc",
+        actorIss: CURRENT_USER.issuer,
+        actorSub: CURRENT_USER.subject,
+        tenantId: TENANT_ID,
+        action: "OUTBOX_RETRY",
+        targetType: "OUTBOX_EVENT",
+        targetId: "evt-fail-01",
+        outcome: "RETRIED",
+        detailsJson: "{}",
+        createdAt: "2026-12-22T05:00:00Z"
+      }
+    ];
+
+    const sampleOutbox: OutboxEventResponse[] = [
+      {
+        id: "77777777-7777-7777-7777-777777777701",
+        eventId: "evt-fail-01",
+        tenantId: TENANT_ID,
+        tenantSlug: "acme-vn",
+        issuer: "https://sso.company.vn/realms/acme-vn",
+        subject: "sub-hrm-01",
+        eventType: "USER_DISABLED",
+        eventVersion: 2,
+        payloadJson: "{}",
+        status: "FAILED",
+        attempts: 5,
+        nextRetryAt: null,
+        createdAt: "2026-12-22T04:00:00Z",
+        updatedAt: "2026-12-22T04:15:00Z",
+        deliveries: [
+          {
+            id: "88888888-8888-8888-8888-888888888801",
+            eventId: "evt-fail-01",
+            applicationId: "44444444-4444-4444-4444-444444444401",
+            status: "DLQ",
+            ackedAt: null,
+            attempts: 5,
+            createdAt: "2026-12-22T04:00:00Z",
+            updatedAt: "2026-12-22T04:15:00Z"
+          }
+        ]
+      }
+    ];
+
+    const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/api/v1/admin/audit-logs")) {
+        return Promise.resolve(jsonResponse(sampleLogs));
+      }
+      if (url.includes("/api/v1/admin/outbox/evt-fail-01/retry") && init?.method === "POST") {
+        return Promise.resolve(jsonResponse({ ...sampleOutbox[0], status: "PENDING", attempts: 0 }));
+      }
+      if (url.includes("/api/v1/admin/outbox")) {
+        return Promise.resolve(jsonResponse(sampleOutbox));
+      }
+      if (url.includes("/api/v1/admin/dev/hrm-simulate") && init?.method === "POST") {
+        return Promise.resolve(
+          jsonResponse({
+            outcome: "PROCESSED",
+            operationId: "sim-op-1",
+            identityId: "22222222-2222-2222-2222-222222222299",
+            tenantId: TENANT_ID,
+            employeeCode: "NV9999",
+            issuer: "https://sso.company.vn/realms/acme-vn",
+            subject: "sub-9999",
+            status: "ACTIVE",
+            sourceVersion: 1,
+            outboxEventId: "evt-sim-1"
+          })
+        );
+      }
+      return Promise.resolve(jsonResponse([]));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const user = userEvent.setup();
+    const { unmount } = render(<AuditDlqPage locale="en" />);
+
+    await waitFor(() => {
+      expect(screen.getByText("evt-fail-01")).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByTestId("retry-outbox-btn-evt-fail-01"));
+    await waitFor(() => {
+      expect(
+        fetchMock.mock.calls.some(([url]) => String(url).includes("/api/v1/admin/outbox/evt-fail-01/retry"))
+      ).toBe(true);
+    });
+
+    unmount();
+
+    render(<HrmSimulatorPage locale="en" />);
+    await user.clear(screen.getByLabelText(/Tenant Slug/i));
+    await user.type(screen.getByLabelText(/Tenant Slug/i), "acme-vn");
+    await user.clear(screen.getByLabelText(/Employee Code/i));
+    await user.type(screen.getByLabelText(/Employee Code/i), "NV9999");
+    await user.click(screen.getByTestId("hrm-simulate-submit"));
+
+    await waitFor(() => {
+      expect(screen.getByText(/PROCESSED/)).toBeInTheDocument();
+    });
+  });
+});
