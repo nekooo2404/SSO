@@ -57,7 +57,7 @@
    ```
 4. **Chặn dải IP/ASN tấn công ở WAF / Ingress `denylist-source-range`** nếu nguồn tấn công phân tán vượt giới hạn per-IP:
    ```bash
-   kubectl -n enterprise-sso annotate ingress enterprise-sso-keycloak-login \
+   kubectl -n enterprise-sso annotate ingress enterprise-sso-login \
      nginx.ingress.kubernetes.io/denylist-source-range="<ATTACKER_CIDR_1>,<ATTACKER_CIDR_2>" --overwrite
    ```
 5. **Mở khóa cho nạn nhân hợp lệ bị khóa nhầm (chỉ sau khi xác minh danh tính):**
@@ -115,8 +115,8 @@ Alert này có `for: 0m` (kích hoạt tức thì ngay khi `sso_probe_ssrf_block
 
 1. Kiểm tra `audit_logs` và log `management-api` đối với `/api/v1/hrm/identity-events` (tìm các mã `401` sai HMAC, `400` batch > 500, hoặc `429` vượt `300 events/min`).
 2. Nếu nghi ngờ lộ HRM OAuth2 client secret hoặc HMAC signing key:
-   - Vô hiệu hóa tạm client `hrm-sync` trên realm `platform` trong Keycloak.
-   - Xoay cả hai bí mật trong Vault (`secret/sso/platform/hrm-sync` và `secret/sso/hrm/hmac`), cập nhật phía HRM, rồi kích hoạt lại client.
+   - Vô hiệu hóa tạm client `hrm-sync-client` trên realm `platform` trong Keycloak.
+   - Xoay bí mật trong Vault: cập nhật cả đường dẫn dev/compose (`secret/sso/platform/hrm-sync` và `secret/sso/hrm/hmac`) và đường dẫn K8s External Secrets Operator (`secret/sso/management-api/hrm`), đồng bộ ExternalSecret, cập nhật phía HRM, rồi kích hoạt lại client `hrm-sync-client`.
 
 ---
 
@@ -198,10 +198,10 @@ Chỉ sử dụng khi toàn bộ quy trình `platform` realm / `management-api` 
 
 - **Gỡ bỏ IP denylist tạm thời sau khi đợt tấn công kết thúc:**
   ```bash
-  kubectl -n enterprise-sso annotate ingress enterprise-sso-keycloak-login \
+  kubectl -n enterprise-sso annotate ingress enterprise-sso-login \
     nginx.ingress.kubernetes.io/denylist-source-range-
   ```
-- **Khôi phục client `hrm-sync` sau khi xoay xong secret:** bật lại `enabled=true` trên Keycloak và xác nhận HRM đồng bộ lại qua `Idempotency-Key` không mất sự kiện.
+- **Khôi phục client `hrm-sync-client` sau khi xoay xong secret:** bật lại `enabled=true` trên Keycloak và xác nhận HRM đồng bộ lại qua `Idempotency-Key` không mất sự kiện.
 - **Lưu ý không rollback:** Không bao giờ quay về client secret, HMAC key hoặc mật khẩu break-glass `master` đã bị nghi lộ.
 
 ---

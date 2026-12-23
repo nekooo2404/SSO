@@ -69,7 +69,15 @@ Keycloak chạy 3 replicas (`start --optimized`, `KC_CACHE=ispn`, `KC_CACHE_STAC
    ```
 2. **Xác minh 2 pod còn lại vẫn phục vụ bình thường và các ứng dụng API vẫn trả `200 OK` nhờ JWKS cache (H21):**
    ```bash
-   kubectl -n enterprise-sso exec deploy/enterprise-sso-keycloak -- curl -sf http://127.0.0.1:9000/health/ready
+   # Keycloak 26 (UBI9-micro) không cài sẵn curl; kiểm tra qua port-forward (hoặc bash /dev/tcp)
+   kubectl -n enterprise-sso port-forward svc/enterprise-sso-keycloak 9000:9000 &
+   PF_PID=$!
+   curl -sf http://127.0.0.1:9000/health/ready
+   kill "$PF_PID"
+
+   # Hoặc kiểm tra nội bộ không cần port-forward bằng bash /dev/tcp:
+   kubectl -n enterprise-sso exec deploy/enterprise-sso-keycloak -- \
+     bash -c 'exec 3<>/dev/tcp/127.0.0.1/9000; printf "GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n" >&3; cat <&3'
    ```
 3. **Nếu 1 pod kẹt `CrashLoopBackOff` / OOMKilled / không thể join `jdbc-ping`:**
    - Kiểm tra kết nối PostgreSQL `keycloak` DB và bảng `JGROUPSPING`.

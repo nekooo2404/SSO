@@ -24,11 +24,17 @@ Trước khi thực hiện xoay khóa (key rotation), operator bắt buộc ki�
 1. **Xác nhận sức khỏe Keycloak & endpoint JWKS (`/certs`) và metrics (`:9000/metrics`, `/actuator/prometheus`):**
    ```bash
    # Kubernetes (Single-Cluster 3-Node HA, namespace enterprise-sso)
+   # Lưu ý: image Keycloak 26 (UBI9-micro) không cài sẵn curl; dùng port-forward từ máy operator (hoặc bash /dev/tcp)
    kubectl -n enterprise-sso get pods -l app.kubernetes.io/component=keycloak
+   kubectl -n enterprise-sso port-forward svc/enterprise-sso-keycloak 9000:9000 &
+   PF_PID=$!
+   curl -sf http://127.0.0.1:9000/health/ready
+   curl -sf http://127.0.0.1:9000/metrics | grep 'http_server_requests_seconds_count.*certs'
+   kill "$PF_PID"
+
+   # Hoặc kiểm tra trực tiếp không cần port-forward bằng bash /dev/tcp (giống docker-compose.yml):
    kubectl -n enterprise-sso exec deploy/enterprise-sso-keycloak -- \
-     curl -sf http://127.0.0.1:9000/health/ready
-   kubectl -n enterprise-sso exec deploy/enterprise-sso-keycloak -- \
-     curl -sf http://127.0.0.1:9000/metrics | grep 'http_server_requests_seconds_count.*certs'
+     bash -c 'exec 3<>/dev/tcp/127.0.0.1/9000; printf "GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n" >&3; cat <&3'
 
    # Local Docker Compose / Staging
    curl -sk -H "Host: login.sso.local" https://localhost/realms/cty-b/protocol/openid-connect/certs | jq '.keys[] | {kid, alg, use, kty}'
@@ -111,7 +117,7 @@ Lưu lại `OLD_KID` (`kid1`) và `OLD_COMPONENT_ID` (`providerId` của khóa c
         \"enabled\": [\"true\"],
         \"active\": [\"true\"],
         \"algorithm\": [\"ES256\"],
-        \"ellipticCurveKey\": [\"P-256\"]
+        \"ecdsaEllipticCurveKey\": [\"P-256\"]
       }
     }"
   ```

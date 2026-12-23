@@ -96,23 +96,28 @@
    - **Trường hợp 2 — Poison-Pill (JSON sai định dạng, schema mismatch, lỗi logic ở app):**
      - Ghi lại `event_id`, `tenant_slug`, `event_type`, `payload` vào incident ticket.
      - Sửa lỗi hoặc deploy hotfix cho ứng dụng đích TRƯỚC khi replay; tuyệt đối không replay mù gây vòng lặp vô hạn.
-3. **Replay an toàn & idempotent về `sso.lifecycle.exchange` (hoặc qua Management API):**
-   - **Cách ưu tiên — Replay từ nguồn chuẩn (`management-api` / Admin Portal):**
-     Mọi ứng dụng xử lý idempotent theo `event_id` + `event_version` (`crm_processed_events` / `sso_processed_events`), nên retry qua `management-api` là an toàn nhất:
+3. **Replay an toàn & idempotent — Phân tách rõ 2 trường hợp (DB `FAILED` vs Broker `sso.lifecycle.dlq`):**
+   - **(a) Bản ghi `outbox_events.status = 'FAILED'` (lỗi publish lên RabbitMQ từ `sso-worker`):**
+     - Chỉ áp dụng cho các dòng `outbox_events` có `status = 'FAILED'` (lưu ý: `AuditAndOutboxController` trả **`409 Conflict`** nếu gọi `/retry` cho bản ghi đã ở trạng thái `PUBLISHED`).
      - Trên **Admin Portal** (`https://admin.sso.local`): mở tab **Audit & Outbox / DLQ**, lọc theo `status=FAILED` hoặc `eventId`, nhấn nút **Retry**.
      - Hoặc gọi trực tiếp API (với token Global/Tenant Admin hợp lệ):
        ```bash
        curl -sk -X POST "https://admin.sso.local/api/v1/admin/outbox/${EVENT_ID}/retry" \
          -H "Authorization: Bearer $ADMIN_TOKEN"
        ```
-     - Sau khi xác nhận `event_deliveries.status = 'ACKED'` cho toàn bộ app đích, mới gỡ tin nhắn tương ứng khỏi `sso.lifecycle.dlq` bằng `ackmode: ack_requeue_false` theo đúng số lượng đã đối soát.
-   - **Hoặc dùng RabbitMQ Shovel plugin (khi có hàng loạt tin nhắn transient trong `sso.lifecycle.dlq`):**
-     ```bash
-     # Kubernetes (namespace sso-data) — tạo dynamic shovel đẩy lại từ sso.lifecycle.dlq về sso.lifecycle.exchange
-     kubectl -n sso-data exec sso-rabbitmq-server-0 -- \
-       rabbitmqctl set_parameter shovel replay-dlq-temp \
-       '{"src-protocol":"amqp091","src-uri":"amqp://","src-queue":"sso.lifecycle.dlq","dest-protocol":"amqp091","dest-uri":"amqp://","dest-exchange":"sso.lifecycle.exchange","delete-after":"queue-length"}'
-     ```
+   - **(b) Tin nhắn nằm trong RabbitMQ `sso.lifecycle.dlq` (Consumer NACK/reject — `outbox_events.status` thường đã là `PUBLISHED`):**
+     Mọi ứng dụng xử lý idempotent theo `event_id` + `event_version` (`crm_processed_events` / `sso_processed_events`). Có 2 cách replay an toàn về `sso.lifecycle.exchange`:
+     - **Cách 1 — RabbitMQ Shovel plugin (khuyến nghị cho hàng loạt tin nhắn transient trong `sso.lifecycle.dlq`):**
+       > **Điều kiện tiên quyết:** `rabbitmq_shovel` không được bật mặc định trong `infra/k8s/dependencies/rabbitmq-cluster.yaml`. Trước khi tạo dynamic shovel, phải bật plugin (`rabbitmq-plugins enable rabbitmq_shovel` trên broker hoặc bổ sung `rabbitmq_shovel` vào `spec.rabbitmq.additionalPlugins` của `RabbitmqCluster`).
+       ```bash
+       # Kubernetes (namespace sso-data) — bật plugin rabbitmq_shovel (nếu chưa có trong additionalPlugins) và tạo dynamic shovel
+       kubectl -n sso-data exec sso-rabbitmq-server-0 -- rabbitmq-plugins enable rabbitmq_shovel
+       kubectl -n sso-data exec sso-rabbitmq-server-0 -- \
+         rabbitmqctl set_parameter shovel replay-dlq-temp \
+         '{"src-protocol":"amqp091","src-uri":"amqp://","src-queue":"sso.lifecycle.dlq","dest-protocol":"amqp091","dest-uri":"amqp://","dest-exchange":"sso.lifecycle.exchange","delete-after":"queue-length"}'
+       ```
+     - **Cách 2 — Republish thủ công có chọn lọc về `sso.lifecycle.exchange` (khi không bật `rabbitmq_shovel` hoặc cần lọc từng bản ghi):**
+       Lấy tin nhắn bằng `/api/queues/%2F/sso.lifecycle.dlq/get` (`ackmode: ack_requeue_false`), sau đó gọi `POST /api/exchanges/%2F/sso.lifecycle.exchange/publish` với **đúng `routing_key` gốc** (ví dụ `cty-b.USER_DISABLED`) và **giữ nguyên toàn bộ `properties` (`headers`, `message_id`, `content_type`, `delivery_mode`) và `payload_encoding`**, sau đó xác nhận `routed == true` và `event_deliveries.status = 'ACKED'`.
 
 ### 3B. Xử lý `event_deliveries` kẹt `PENDING` (Alert: `OutboxDeliveryLagOver60s` / `OutboxPendingBacklogHigh`)
 
