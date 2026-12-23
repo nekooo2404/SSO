@@ -1,0 +1,176 @@
+{{- $name := include "enterprise-sso.componentName" (dict "root" . "component" "management-api") }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "enterprise-sso.labels" . | nindent 4 }}
+    app.kubernetes.io/component: management-api
+spec:
+  replicas: {{ .Values.managementApi.replicas }}
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      {{- include "enterprise-sso.selectorLabels" (dict "root" . "component" "management-api") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "enterprise-sso.labels" . | nindent 8 }}
+        {{- include "enterprise-sso.selectorLabels" (dict "root" . "component" "management-api") | nindent 8 }}
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: {{ .Values.managementApi.port | quote }}
+        prometheus.io/path: "/actuator/prometheus"
+    spec:
+      serviceAccountName: {{ $name }}
+      automountServiceAccountToken: {{ .Values.serviceAccounts.automountServiceAccountToken }}
+      {{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.managementApi.podSecurityContext | nindent 8 }}
+      topologySpreadConstraints:
+        {{- include "enterprise-sso.topologySpreadConstraints" (dict "root" . "component" "management-api") | nindent 8 }}
+      containers:
+        - name: management-api
+          image: "{{ .Values.managementApi.image.repository }}:{{ .Values.managementApi.image.tag }}"
+          imagePullPolicy: {{ .Values.global.imagePullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.managementApi.port }}
+              protocol: TCP
+          env:
+            {{- range $key := keys .Values.managementApi.env | sortAlpha }}
+            - name: {{ $key }}
+              value: {{ index $.Values.managementApi.env $key | quote }}
+            {{- end }}
+            - name: MGMT_DB_USER
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.managementApi.secrets.dbSecretName }}
+                  key: username
+            - name: MGMT_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.managementApi.secrets.dbSecretName }}
+                  key: password
+            - name: VAULT_ROLE_ID
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.managementApi.secrets.vaultAppRoleSecretName }}
+                  key: role-id
+            - name: VAULT_SECRET_ID
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.managementApi.secrets.vaultAppRoleSecretName }}
+                  key: secret-id
+            - name: SSO_HRM_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.managementApi.secrets.hrmSecretName }}
+                  key: client-id
+            - name: SSO_HRM_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.managementApi.secrets.hrmSecretName }}
+                  key: client-secret
+          securityContext:
+            {{- toYaml .Values.managementApi.containerSecurityContext | nindent 12 }}
+          resources:
+            {{- toYaml .Values.managementApi.resources | nindent 12 }}
+          startupProbe:
+            httpGet:
+              path: /actuator/health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 24
+          readinessProbe:
+            httpGet:
+              path: /actuator/health
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /actuator/health
+              port: http
+            periodSeconds: 15
+            timeoutSeconds: 3
+            failureThreshold: 3
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "enterprise-sso.labels" . | nindent 4 }}
+    app.kubernetes.io/component: management-api
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "enterprise-sso.selectorLabels" (dict "root" . "component" "management-api") | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ .Values.managementApi.port }}
+      targetPort: http
+      protocol: TCP
+{{- if .Values.managementApi.pdb.enabled }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "enterprise-sso.labels" . | nindent 4 }}
+    app.kubernetes.io/component: management-api
+spec:
+  minAvailable: {{ .Values.managementApi.pdb.minAvailable }}
+  selector:
+    matchLabels:
+      {{- include "enterprise-sso.selectorLabels" (dict "root" . "component" "management-api") | nindent 6 }}
+{{- end }}
+{{- if .Values.managementApi.hpa.enabled }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "enterprise-sso.labels" . | nindent 4 }}
+    app.kubernetes.io/component: management-api
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ $name }}
+  minReplicas: {{ .Values.managementApi.hpa.minReplicas }}
+  maxReplicas: {{ .Values.managementApi.hpa.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ .Values.managementApi.hpa.targetCPUUtilizationPercentage }}
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: {{ .Values.managementApi.hpa.targetMemoryUtilizationPercentage }}
+{{- end }}
