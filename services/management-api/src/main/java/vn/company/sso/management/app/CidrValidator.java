@@ -71,7 +71,7 @@ public class CidrValidator {
                                 + " (got " + rawCidr + ")"
                 );
             }
-            rejectBlockedIpv6Range(ipv6Bytes, rawCidr);
+            rejectBlockedIpv6Range(ipv6Bytes, prefix, rawCidr);
         } else {
             byte[] ipv4Bytes = parseIpv4LiteralBytes(ipPart, rawCidr);
             if (prefix < MIN_IPV4_PREFIX || prefix > MAX_IPV4_PREFIX) {
@@ -80,7 +80,7 @@ public class CidrValidator {
                                 + " (got " + rawCidr + ")"
                 );
             }
-            rejectBlockedIpv4Range(ipv4Bytes, rawCidr);
+            rejectBlockedIpv4Range(ipv4Bytes, prefix, rawCidr);
         }
     }
 
@@ -230,59 +230,101 @@ public class CidrValidator {
         return groups;
     }
 
-    private void rejectBlockedIpv4Range(byte[] b, String rawCidr) {
-        int b0 = b[0] & 0xFF;
-        int b1 = b[1] & 0xFF;
-        int b2 = b[2] & 0xFF;
-        int b3 = b[3] & 0xFF;
-        if (b0 == 127) {
+    private static final byte[] IPV4_UNSPECIFIED = new byte[]{0, 0, 0, 0};
+    private static final byte[] IPV4_CGNAT = new byte[]{100, 64, 0, 0};
+    private static final byte[] IPV4_LOOPBACK = new byte[]{127, 0, 0, 0};
+    private static final byte[] IPV4_LINK_LOCAL = new byte[]{(byte) 169, (byte) 254, 0, 0};
+    private static final byte[] IPV4_MULTICAST = new byte[]{(byte) 224, 0, 0, 0};
+    private static final byte[] IPV4_RESERVED = new byte[]{(byte) 240, 0, 0, 0};
+
+    private static final byte[] IPV6_ZERO_96 = new byte[16];
+    private static final byte[] IPV6_V4_MAPPED_96 = new byte[]{
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (byte) 0xFF, (byte) 0xFF, 0, 0, 0, 0
+    };
+    private static final byte[] IPV6_LINK_LOCAL = new byte[]{(byte) 0xFE, (byte) 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    private static final byte[] IPV6_ULA = new byte[]{(byte) 0xFC, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    private static final byte[] IPV6_MULTICAST = new byte[]{(byte) 0xFF, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+
+    private void rejectBlockedIpv4Range(byte[] rawBytes, int prefix, String rawCidr) {
+        byte[] masked = maskToPrefix(rawBytes, prefix);
+        if (cidrsOverlap(masked, prefix, IPV4_LOOPBACK, 8)) {
             throw new IllegalArgumentException("CIDR is in blocked SSRF loopback range (127.0.0.0/8): " + rawCidr);
         }
-        if (b0 == 169 && b1 == 254) {
+        if (cidrsOverlap(masked, prefix, IPV4_LINK_LOCAL, 16)) {
             throw new IllegalArgumentException("CIDR is in blocked SSRF link-local/metadata range (169.254.0.0/16): " + rawCidr);
         }
-        if ((b0 & 0xF0) == 0xE0) {
-            throw new IllegalArgumentException("CIDR is in blocked SSRF multicast range (224.0.0.0/4): " + rawCidr);
-        }
-        if (b0 == 0) {
+        if (cidrsOverlap(masked, prefix, IPV4_UNSPECIFIED, 8)) {
             throw new IllegalArgumentException("CIDR is in blocked SSRF unspecified range (0.0.0.0/8): " + rawCidr);
         }
-        if (b0 == 255 && b1 == 255 && b2 == 255 && b3 == 255) {
-            throw new IllegalArgumentException("CIDR is in blocked SSRF broadcast range: " + rawCidr);
+        if (cidrsOverlap(masked, prefix, IPV4_CGNAT, 10)) {
+            throw new IllegalArgumentException("CIDR is in blocked SSRF shared/CGNAT range (100.64.0.0/10): " + rawCidr);
+        }
+        if (cidrsOverlap(masked, prefix, IPV4_MULTICAST, 4)) {
+            throw new IllegalArgumentException("CIDR is in blocked SSRF multicast range (224.0.0.0/4): " + rawCidr);
+        }
+        if (cidrsOverlap(masked, prefix, IPV4_RESERVED, 4)) {
+            throw new IllegalArgumentException("CIDR is in blocked SSRF reserved/broadcast range (240.0.0.0/4): " + rawCidr);
         }
     }
 
-    private void rejectBlockedIpv6Range(byte[] b, String rawCidr) {
-        boolean first15Zero = true;
-        for (int i = 0; i < 15; i++) {
-            if (b[i] != 0) {
-                first15Zero = false;
-                break;
-            }
+    private void rejectBlockedIpv6Range(byte[] rawBytes, int prefix, String rawCidr) {
+        byte[] masked = maskToPrefix(rawBytes, prefix);
+
+        // Reject any CIDR overlapping ::/96 (covers ::/128, ::1/128, IPv4-compatible ::a.b.c.d, and broad zero-prefixes like ::2/64 or ::1:0/48)
+        if (cidrsOverlap(masked, prefix, IPV6_ZERO_96, 96)) {
+            throw new IllegalArgumentException(
+                    "CIDR overlaps blocked SSRF IPv6 loopback/unspecified/IPv4-compatible range (::/96): " + rawCidr
+            );
         }
-        if (first15Zero && (b[15] == 0 || b[15] == 1)) {
-            throw new IllegalArgumentException("CIDR is in blocked SSRF IPv6 loopback/unspecified range: " + rawCidr);
-        }
-        int b0 = b[0] & 0xFF;
-        int b1 = b[1] & 0xFF;
-        if (b0 == 0xFE && (b1 & 0xC0) == 0x80) {
+        if (cidrsOverlap(masked, prefix, IPV6_LINK_LOCAL, 10)) {
             throw new IllegalArgumentException("CIDR is in blocked SSRF IPv6 link-local range (fe80::/10): " + rawCidr);
         }
-        if ((b0 & 0xFE) == 0xFC) {
+        if (cidrsOverlap(masked, prefix, IPV6_ULA, 7)) {
             throw new IllegalArgumentException("CIDR is in blocked SSRF IPv6 unique-local range (fc00::/7): " + rawCidr);
         }
-        if (b0 == 0xFF) {
+        if (cidrsOverlap(masked, prefix, IPV6_MULTICAST, 8)) {
             throw new IllegalArgumentException("CIDR is in blocked SSRF IPv6 multicast range (ff00::/8): " + rawCidr);
         }
-        boolean isIpv4Mapped = true;
-        for (int i = 0; i < 10; i++) {
-            if (b[i] != 0) {
-                isIpv4Mapped = false;
-                break;
+        if (cidrsOverlap(masked, prefix, IPV6_V4_MAPPED_96, 96)) {
+            int minIpv4MappedPrefix = 96 + MIN_IPV4_PREFIX; // /112 == IPv4 /16
+            if (prefix < minIpv4MappedPrefix) {
+                throw new IllegalArgumentException(
+                        "IPv4-mapped IPv6 CIDR prefix must be between /" + minIpv4MappedPrefix
+                                + " and /128 (got " + rawCidr + ")"
+                );
+            }
+            byte[] mappedIpv4 = java.util.Arrays.copyOfRange(masked, 12, 16);
+            rejectBlockedIpv4Range(mappedIpv4, prefix - 96, rawCidr);
+        }
+    }
+
+    private static byte[] maskToPrefix(byte[] addr, int prefixBits) {
+        byte[] masked = new byte[addr.length];
+        int fullBytes = prefixBits / 8;
+        int remBits = prefixBits % 8;
+        if (fullBytes > 0) {
+            System.arraycopy(addr, 0, masked, 0, Math.min(fullBytes, addr.length));
+        }
+        if (remBits > 0 && fullBytes < addr.length) {
+            int mask = (0xFF << (8 - remBits)) & 0xFF;
+            masked[fullBytes] = (byte) (addr[fullBytes] & mask);
+        }
+        return masked;
+    }
+
+    private static boolean cidrsOverlap(byte[] a, int prefixA, byte[] b, int prefixB) {
+        int commonBits = Math.min(prefixA, prefixB);
+        int fullBytes = commonBits / 8;
+        int remBits = commonBits % 8;
+        for (int i = 0; i < fullBytes; i++) {
+            if (a[i] != b[i]) {
+                return false;
             }
         }
-        if (isIpv4Mapped && (b[10] & 0xFF) == 0xFF && (b[11] & 0xFF) == 0xFF) {
-            rejectBlockedIpv4Range(java.util.Arrays.copyOfRange(b, 12, 16), rawCidr);
+        if (remBits > 0) {
+            int mask = (0xFF << (8 - remBits)) & 0xFF;
+            return (a[fullBytes] & mask) == (b[fullBytes] & mask);
         }
+        return true;
     }
 }

@@ -867,7 +867,9 @@ VALUES ('link-p4-$runRand', '$userIss', '$userSub', '$qsystemUserId', 'cty-b', 1
     $algNoneHdrB64 = ConvertTo-Base64Url ($utf8NoBom.GetBytes('{"alg":"none","typ":"JWT"}'))
     $algNoneCrm = "$algNoneHdrB64.$crmPayloadB64."
     $algNoneQsys = "$algNoneHdrB64.$qsysPayloadB64."
-    Assert-Equal "A1.1 alg=none rejected with 401 on demo-crm" (Invoke-FastHttp -Url "$httpsBase/api/customers" -HostHeader $crmHost -BearerToken $algNoneCrm).Status 401
+    $a11Crm = Invoke-FastHttp -Url "$httpsBase/api/customers" -HostHeader $crmHost -BearerToken $algNoneCrm
+    Assert-Equal "A1.1 alg=none rejected with 401 on demo-crm" $a11Crm.Status 401
+    Assert-Equal "A1.1 alg=none demo-crm error code is UNSUPPORTED_TOKEN_TYPE" ([string]$a11Crm.Json.error) "UNSUPPORTED_TOKEN_TYPE"
     Assert-Equal "A1.1 alg=none rejected with 401 on QSystem" (Invoke-FastHttp -Url "$httpsBase/api/v1/auth/sso/verify-bearer" -HostHeader $qsystemHost -BearerToken $algNoneQsys).Status 401
 
     # A1.2 HS256 algorithm confusion signed using live RSA public key SPKI DER bytes
@@ -880,7 +882,9 @@ VALUES ('link-p4-$runRand', '$userIss', '$userSub', '$qsystemUserId', 'cty-b', 1
     [byte[]]$hs256MacCrm = Compute-HmacSha256Bytes -KeyBytes $spkiDer -PayloadBytes ($utf8NoBom.GetBytes($hs256InputCrm))
     $hs256SigCrm = ConvertTo-Base64Url $hs256MacCrm
     $hs256TokenCrm = "$hs256InputCrm.$hs256SigCrm"
-    Assert-Equal "A1.2 HS256-with-RSA-pubkey rejected with 401 on demo-crm" (Invoke-FastHttp -Url "$httpsBase/api/customers" -HostHeader $crmHost -BearerToken $hs256TokenCrm).Status 401
+    $a12Crm = Invoke-FastHttp -Url "$httpsBase/api/customers" -HostHeader $crmHost -BearerToken $hs256TokenCrm
+    Assert-Equal "A1.2 HS256-with-RSA-pubkey rejected with 401 on demo-crm" $a12Crm.Status 401
+    Assert-Equal "A1.2 HS256-with-RSA-pubkey demo-crm error code is DISALLOWED_ALGORITHM" ([string]$a12Crm.Json.error) "DISALLOWED_ALGORITHM"
 
     $hs256InputQsys = "$hs256HdrB64.$qsysPayloadB64"
     [byte[]]$hs256MacQsys = Compute-HmacSha256Bytes -KeyBytes $spkiDer -PayloadBytes ($utf8NoBom.GetBytes($hs256InputQsys))
@@ -892,7 +896,9 @@ VALUES ('link-p4-$runRand', '$userIss', '$userSub', '$qsystemUserId', 'cty-b', 1
     $tamperedPayloadObj.sub = "sub-tampered-attacker"
     $tamperedPayloadB64 = ConvertTo-Base64Url ($utf8NoBom.GetBytes(($tamperedPayloadObj | ConvertTo-Json -Compress -Depth 6)))
     $tamperedToken = "$($crmParts[0]).$tamperedPayloadB64.$($crmParts[2])"
-    Assert-Equal "A1.3 Tampered payload with original RS256 sig rejected with 401 on demo-crm" (Invoke-FastHttp -Url "$httpsBase/api/customers" -HostHeader $crmHost -BearerToken $tamperedToken).Status 401
+    $a13Crm = Invoke-FastHttp -Url "$httpsBase/api/customers" -HostHeader $crmHost -BearerToken $tamperedToken
+    Assert-Equal "A1.3 Tampered payload with original RS256 sig rejected with 401 on demo-crm" $a13Crm.Status 401
+    Assert-Equal "A1.3 Tampered payload demo-crm error code is INVALID_SIGNATURE" ([string]$a13Crm.Json.error) "INVALID_SIGNATURE"
 
     # A1.4 Untrusted jku header signed by attacker RSA key
     $attackerRsa = New-Object System.Security.Cryptography.RSACryptoServiceProvider(2048)
@@ -901,16 +907,22 @@ VALUES ('link-p4-$runRand', '$userIss', '$userSub', '$qsystemUserId', 'cty-b', 1
         $jkuJwt = New-LocalRs256Jwt -Rsa $attackerRsa `
             -HeaderObj @{ alg = "RS256"; kid = $rsaJwk.kid; jku = "https://evil.attacker.invalid/jwks.json"; typ = "JWT" } `
             -PayloadObj @{ iss = "https://login.sso.local/realms/cty-b"; sub = $userSub; aud = "demo-crm"; iat = $nowEpoch; exp = ($nowEpoch + 300); jti = "jti-jku-$runRand" }
-        Assert-Equal "A1.4 Untrusted jku header rejected with 401 on demo-crm" (Invoke-FastHttp -Url "$httpsBase/api/customers" -HostHeader $crmHost -BearerToken $jkuJwt).Status 401
+        $a14Crm = Invoke-FastHttp -Url "$httpsBase/api/customers" -HostHeader $crmHost -BearerToken $jkuJwt
+        Assert-Equal "A1.4 Untrusted jku header rejected with 401 on demo-crm" $a14Crm.Status 401
+        Assert-Equal "A1.4 Untrusted jku header demo-crm error code is INVALID_SIGNATURE" ([string]$a14Crm.Json.error) "INVALID_SIGNATURE"
 
         # A1.5 Cross-realm iss (real RS256 token from platform realm with aud=demo-crm)
         $crossRealmObj = Mint-RealKeycloakSignedJwt -MasterToken $masterToken -Realm "platform" -HelperClientId "e2e-p4-cross-realm" -TargetAudience "demo-crm" -Subject $userSub
         $mintedSecretsToAudit.Add($crossRealmObj.Secret)
-        Assert-Equal "A1.5 Cross-realm platform iss rejected with 401 on demo-crm" (Invoke-FastHttp -Url "$httpsBase/api/customers" -HostHeader $crmHost -BearerToken $crossRealmObj.Token).Status 401
+        $a15Crm = Invoke-FastHttp -Url "$httpsBase/api/customers" -HostHeader $crmHost -BearerToken $crossRealmObj.Token
+        Assert-Equal "A1.5 Cross-realm platform iss rejected with 401 on demo-crm" $a15Crm.Status 401
+        Assert-Equal "A1.5 Cross-realm platform iss demo-crm error code is UNTRUSTED_ISSUER" ([string]$a15Crm.Json.error) "UNTRUSTED_ISSUER"
         Assert-Equal "A1.5 Cross-realm platform iss rejected with 401 on QSystem" (Invoke-FastHttp -Url "$httpsBase/api/v1/auth/sso/verify-bearer" -HostHeader $qsystemHost -BearerToken $crossRealmObj.Token).Status 401
 
         # A1.6 Cross-app aud (demo-crm <-> QSystem)
-        Assert-Equal "A1.6 Cross-app aud (qsystem token -> demo-crm) rejected with 401" (Invoke-FastHttp -Url "$httpsBase/api/customers" -HostHeader $crmHost -BearerToken $qsysUserToken).Status 401
+        $a16Crm = Invoke-FastHttp -Url "$httpsBase/api/customers" -HostHeader $crmHost -BearerToken $qsysUserToken
+        Assert-Equal "A1.6 Cross-app aud (qsystem token -> demo-crm) rejected with 401" $a16Crm.Status 401
+        Assert-Equal "A1.6 Cross-app aud demo-crm error code is INVALID_AUDIENCE" ([string]$a16Crm.Json.error) "INVALID_AUDIENCE"
         Assert-Equal "A1.6 Cross-app aud (demo-crm token -> QSystem) rejected with 401" (Invoke-FastHttp -Url "$httpsBase/api/v1/auth/sso/verify-bearer" -HostHeader $qsystemHost -BearerToken $crmUserToken).Status 401
 
         # A1.7 Genuine Keycloak-signed RS256 ID Token (typ=ID, aud includes demo-crm & qsystem-pilot) rejected as Bearer -> 401
@@ -956,19 +968,25 @@ VALUES ('link-p4-$runRand', '$userIss', '$userSub', '$qsystemUserId', 'cty-b', 1
         Assert-True "A1.7 Obtained genuine Keycloak RS256 ID Token" (-not [string]::IsNullOrEmpty($realIdToken)) "HTTP=$($idTokResp.Status)"
         $idTokPayload = Decode-JwtPart ($realIdToken.Split(".")[1])
         Assert-Equal "A1.7 Genuine ID Token has typ=ID" $idTokPayload.typ "ID"
-        Assert-Equal "A1.7 Genuine ID Token rejected as Bearer with 401 on demo-crm" (Invoke-FastHttp -Url "$httpsBase/api/customers" -HostHeader $crmHost -BearerToken $realIdToken).Status 401
+        $a17Crm = Invoke-FastHttp -Url "$httpsBase/api/customers" -HostHeader $crmHost -BearerToken $realIdToken
+        Assert-Equal "A1.7 Genuine ID Token rejected as Bearer with 401 on demo-crm" $a17Crm.Status 401
+        Assert-Equal "A1.7 Genuine ID Token demo-crm error code is ID_TOKEN_NOT_ALLOWED" ([string]$a17Crm.Json.error) "ID_TOKEN_NOT_ALLOWED"
         Assert-Equal "A1.7 Genuine ID Token rejected as Bearer with 401 on QSystem" (Invoke-FastHttp -Url "$httpsBase/api/v1/auth/sso/verify-bearer" -HostHeader $qsystemHost -BearerToken $realIdToken).Status 401
 
         # A1.8 RFC 8962 logout_token as Bearer
         $bclTokObj = Mint-RealKeycloakSignedJwt -MasterToken $masterToken -Realm "cty-b" -HelperClientId "e2e-p4-tok-bcl" -TargetAudience "demo-crm" -Subject $userSub -SessionId $e2eSid -AsBackchannelLogoutToken
         $mintedSecretsToAudit.Add($bclTokObj.Secret)
-        Assert-Equal "A1.8 RFC 8962 logout_token rejected as Bearer with 401 on demo-crm" (Invoke-FastHttp -Url "$httpsBase/api/customers" -HostHeader $crmHost -BearerToken $bclTokObj.Token).Status 401
+        $a18Crm = Invoke-FastHttp -Url "$httpsBase/api/customers" -HostHeader $crmHost -BearerToken $bclTokObj.Token
+        Assert-Equal "A1.8 RFC 8962 logout_token rejected as Bearer with 401 on demo-crm" $a18Crm.Status 401
+        Assert-Equal "A1.8 RFC 8962 logout_token demo-crm error code is LOGOUT_TOKEN_NOT_ALLOWED" ([string]$a18Crm.Json.error) "LOGOUT_TOKEN_NOT_ALLOWED"
 
         # A1.9 Expired JWT (exp = now - 120s, past 30s clock skew)
         $expiredJwt = New-LocalRs256Jwt -Rsa $attackerRsa `
             -HeaderObj @{ alg = "RS256"; kid = $rsaJwk.kid; typ = "JWT" } `
             -PayloadObj @{ iss = "https://login.sso.local/realms/cty-b"; sub = $userSub; aud = "demo-crm"; iat = ($nowEpoch - 400); exp = ($nowEpoch - 120); jti = "jti-exp-$runRand" }
-        Assert-Equal "A1.9 Expired JWT rejected with 401 on demo-crm" (Invoke-FastHttp -Url "$httpsBase/api/customers" -HostHeader $crmHost -BearerToken $expiredJwt).Status 401
+        $a19Crm = Invoke-FastHttp -Url "$httpsBase/api/customers" -HostHeader $crmHost -BearerToken $expiredJwt
+        Assert-Equal "A1.9 Expired JWT rejected with 401 on demo-crm" $a19Crm.Status 401
+        Assert-Equal "A1.9 Expired JWT demo-crm error code is TOKEN_EXPIRED" ([string]$a19Crm.Json.error) "TOKEN_EXPIRED"
 
         # A1.10 500 unknown-kid burst against live demo-crm -> all 401, 0 5xx, Keycloak /certs fetch delta <= 2
         $certsBefore = Get-KeycloakCertsMetricCount
@@ -1170,7 +1188,13 @@ VALUES ('link-p4-$runRand', '$userIss', '$userSub', '$qsystemUserId', 'cty-b', 1
             $code = [int]$lines[-1].Trim()
             $html = ($lines[0..($lines.Count - 2)] -join "`n")
             $msgSummary = ""
-            if ($html -match '"summary":\s*"([^"]+)"') { $msgSummary = $Matches[1] }
+            if ($html -match '"summary":\s*"([^"]+)"') {
+                $msgSummary = $Matches[1].Trim()
+            } elseif ($html -match 'class="[^"]*kc-feedback-text[^"]*"[^>]*>([^<]+)<') {
+                $msgSummary = $Matches[1].Trim()
+            } elseif ($html -match 'class="[^"]*pf-v5-c-alert__title[^"]*"[^>]*>([^<]+)<') {
+                $msgSummary = $Matches[1].Trim()
+            }
             return @{ Status = $code; Html = $html; Summary = $msgSummary }
         } finally {
             if (Test-Path $cookieFile) { Remove-Item $cookieFile -Force -ErrorAction SilentlyContinue }
@@ -1180,6 +1204,7 @@ VALUES ('link-p4-$runRand', '$userIss', '$userSub', '$qsystemUserId', 'cty-b', 1
     $fpExist = Invoke-ForgotPasswordFlow -TargetUsername "$rtrUsername@cty-b.local"
     $fpMissing = Invoke-ForgotPasswordFlow -TargetUsername "nonexistent-p4-$runRand@nowhere.invalid"
     Assert-Equal "A2.4 Forgot-Password existing vs non-existent return identical HTTP status" $fpExist.Status $fpMissing.Status
+    Assert-True "A2.4 Forgot-Password extracted non-empty neutral feedback summary" (-not [string]::IsNullOrWhiteSpace($fpExist.Summary)) "Extracted summary was empty (vacuous comparison prevented)"
     Assert-Equal "A2.4 Forgot-Password existing vs non-existent return identical neutral message summary" $fpExist.Summary $fpMissing.Summary
     Assert-True "A2.4 Forgot-Password response does not leak 'user not found' / enumeration text" `
         ($fpMissing.Html -notmatch 'User not found|does not exist|Invalid user') `

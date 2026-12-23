@@ -106,6 +106,9 @@ class GovernanceAndHrmAttackTest {
     @Autowired
     private SecretRedactor secretRedactor;
 
+    @Autowired
+    private vn.company.sso.management.app.CidrValidator cidrValidator;
+
     @MockitoBean
     private KeycloakAdminGateway keycloakAdminGateway;
 
@@ -518,6 +521,57 @@ class GovernanceAndHrmAttackTest {
                 .doesNotContain(rawJwt)
                 .doesNotContain(vaultToken)
                 .contains(SecretRedactor.REDACTED);
+    }
+
+    // Vector 11: CidrValidator admission-time IPv4/IPv6 prefix-masked SSRF range blocking
+    @Test
+    void vector11_cidrValidatorBlocksSsrfIpv4AndIpv6OverlapBypassAndAllowsValidCidrs() {
+        List<String> blockedCidrs = List.of(
+                "127.0.0.1/32",
+                "127.0.0.1/16",
+                "169.254.169.254/32",
+                "169.254.0.1/16",
+                "0.0.0.1/16",
+                "100.64.0.1/16",
+                "224.0.0.1/16",
+                "255.255.255.255/32",
+                "::1/128",
+                "::/128",
+                "::127.0.0.1/128",
+                "::169.254.169.254/128",
+                "::2/64",
+                "::2/120",
+                "::1:0/48",
+                "::ffff:10.0.0.1/96",
+                "::ffff:169.0.0.1/104",
+                "::ffff:169.254.169.254/128",
+                "::ffff:127.0.0.1/128",
+                "fc00::/48",
+                "fd12:3456::1/128",
+                "fe80::/48",
+                "ff02::/48"
+        );
+        for (String blocked : blockedCidrs) {
+            assertThatThrownBy(() -> cidrValidator.validateSingleCidr(blocked))
+                    .as("CidrValidator must reject SSRF-blocked CIDR %s", blocked)
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+
+        List<String> allowedCidrs = List.of(
+                "10.20.30.10/32",
+                "10.20.30.0/24",
+                "172.16.10.0/24",
+                "192.168.10.0/24",
+                "198.51.100.5/32",
+                "203.0.113.0/24",
+                "2001:db8:abcd::/48",
+                "2001:db8:1:2::/64",
+                "2606:4700:4700::1111/128",
+                "::ffff:10.20.30.0/120"
+        );
+        for (String allowed : allowedCidrs) {
+            cidrValidator.validateSingleCidr(allowed);
+        }
     }
 
     private TenantEntity createActiveTenant(String slug, String displayName) {
