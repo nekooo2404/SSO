@@ -5,11 +5,14 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.TransactionException;
 import org.springframework.web.filter.OncePerRequestFilter;
+import vn.company.sso.crm.observability.CrmSsoMetrics;
 import vn.company.sso.crm.service.CrmSessionRevocationService;
 import vn.company.sso.sdk.jwt.JwtValidationException;
 import vn.company.sso.sdk.jwt.OfflineJwtValidator;
@@ -28,15 +31,41 @@ public class CrmBearerAuthFilter extends OncePerRequestFilter {
     private final OfflineJwtValidator jwtValidator;
     private final CrmSessionRevocationService sessionRevocationService;
     private final ObjectMapper objectMapper;
+    private final CrmSsoMetrics crmSsoMetrics;
+
+    @Autowired
+    public CrmBearerAuthFilter(
+            OfflineJwtValidator jwtValidator,
+            CrmSessionRevocationService sessionRevocationService,
+            ObjectMapper objectMapper,
+            ObjectProvider<CrmSsoMetrics> crmSsoMetricsProvider
+    ) {
+        this(
+                jwtValidator,
+                sessionRevocationService,
+                objectMapper,
+                crmSsoMetricsProvider != null ? crmSsoMetricsProvider.getIfAvailable() : null
+        );
+    }
 
     public CrmBearerAuthFilter(
             OfflineJwtValidator jwtValidator,
             CrmSessionRevocationService sessionRevocationService,
             ObjectMapper objectMapper
     ) {
+        this(jwtValidator, sessionRevocationService, objectMapper, (CrmSsoMetrics) null);
+    }
+
+    public CrmBearerAuthFilter(
+            OfflineJwtValidator jwtValidator,
+            CrmSessionRevocationService sessionRevocationService,
+            ObjectMapper objectMapper,
+            CrmSsoMetrics crmSsoMetrics
+    ) {
         this.jwtValidator = jwtValidator;
         this.sessionRevocationService = sessionRevocationService;
         this.objectMapper = objectMapper;
+        this.crmSsoMetrics = crmSsoMetrics;
     }
 
     @Override
@@ -63,6 +92,7 @@ public class CrmBearerAuthFilter extends OncePerRequestFilter {
         try {
             VerifiedPrincipal principal = jwtValidator.validateAccessToken(authHeader);
             if (sessionRevocationService.isSessionRevoked(principal)) {
+                recordJwtRejected("SESSION_REVOKED");
                 writeError(response, HttpServletResponse.SC_UNAUTHORIZED,
                         "SESSION_REVOKED", "Session has been revoked");
                 return;
@@ -70,10 +100,18 @@ public class CrmBearerAuthFilter extends OncePerRequestFilter {
             request.setAttribute(VERIFIED_PRINCIPAL_ATTR, principal);
             filterChain.doFilter(request, response);
         } catch (JwtValidationException ex) {
+            recordJwtRejected(ex.getErrorCode());
             writeError(response, ex.getHttpStatus(), ex.getErrorCode(), ex.getMessage());
         } catch (DataAccessException | TransactionException ex) {
+            recordJwtRejected("SESSION_STORE_UNAVAILABLE");
             writeError(response, HttpServletResponse.SC_SERVICE_UNAVAILABLE,
                     "SESSION_STORE_UNAVAILABLE", "Local session revocation store is unavailable");
+        }
+    }
+
+    private void recordJwtRejected(String reason) {
+        if (crmSsoMetrics != null) {
+            crmSsoMetrics.recordJwtRejected(reason);
         }
     }
 

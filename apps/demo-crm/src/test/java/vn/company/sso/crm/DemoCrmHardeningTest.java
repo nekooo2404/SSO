@@ -21,6 +21,7 @@ import org.springframework.amqp.rabbit.listener.MessageListenerContainer;
 import org.springframework.amqp.rabbit.listener.RabbitListenerContainerFactory;
 import org.springframework.amqp.rabbit.listener.RabbitListenerEndpoint;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.actuate.observability.AutoConfigureObservability;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -64,6 +65,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest(classes = {DemoCrmApplication.class, DemoCrmHardeningTest.TestHardeningConfig.class})
 @AutoConfigureMockMvc
+@AutoConfigureObservability
 @ActiveProfiles("dev")
 @TestPropertySource(properties = {
         "spring.datasource.url=jdbc:h2:mem:demo_crm_hardening_test;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1",
@@ -388,6 +390,57 @@ class DemoCrmHardeningTest {
                         .param("logout_token", logoutToken))
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store")));
+    }
+
+    @Test
+    void prometheusEndpointReturns200AndExposesJwtAndBclCustomMetrics() throws Exception {
+        // Trigger JWT rejection with unknown kid -> sso_jwt_rejected_total{reason="UNKNOWN_KID"}
+        JWTClaimsSet bogusClaims = new JWTClaimsSet.Builder()
+                .issuer(ISSUER)
+                .subject(USER_SUB)
+                .audience(List.of(EXPECTED_AUD))
+                .issueTime(Date.from(Instant.now()))
+                .expirationTime(Date.from(Instant.now().plusSeconds(300)))
+                .jwtID(UUID.randomUUID().toString())
+                .claim("sid", "sid-unknown-kid")
+                .claim("typ", "Bearer")
+                .build();
+        JWSHeader unknownKidHeader = new JWSHeader.Builder(JWSAlgorithm.RS256)
+                .keyID("nonexistent-kid-prom-test")
+                .type(JOSEObjectType.JWT)
+                .build();
+        SignedJWT unknownKidJwt = new SignedJWT(unknownKidHeader, bogusClaims);
+        unknownKidJwt.sign(new RSASSASigner(testSigningKey));
+
+        mockMvc.perform(get("/api/me")
+                        .header("Authorization", "Bearer " + unknownKidJwt.serialize()))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error").value("UNKNOWN_KID"));
+
+        // Trigger valid and rejected BCL -> sso_bcl_received_total{outcome="accepted"|"rejected"}
+        String validBcl = signBackchannelLogoutToken(USER_SUB, "sid-bcl-prom", "jti-bcl-prom-1", Instant.now());
+        mockMvc.perform(post("/api/sso/backchannel-logout")
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                        .param("logout_token", validBcl))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/sso/backchannel-logout")
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                        .param("logout_token", "not-a-valid-jwt"))
+                .andExpect(status().isBadRequest());
+
+        String prometheusBody = mockMvc.perform(get("/actuator/prometheus"))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+
+        assertThat(prometheusBody)
+                .contains("sso_jwt_rejected_total")
+                .contains("reason=\"UNKNOWN_KID\"")
+                .contains("sso_bcl_received_total")
+                .contains("outcome=\"accepted\"")
+                .contains("outcome=\"rejected\"");
     }
 
     private void seedCrmAdmin(String subject) {

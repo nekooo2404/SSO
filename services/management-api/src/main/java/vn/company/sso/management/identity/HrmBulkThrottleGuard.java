@@ -1,8 +1,10 @@
 package vn.company.sso.management.identity;
 
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
+import vn.company.sso.management.observability.SsoPlatformMetrics;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -30,6 +32,7 @@ public class HrmBulkThrottleGuard {
     private final int maxBatchSize;
     private final int maxTrackedTenants;
     private final Clock clock;
+    private final SsoPlatformMetrics platformMetrics;
     private final ConcurrentHashMap<String, TenantWindow> windowsByTenant = new ConcurrentHashMap<>();
     private final AtomicInteger operationCounter = new AtomicInteger();
 
@@ -37,13 +40,25 @@ public class HrmBulkThrottleGuard {
     public HrmBulkThrottleGuard(
             @Value("${sso.hrm.throttle.enabled:true}") boolean enabled,
             @Value("${sso.hrm.throttle.max-events-per-minute:300}") int maxEventsPerMinute,
-            @Value("${sso.hrm.throttle.max-batch-size:500}") int maxBatchSize
+            @Value("${sso.hrm.throttle.max-batch-size:500}") int maxBatchSize,
+            ObjectProvider<SsoPlatformMetrics> platformMetricsProvider
     ) {
-        this(enabled, maxEventsPerMinute, maxBatchSize, Clock.systemUTC(), DEFAULT_MAX_TRACKED_TENANTS);
+        this(
+                enabled,
+                maxEventsPerMinute,
+                maxBatchSize,
+                Clock.systemUTC(),
+                DEFAULT_MAX_TRACKED_TENANTS,
+                platformMetricsProvider != null ? platformMetricsProvider.getIfAvailable() : null
+        );
+    }
+
+    public HrmBulkThrottleGuard(boolean enabled, int maxEventsPerMinute, int maxBatchSize) {
+        this(enabled, maxEventsPerMinute, maxBatchSize, Clock.systemUTC(), DEFAULT_MAX_TRACKED_TENANTS, null);
     }
 
     public HrmBulkThrottleGuard(boolean enabled, int maxEventsPerMinute, int maxBatchSize, Clock clock) {
-        this(enabled, maxEventsPerMinute, maxBatchSize, clock, DEFAULT_MAX_TRACKED_TENANTS);
+        this(enabled, maxEventsPerMinute, maxBatchSize, clock, DEFAULT_MAX_TRACKED_TENANTS, null);
     }
 
     public HrmBulkThrottleGuard(
@@ -52,6 +67,17 @@ public class HrmBulkThrottleGuard {
             int maxBatchSize,
             Clock clock,
             int maxTrackedTenants
+    ) {
+        this(enabled, maxEventsPerMinute, maxBatchSize, clock, maxTrackedTenants, null);
+    }
+
+    public HrmBulkThrottleGuard(
+            boolean enabled,
+            int maxEventsPerMinute,
+            int maxBatchSize,
+            Clock clock,
+            int maxTrackedTenants,
+            SsoPlatformMetrics platformMetrics
     ) {
         if (maxEventsPerMinute <= 0) {
             throw new IllegalArgumentException("maxEventsPerMinute must be > 0");
@@ -67,6 +93,7 @@ public class HrmBulkThrottleGuard {
         this.maxBatchSize = maxBatchSize;
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
         this.maxTrackedTenants = maxTrackedTenants;
+        this.platformMetrics = platformMetrics;
     }
 
     public ThrottleDecision tryAcquire(String tenantSlug, int permits) {
@@ -80,6 +107,9 @@ public class HrmBulkThrottleGuard {
             TenantWindow window = windowsByTenant.computeIfAbsent(key, k -> new TenantWindow(clock.instant()));
             ThrottleDecision decision = window.tryAcquire(permits, maxEventsPerMinute, clock);
             if (decision != null) {
+                if (!decision.allowed() && platformMetrics != null) {
+                    platformMetrics.incrementHrmBulkThrottled();
+                }
                 return decision;
             }
             windowsByTenant.remove(key, window);
