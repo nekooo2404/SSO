@@ -218,6 +218,9 @@ public class CidrMatcher {
         if (b0 == 0xFE && (b1 & 0xC0) == 0x80) {
             return Optional.of("link-local/metadata (fe80::/10)");
         }
+        if ((b0 & 0xFE) == 0xFC) {
+            return Optional.of("unique-local (fc00::/7)");
+        }
         if (b0 == 0xFF) {
             return Optional.of("multicast (ff00::/8)");
         }

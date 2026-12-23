@@ -64,21 +64,23 @@ public class CidrValidator {
         }
 
         if (ipPart.contains(":")) {
-            validateIpv6Literal(ipPart, rawCidr);
+            byte[] ipv6Bytes = parseIpv6LiteralBytes(ipPart, rawCidr);
             if (prefix < MIN_IPV6_PREFIX || prefix > MAX_IPV6_PREFIX) {
                 throw new IllegalArgumentException(
                         "IPv6 CIDR prefix must be between /" + MIN_IPV6_PREFIX + " and /" + MAX_IPV6_PREFIX
                                 + " (got " + rawCidr + ")"
                 );
             }
+            rejectBlockedIpv6Range(ipv6Bytes, rawCidr);
         } else {
-            validateIpv4Literal(ipPart, rawCidr);
+            byte[] ipv4Bytes = parseIpv4LiteralBytes(ipPart, rawCidr);
             if (prefix < MIN_IPV4_PREFIX || prefix > MAX_IPV4_PREFIX) {
                 throw new IllegalArgumentException(
                         "IPv4 CIDR prefix must be between /" + MIN_IPV4_PREFIX + " and /" + MAX_IPV4_PREFIX
                                 + " (got " + rawCidr + ")"
                 );
             }
+            rejectBlockedIpv4Range(ipv4Bytes, rawCidr);
         }
     }
 
@@ -142,12 +144,14 @@ public class CidrValidator {
         }
     }
 
-    private void validateIpv4Literal(String ipPart, String rawCidr) {
+    private byte[] parseIpv4LiteralBytes(String ipPart, String rawCidr) {
         String[] octets = ipPart.split("\\.", -1);
         if (octets.length != 4) {
             throw new IllegalArgumentException("Invalid IPv4 address in CIDR: " + rawCidr);
         }
-        for (String octet : octets) {
+        byte[] result = new byte[4];
+        for (int i = 0; i < 4; i++) {
+            String octet = octets[i];
             if (!IPV4_OCTET_PATTERN.matcher(octet).matches()) {
                 throw new IllegalArgumentException("Invalid IPv4 octet in CIDR: " + rawCidr);
             }
@@ -155,57 +159,130 @@ public class CidrValidator {
             if (val < 0 || val > 255) {
                 throw new IllegalArgumentException("IPv4 octet out of range 0..255 in CIDR: " + rawCidr);
             }
+            result[i] = (byte) val;
         }
+        return result;
     }
 
     /**
-     * Pure in-memory RFC 4291 IPv6 literal validation (never invokes InetAddress.getByName / OS DNS).
+     * Pure in-memory RFC 4291 IPv6 literal parsing (never invokes InetAddress.getByName / OS DNS).
      */
-    private void validateIpv6Literal(String ipPart, String rawCidr) {
-        if (ipPart.isEmpty() || ipPart.contains(":::")) {
+    private byte[] parseIpv6LiteralBytes(String ipPart, String rawCidr) {
+        if (ipPart.isEmpty() || ipPart.contains(":::") || ipPart.contains("%")) {
             throw new IllegalArgumentException("Invalid IPv6 address in CIDR: " + rawCidr);
         }
         int doubleColonIdx = ipPart.indexOf("::");
+        java.util.ArrayList<Integer> all = new java.util.ArrayList<>(8);
         if (doubleColonIdx >= 0) {
             if (ipPart.indexOf("::", doubleColonIdx + 2) >= 0) {
                 throw new IllegalArgumentException("IPv6 address contains multiple '::' compressions: " + rawCidr);
             }
             String leftPart = ipPart.substring(0, doubleColonIdx);
             String rightPart = ipPart.substring(doubleColonIdx + 2);
-            int leftGroups = parseIpv6SegmentGroupCount(leftPart, false, rawCidr);
-            int rightGroups = parseIpv6SegmentGroupCount(rightPart, true, rawCidr);
-            if (leftGroups + rightGroups >= 8) {
+            List<Integer> leftGroups = parseIpv6SegmentGroups(leftPart, false, rawCidr);
+            List<Integer> rightGroups = parseIpv6SegmentGroups(rightPart, true, rawCidr);
+            int total = leftGroups.size() + rightGroups.size();
+            if (total >= 8) {
                 throw new IllegalArgumentException("Too many 16-bit groups in compressed IPv6 address: " + rawCidr);
             }
+            all.addAll(leftGroups);
+            for (int i = 0; i < 8 - total; i++) {
+                all.add(0);
+            }
+            all.addAll(rightGroups);
         } else {
-            int totalGroups = parseIpv6SegmentGroupCount(ipPart, true, rawCidr);
-            if (totalGroups != 8) {
+            all.addAll(parseIpv6SegmentGroups(ipPart, true, rawCidr));
+            if (all.size() != 8) {
                 throw new IllegalArgumentException("Uncompressed IPv6 address must have exactly 8 groups: " + rawCidr);
             }
         }
+        byte[] bytes = new byte[16];
+        for (int i = 0; i < 8; i++) {
+            int h = all.get(i);
+            bytes[i * 2] = (byte) ((h >>> 8) & 0xFF);
+            bytes[i * 2 + 1] = (byte) (h & 0xFF);
+        }
+        return bytes;
     }
 
-    private int parseIpv6SegmentGroupCount(String segment, boolean allowTrailingIpv4, String rawCidr) {
+    private List<Integer> parseIpv6SegmentGroups(String segment, boolean allowTrailingIpv4, String rawCidr) {
         if (segment.isEmpty()) {
-            return 0;
+            return List.of();
         }
         if (segment.startsWith(":") || segment.endsWith(":")) {
             throw new IllegalArgumentException("Invalid leading/trailing colon in IPv6 address: " + rawCidr);
         }
         String[] tokens = segment.split(":", -1);
-        int groupCount = 0;
+        java.util.ArrayList<Integer> groups = new java.util.ArrayList<>(tokens.length + 1);
         for (int i = 0; i < tokens.length; i++) {
             String token = tokens[i];
             if (i == tokens.length - 1 && allowTrailingIpv4 && token.contains(".")) {
-                validateIpv4Literal(token, rawCidr);
-                groupCount += 2;
+                byte[] ipv4 = parseIpv4LiteralBytes(token, rawCidr);
+                groups.add(((ipv4[0] & 0xFF) << 8) | (ipv4[1] & 0xFF));
+                groups.add(((ipv4[2] & 0xFF) << 8) | (ipv4[3] & 0xFF));
             } else {
                 if (!IPV6_HEXTET_PATTERN.matcher(token).matches()) {
                     throw new IllegalArgumentException("Invalid IPv6 16-bit group '" + token + "' in CIDR: " + rawCidr);
                 }
-                groupCount += 1;
+                groups.add(Integer.parseInt(token, 16));
             }
         }
-        return groupCount;
+        return groups;
+    }
+
+    private void rejectBlockedIpv4Range(byte[] b, String rawCidr) {
+        int b0 = b[0] & 0xFF;
+        int b1 = b[1] & 0xFF;
+        int b2 = b[2] & 0xFF;
+        int b3 = b[3] & 0xFF;
+        if (b0 == 127) {
+            throw new IllegalArgumentException("CIDR is in blocked SSRF loopback range (127.0.0.0/8): " + rawCidr);
+        }
+        if (b0 == 169 && b1 == 254) {
+            throw new IllegalArgumentException("CIDR is in blocked SSRF link-local/metadata range (169.254.0.0/16): " + rawCidr);
+        }
+        if ((b0 & 0xF0) == 0xE0) {
+            throw new IllegalArgumentException("CIDR is in blocked SSRF multicast range (224.0.0.0/4): " + rawCidr);
+        }
+        if (b0 == 0) {
+            throw new IllegalArgumentException("CIDR is in blocked SSRF unspecified range (0.0.0.0/8): " + rawCidr);
+        }
+        if (b0 == 255 && b1 == 255 && b2 == 255 && b3 == 255) {
+            throw new IllegalArgumentException("CIDR is in blocked SSRF broadcast range: " + rawCidr);
+        }
+    }
+
+    private void rejectBlockedIpv6Range(byte[] b, String rawCidr) {
+        boolean first15Zero = true;
+        for (int i = 0; i < 15; i++) {
+            if (b[i] != 0) {
+                first15Zero = false;
+                break;
+            }
+        }
+        if (first15Zero && (b[15] == 0 || b[15] == 1)) {
+            throw new IllegalArgumentException("CIDR is in blocked SSRF IPv6 loopback/unspecified range: " + rawCidr);
+        }
+        int b0 = b[0] & 0xFF;
+        int b1 = b[1] & 0xFF;
+        if (b0 == 0xFE && (b1 & 0xC0) == 0x80) {
+            throw new IllegalArgumentException("CIDR is in blocked SSRF IPv6 link-local range (fe80::/10): " + rawCidr);
+        }
+        if ((b0 & 0xFE) == 0xFC) {
+            throw new IllegalArgumentException("CIDR is in blocked SSRF IPv6 unique-local range (fc00::/7): " + rawCidr);
+        }
+        if (b0 == 0xFF) {
+            throw new IllegalArgumentException("CIDR is in blocked SSRF IPv6 multicast range (ff00::/8): " + rawCidr);
+        }
+        boolean isIpv4Mapped = true;
+        for (int i = 0; i < 10; i++) {
+            if (b[i] != 0) {
+                isIpv4Mapped = false;
+                break;
+            }
+        }
+        if (isIpv4Mapped && (b[10] & 0xFF) == 0xFF && (b[11] & 0xFF) == 0xFF) {
+            rejectBlockedIpv4Range(java.util.Arrays.copyOfRange(b, 12, 16), rawCidr);
+        }
     }
 }
