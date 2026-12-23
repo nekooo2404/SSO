@@ -647,6 +647,49 @@ class OfflineJwtValidatorTest {
                 URI.create("http:///no-host")));
     }
 
+    @Test
+    void unknownKidNegativeCacheBoundedAt1000Entries() throws Exception {
+        properties.setJwksForceRefreshCooldown(Duration.ZERO);
+        properties.setJwksNegativeCacheTtl(Duration.ofMinutes(10));
+        JwksProvider provider = issuer -> new JWKSet(rsaKeyK1.toPublicJWK());
+        JwksCacheService cacheService = new JwksCacheService(properties, provider, clock);
+
+        // Warm cache with K1
+        assertNotNull(cacheService.resolveKey(TRUSTED_ISSUER, "K1"));
+
+        // Flood 1,500 distinct unknown kids; negative cache must stay strictly <= 1,000
+        for (int i = 0; i < 1_500; i++) {
+            String unknownKid = "unknown-kid-" + i;
+            JwtValidationException ex = assertThrows(JwtValidationException.class,
+                    () -> cacheService.resolveKey(TRUSTED_ISSUER, unknownKid));
+            assertEquals(401, ex.getHttpStatus());
+            assertEquals("UNKNOWN_KID", ex.getErrorCode());
+            clock.advance(Duration.ofMillis(1));
+        }
+
+        assertEquals(JwksCacheService.MAX_NEGATIVE_CACHE_ENTRIES, cacheService.getNegativeCacheSize(TRUSTED_ISSUER));
+        assertTrue(cacheService.getNegativeCacheSize(TRUSTED_ISSUER) <= 1_000);
+    }
+
+    @Test
+    void jwkAlgMismatchRejectedWith401() throws Exception {
+        RSAKey rs512DeclaredKey = new RSAKeyGenerator(2048)
+                .keyID("K-RS512")
+                .keyUse(KeyUse.SIGNATURE)
+                .algorithm(JWSAlgorithm.RS512)
+                .generate();
+        JwksProvider provider = issuer -> new JWKSet(rs512DeclaredKey.toPublicJWK());
+        JwksCacheService cacheService = new JwksCacheService(properties, provider, clock);
+        OfflineJwtValidator validator = new OfflineJwtValidator(properties, cacheService, clock);
+
+        // Sign a JWT with header alg=RS256 referencing a JWK that explicitly declares alg=RS512
+        String jwt = signRsaToken(rs512DeclaredKey, baseClaims(clock.instant()).build());
+        JwtValidationException ex = assertThrows(JwtValidationException.class,
+                () -> validator.validateAccessToken("Bearer " + jwt));
+        assertEquals(401, ex.getHttpStatus());
+        assertEquals("ALG_MISMATCH", ex.getErrorCode());
+    }
+
     private JWTClaimsSet.Builder baseClaims(Instant now) {
         return new JWTClaimsSet.Builder()
                 .issuer(TRUSTED_ISSUER)

@@ -1,0 +1,202 @@
+{{- $name := include "enterprise-sso.componentName" (dict "root" . "component" "keycloak") }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "enterprise-sso.labels" . | nindent 4 }}
+    app.kubernetes.io/component: keycloak
+spec:
+  replicas: {{ .Values.keycloak.replicas }}
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      {{- include "enterprise-sso.selectorLabels" (dict "root" . "component" "keycloak") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "enterprise-sso.labels" . | nindent 8 }}
+        {{- include "enterprise-sso.selectorLabels" (dict "root" . "component" "keycloak") | nindent 8 }}
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: {{ .Values.keycloak.ports.management | quote }}
+        prometheus.io/path: "/metrics"
+    spec:
+      serviceAccountName: {{ $name }}
+      automountServiceAccountToken: {{ .Values.serviceAccounts.automountServiceAccountToken }}
+      {{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.keycloak.podSecurityContext | nindent 8 }}
+      topologySpreadConstraints:
+        {{- include "enterprise-sso.topologySpreadConstraints" (dict "root" . "component" "keycloak") | nindent 8 }}
+      containers:
+        - name: keycloak
+          image: "{{ .Values.keycloak.image.repository }}:{{ .Values.keycloak.image.tag }}"
+          imagePullPolicy: {{ .Values.global.imagePullPolicy }}
+          args:
+            {{- toYaml .Values.keycloak.args | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.keycloak.ports.http }}
+              protocol: TCP
+            - name: management
+              containerPort: {{ .Values.keycloak.ports.management }}
+              protocol: TCP
+            - name: jgroups
+              containerPort: {{ .Values.keycloak.ports.jgroups }}
+              protocol: TCP
+          env:
+            {{- range $key := keys .Values.keycloak.env | sortAlpha }}
+            - name: {{ $key }}
+              value: {{ index $.Values.keycloak.env $key | quote }}
+            {{- end }}
+            - name: KC_DB_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.keycloak.secrets.dbSecretName }}
+                  key: username
+            - name: KC_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.keycloak.secrets.dbSecretName }}
+                  key: password
+            {{- if .Values.keycloak.secrets.mountBootstrapAdmin }}
+            - name: KC_BOOTSTRAP_ADMIN_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.keycloak.secrets.adminSecretName }}
+                  key: username
+            - name: KC_BOOTSTRAP_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.keycloak.secrets.adminSecretName }}
+                  key: password
+            {{- end }}
+          securityContext:
+            {{- toYaml .Values.keycloak.containerSecurityContext | nindent 12 }}
+          resources:
+            {{- toYaml .Values.keycloak.resources | nindent 12 }}
+          startupProbe:
+            httpGet:
+              path: {{ .Values.keycloak.probes.startup.path }}
+              port: {{ .Values.keycloak.probes.startup.port }}
+            initialDelaySeconds: {{ .Values.keycloak.probes.startup.initialDelaySeconds }}
+            periodSeconds: {{ .Values.keycloak.probes.startup.periodSeconds }}
+            timeoutSeconds: {{ .Values.keycloak.probes.startup.timeoutSeconds }}
+            failureThreshold: {{ .Values.keycloak.probes.startup.failureThreshold }}
+          readinessProbe:
+            httpGet:
+              path: {{ .Values.keycloak.probes.readiness.path }}
+              port: {{ .Values.keycloak.probes.readiness.port }}
+            periodSeconds: {{ .Values.keycloak.probes.readiness.periodSeconds }}
+            timeoutSeconds: {{ .Values.keycloak.probes.readiness.timeoutSeconds }}
+            failureThreshold: {{ .Values.keycloak.probes.readiness.failureThreshold }}
+          livenessProbe:
+            httpGet:
+              path: {{ .Values.keycloak.probes.liveness.path }}
+              port: {{ .Values.keycloak.probes.liveness.port }}
+            periodSeconds: {{ .Values.keycloak.probes.liveness.periodSeconds }}
+            timeoutSeconds: {{ .Values.keycloak.probes.liveness.timeoutSeconds }}
+            failureThreshold: {{ .Values.keycloak.probes.liveness.failureThreshold }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: keycloak-data
+              mountPath: /opt/keycloak/data
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: keycloak-data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "enterprise-sso.labels" . | nindent 4 }}
+    app.kubernetes.io/component: keycloak
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "enterprise-sso.selectorLabels" (dict "root" . "component" "keycloak") | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ .Values.keycloak.ports.http }}
+      targetPort: http
+      protocol: TCP
+    - name: management
+      port: {{ .Values.keycloak.ports.management }}
+      targetPort: management
+      protocol: TCP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-headless
+  labels:
+    {{- include "enterprise-sso.labels" . | nindent 4 }}
+    app.kubernetes.io/component: keycloak
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    {{- include "enterprise-sso.selectorLabels" (dict "root" . "component" "keycloak") | nindent 4 }}
+  ports:
+    - name: jgroups
+      port: {{ .Values.keycloak.ports.jgroups }}
+      targetPort: jgroups
+      protocol: TCP
+{{- if .Values.keycloak.pdb.enabled }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "enterprise-sso.labels" . | nindent 4 }}
+    app.kubernetes.io/component: keycloak
+spec:
+  minAvailable: {{ .Values.keycloak.pdb.minAvailable }}
+  selector:
+    matchLabels:
+      {{- include "enterprise-sso.selectorLabels" (dict "root" . "component" "keycloak") | nindent 6 }}
+{{- end }}
+{{- if .Values.keycloak.hpa.enabled }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "enterprise-sso.labels" . | nindent 4 }}
+    app.kubernetes.io/component: keycloak
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ $name }}
+  minReplicas: {{ .Values.keycloak.hpa.minReplicas }}
+  maxReplicas: {{ .Values.keycloak.hpa.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ .Values.keycloak.hpa.targetCPUUtilizationPercentage }}
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: {{ .Values.keycloak.hpa.targetMemoryUtilizationPercentage }}
+{{- end }}

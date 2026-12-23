@@ -31,7 +31,7 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info,metrics
+        include: health,info,metrics,prometheus
 
 sso:
   governance:
@@ -59,3 +59,11 @@ sso:
     reconcile-initial-delay-ms: ${SSO_RECONCILE_INITIAL_DELAY_MS:30000}
     reconcile-max-attempts: ${SSO_RECONCILE_MAX_ATTEMPTS:5}
     reconcile-backoff-seconds: ${SSO_RECONCILE_BACKOFF_SECONDS:30}
+  hrm:
+    throttle:
+      enabled: ${SSO_HRM_THROTTLE_ENABLED:true}
+      max-events-per-minute: ${SSO_HRM_THROTTLE_MAX_EVENTS_PER_MINUTE:600}
+      max-batch-size: ${SSO_HRM_THROTTLE_MAX_BATCH_SIZE:500}
+  metrics:
+    refresh-delay-ms: ${SSO_METRICS_REFRESH_DELAY_MS:15000}
+    refresh-initial-delay-ms: ${SSO_METRICS_REFRESH_INITIAL_DELAY_MS:5000}

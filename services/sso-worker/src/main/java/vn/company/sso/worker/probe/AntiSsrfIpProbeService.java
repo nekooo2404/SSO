@@ -1,8 +1,10 @@
 package vn.company.sso.worker.probe;
 
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import vn.company.sso.worker.config.WorkerProperties;
+import vn.company.sso.worker.observability.WorkerMetrics;
 
 import javax.net.ssl.SNIHostName;
 import javax.net.ssl.SSLParameters;
@@ -38,14 +40,30 @@ public class AntiSsrfIpProbeService {
     private final DnsResolver dnsResolver;
     private final WorkerProperties properties;
     private final ProbeSocketConnector socketConnector;
+    private final WorkerMetrics workerMetrics;
 
     @Autowired
     public AntiSsrfIpProbeService(
             CidrMatcher cidrMatcher,
             DnsResolver dnsResolver,
+            WorkerProperties properties,
+            ObjectProvider<WorkerMetrics> workerMetricsProvider
+    ) {
+        this(
+                cidrMatcher,
+                dnsResolver,
+                properties,
+                AntiSsrfIpProbeService::openDirectIpSocket,
+                workerMetricsProvider != null ? workerMetricsProvider.getIfAvailable() : null
+        );
+    }
+
+    public AntiSsrfIpProbeService(
+            CidrMatcher cidrMatcher,
+            DnsResolver dnsResolver,
             WorkerProperties properties
     ) {
-        this(cidrMatcher, dnsResolver, properties, AntiSsrfIpProbeService::openDirectIpSocket);
+        this(cidrMatcher, dnsResolver, properties, AntiSsrfIpProbeService::openDirectIpSocket, null);
     }
 
     public AntiSsrfIpProbeService(
@@ -54,10 +72,21 @@ public class AntiSsrfIpProbeService {
             WorkerProperties properties,
             ProbeSocketConnector socketConnector
     ) {
+        this(cidrMatcher, dnsResolver, properties, socketConnector, null);
+    }
+
+    public AntiSsrfIpProbeService(
+            CidrMatcher cidrMatcher,
+            DnsResolver dnsResolver,
+            WorkerProperties properties,
+            ProbeSocketConnector socketConnector,
+            WorkerMetrics workerMetrics
+    ) {
         this.cidrMatcher = Objects.requireNonNull(cidrMatcher, "cidrMatcher must not be null");
         this.dnsResolver = Objects.requireNonNull(dnsResolver, "dnsResolver must not be null");
         this.properties = Objects.requireNonNull(properties, "properties must not be null");
         this.socketConnector = Objects.requireNonNull(socketConnector, "socketConnector must not be null");
+        this.workerMetrics = workerMetrics;
     }
 
     public ProbeResult probe(ProbeTarget target) {
@@ -103,11 +132,13 @@ public class AntiSsrfIpProbeService {
         for (InetAddress address : resolvedAddresses) {
             Optional<String> blockedReason = cidrMatcher.findBlockedRangeReason(address);
             if (blockedReason.isPresent()) {
+                recordSsrfBlocked();
                 return ProbeResult.failed(sanitizeError(
                         "Resolved IP " + safeHostAddress(address) + " is in blocked SSRF range: " + blockedReason.get()
                 ));
             }
             if (!cidrMatcher.matchesAny(address, approvedCidrs)) {
+                recordSsrfBlocked();
                 return ProbeResult.failed(sanitizeError(
                         "Resolved IP " + safeHostAddress(address) + " is outside approved service CIDRs"
                 ));
@@ -219,12 +250,19 @@ public class AntiSsrfIpProbeService {
 
         int statusCode = Integer.parseInt(matcher.group(1));
         if (statusCode >= 300 && statusCode < 400) {
+            recordSsrfBlocked();
             return ProbeResult.failed("HTTP redirect (" + statusCode + ") is forbidden during probe");
         }
         if (statusCode >= 200 && statusCode < 300) {
             return ProbeResult.passed(validatedIp.getHostAddress());
         }
         return ProbeResult.failed("Health probe returned HTTP " + statusCode);
+    }
+
+    private void recordSsrfBlocked() {
+        if (workerMetrics != null) {
+            workerMetrics.incrementSsrfBlocked();
+        }
     }
 
     private String readBoundedLine(InputStream in) throws IOException {

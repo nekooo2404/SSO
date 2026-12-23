@@ -1,0 +1,149 @@
+# Reference CloudNativePG 3-Node HA Cluster for Enterprise SSO (Single-Cluster 3-Node HA ONLY).
+# Provides 1 primary + 2 synchronous/streaming standby instances across availability zones,
+# continuous WAL archiving / PITR backups, and 4 strictly isolated database roles & databases
+# (keycloak, management, demo_erp, demo_crm) so no application or management service can access Keycloak DB.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: sso-postgres
+  namespace: sso-data
+  labels:
+    app.kubernetes.io/part-of: enterprise-sso
+    app.kubernetes.io/component: postgres
+    sso.enterprise.io/topology-scope: single-cluster-3-node-ha
+spec:
+  instances: 3
+  imageName: ghcr.io/cloudnative-pg/postgresql:16.4
+  primaryUpdateStrategy: unsupervised
+  minSyncReplicas: 1
+  maxSyncReplicas: 2
+
+  postgresql:
+    # Note: ssl, wal_level, and archive_mode are intentionally omitted here because CloudNativePG
+    # treats them as fixed parameters (rejected by the CNPG admission webhook if overridden)
+    # and manages TLS/SSL and WAL archiving automatically when configured.
+    parameters:
+      max_connections: "300"
+      shared_buffers: "1GB"
+      effective_cache_size: "3GB"
+      ssl_min_protocol_version: "TLSv1.2"
+      log_connections: "on"
+      log_disconnections: "on"
+
+  storage:
+    size: 50Gi
+    storageClass: standard-rwo
+
+  walStorage:
+    size: 10Gi
+    storageClass: standard-rwo
+
+  resources:
+    requests:
+      cpu: "1"
+      memory: 2Gi
+    limits:
+      cpu: "2"
+      memory: 4Gi
+
+  affinity:
+    enablePodAntiAffinity: true
+    topologyKey: topology.kubernetes.io/zone
+    podAntiAffinityType: required
+
+  monitoring:
+    enablePodMonitor: true
+
+  # 4 isolated database roles matching Proposal v2.3 DB isolation boundaries
+  managed:
+    roles:
+      - name: keycloak
+        ensure: present
+        login: true
+        superuser: false
+        createdb: false
+        createrole: false
+        passwordSecret:
+          name: pg-role-keycloak-secret
+      - name: management
+        ensure: present
+        login: true
+        superuser: false
+        createdb: false
+        createrole: false
+        passwordSecret:
+          name: pg-role-management-secret
+      - name: demo_erp
+        ensure: present
+        login: true
+        superuser: false
+        createdb: false
+        createrole: false
+        passwordSecret:
+          name: pg-role-demo-erp-secret
+      - name: demo_crm
+        ensure: present
+        login: true
+        superuser: false
+        createdb: false
+        createrole: false
+        passwordSecret:
+          name: pg-role-demo-crm-secret
+
+  bootstrap:
+    initdb:
+      database: keycloak
+      owner: keycloak
+      postInitSQL:
+        - "DO $$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'management') THEN CREATE ROLE management LOGIN; END IF; END $$;"
+        - "DO $$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'demo_erp') THEN CREATE ROLE demo_erp LOGIN; END IF; END $$;"
+        - "DO $$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'demo_crm') THEN CREATE ROLE demo_crm LOGIN; END IF; END $$;"
+        - "CREATE DATABASE management OWNER management;"
+        - "CREATE DATABASE demo_erp OWNER demo_erp;"
+        - "CREATE DATABASE demo_crm OWNER demo_crm;"
+        - "REVOKE CONNECT ON DATABASE keycloak FROM PUBLIC;"
+        - "REVOKE CONNECT ON DATABASE management FROM PUBLIC;"
+        - "REVOKE CONNECT ON DATABASE demo_erp FROM PUBLIC;"
+        - "REVOKE CONNECT ON DATABASE demo_crm FROM PUBLIC;"
+        - "GRANT CONNECT ON DATABASE keycloak TO keycloak;"
+        - "GRANT CONNECT ON DATABASE management TO management;"
+        - "GRANT CONNECT ON DATABASE demo_erp TO demo_erp;"
+        - "GRANT CONNECT ON DATABASE demo_crm TO demo_crm;"
+
+  # Continuous WAL archiving & Point-In-Time Recovery (PITR) object-store backup
+  backup:
+    retentionPolicy: "30d"
+    barmanObjectStore:
+      destinationPath: "s3://sso-pg-backups/cnpg-pitr"
+      endpointURL: "https://s3.internal.example.com"
+      s3Credentials:
+        accessKeyId:
+          name: sso-pg-backup-s3-creds
+          key: ACCESS_KEY_ID
+        secretAccessKey:
+          name: sso-pg-backup-s3-creds
+          key: SECRET_ACCESS_KEY
+      wal:
+        compression: gzip
+        encryption: AES256
+        maxParallel: 4
+      data:
+        compression: gzip
+        encryption: AES256
+        jobs: 2
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: sso-postgres-daily-pitr
+  namespace: sso-data
+  labels:
+    app.kubernetes.io/part-of: enterprise-sso
+    app.kubernetes.io/component: postgres-backup
+spec:
+  schedule: "0 0 2 * * *"
+  backupOwnerReference: cluster
+  cluster:
+    name: sso-postgres
+  method: barmanObjectStore
+  immediate: true

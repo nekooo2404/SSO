@@ -1,0 +1,383 @@
+# Default values for enterprise-sso Helm chart (development / baseline).
+# For production 3-node HA deployments, overlay values-prod-ha.yaml:
+#   helm template enterprise-sso ./infra/k8s/helm/enterprise-sso -f ./infra/k8s/helm/enterprise-sso/values-prod-ha.yaml
+#
+# Topology Scope (Design Spec §2):
+#   Single-Cluster 3-Node HA across 3 availability zones (topology.kubernetes.io/zone).
+#   Active-Active Multi-Site DR is explicitly OUT OF SCOPE.
+
+global:
+  topologyScope: "single-cluster-3-node-ha"
+  multiSiteActiveActiveDrSupported: false
+  imagePullPolicy: IfNotPresent
+  imagePullSecrets: []
+  topologySpread:
+    topologyKey: topology.kubernetes.io/zone
+    maxSkew: 1
+    whenUnsatisfiable: ScheduleAnyway
+
+serviceAccounts:
+  create: true
+  automountServiceAccountToken: false
+
+# Pre-built Quarkus-optimized Keycloak image required for `start --optimized` with
+# readOnlyRootFilesystem=true (KC_DB/KC_CACHE/KC_CACHE_STACK/KC_HEALTH_ENABLED/KC_METRICS_ENABLED
+# are Quarkus build-time options baked in via Dockerfile):
+#   FROM quay.io/keycloak/keycloak:26.0.7 AS builder
+#   RUN /opt/keycloak/bin/kc.sh build --db=postgres --cache=ispn --cache-stack=jdbc-ping --health-enabled=true --metrics-enabled=true
+keycloak:
+  replicas: 1
+  image:
+    repository: registry.internal/enterprise-sso/keycloak
+    tag: "26.0.7-optimized"
+  args:
+    - "start"
+    - "--optimized"
+  ports:
+    http: 8080
+    management: 9000
+    jgroups: 7800
+  env:
+    KC_CACHE: "ispn"
+    KC_CACHE_STACK: "jdbc-ping"
+    KC_DB: "postgres"
+    KC_DB_URL: "jdbc:postgresql://sso-postgres-rw.sso-data.svc.cluster.local:5432/keycloak?sslmode=require"
+    KC_HOSTNAME: "https://login.sso.local"
+    KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+    KC_PROXY_HEADERS: "xforwarded"
+    KC_HTTP_ENABLED: "true"
+    KC_HEALTH_ENABLED: "true"
+    KC_METRICS_ENABLED: "true"
+    KC_HTTP_METRICS_HISTOGRAMS_ENABLED: "true"
+    KC_HTTP_METRICS_SLOS: "250,500,1000,1500,2500"
+  secrets:
+    dbSecretName: "keycloak-db-secret"
+    adminSecretName: "keycloak-admin-secret"
+    mountBootstrapAdmin: true
+  pdb:
+    enabled: false
+    minAvailable: 1
+  hpa:
+    enabled: false
+    minReplicas: 1
+    maxReplicas: 3
+    targetCPUUtilizationPercentage: 70
+    targetMemoryUtilizationPercentage: 80
+  resources:
+    requests:
+      cpu: 500m
+      memory: 1Gi
+    limits:
+      cpu: 1500m
+      memory: 2Gi
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    fsGroup: 1000
+    seccompProfile:
+      type: RuntimeDefault
+  containerSecurityContext:
+    runAsNonRoot: true
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop:
+        - ALL
+    seccompProfile:
+      type: RuntimeDefault
+  probes:
+    startup:
+      path: /health/started
+      port: 9000
+      initialDelaySeconds: 15
+      periodSeconds: 5
+      timeoutSeconds: 3
+      failureThreshold: 30
+    readiness:
+      path: /health/ready
+      port: 9000
+      periodSeconds: 10
+      timeoutSeconds: 3
+      failureThreshold: 3
+    liveness:
+      path: /health/live
+      port: 9000
+      periodSeconds: 15
+      timeoutSeconds: 3
+      failureThreshold: 3
+
+managementApi:
+  replicas: 1
+  image:
+    repository: registry.internal/enterprise-sso/management-api
+    tag: "1.0.0"
+  port: 8081
+  env:
+    SPRING_PROFILES_ACTIVE: "prod"
+    SERVER_PORT: "8081"
+    SSO_AUTO_APPROVE_ENABLED: "false"
+    SSO_STEP_UP_MAX_AGE_SECONDS: "900"
+    SSO_APPROVAL_TTL_HOURS: "24"
+    MGMT_DB_URL: "jdbc:postgresql://sso-postgres-rw.sso-data.svc.cluster.local:5432/management?sslmode=require"
+    VAULT_ADDR: "https://vault-active.vault.svc.cluster.local:8200"
+    VAULT_KV_MOUNT: "secret"
+    KEYCLOAK_INTERNAL_URL: "http://enterprise-sso-keycloak:8080"
+    KEYCLOAK_PUBLIC_URL: "https://login.sso.local"
+    KEYCLOAK_TOKEN_REALM: "master"
+    KEYCLOAK_ADMIN_SECRET_PATH: "sso/keycloak/admin"
+    SSO_PLATFORM_ISSUER: "https://login.sso.local/realms/platform"
+    SSO_HRM_AUDIENCE: "management-api"
+    SSO_HRM_REQUIRED_SCOPE: "hrm:sync"
+    SSO_HRM_THROTTLE_ENABLED: "true"
+    SSO_HRM_THROTTLE_MAX_EVENTS_PER_MINUTE: "600"
+    SSO_HRM_THROTTLE_MAX_BATCH_SIZE: "500"
+  secrets:
+    dbSecretName: "management-api-db-secret"
+    vaultAppRoleSecretName: "management-api-vault-approle-secret"
+    hrmSecretName: "management-api-hrm-secret"
+  pdb:
+    enabled: false
+    minAvailable: 1
+  hpa:
+    enabled: false
+    minReplicas: 1
+    maxReplicas: 4
+    targetCPUUtilizationPercentage: 70
+    targetMemoryUtilizationPercentage: 80
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: 1000m
+      memory: 1Gi
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    fsGroup: 1000
+    seccompProfile:
+      type: RuntimeDefault
+  containerSecurityContext:
+    runAsNonRoot: true
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop:
+        - ALL
+    seccompProfile:
+      type: RuntimeDefault
+
+# ZERO-TRUST ISOLATED WORKER:
+# sso-worker MUST NEVER receive Vault, Keycloak, or Admin credentials/secrets.
+# It connects ONLY to the management PostgreSQL DB, RabbitMQ broker, and approved external probe targets.
+ssoWorker:
+  replicas: 1
+  image:
+    repository: registry.internal/enterprise-sso/sso-worker
+    tag: "1.0.0"
+  port: 8082
+  env:
+    SPRING_PROFILES_ACTIVE: "prod"
+    SERVER_PORT: "8082"
+    MGMT_DB_URL: "jdbc:postgresql://sso-postgres-rw.sso-data.svc.cluster.local:5432/management?sslmode=require"
+    RABBITMQ_HOST: "sso-rabbitmq.sso-data.svc.cluster.local"
+    RABBITMQ_PORT: "5672"
+    SSO_WORKER_PROBE_ENABLED: "true"
+    SSO_WORKER_OUTBOX_ENABLED: "true"
+    SSO_WORKER_EXCHANGE: "sso.lifecycle.exchange"
+    SSO_WORKER_DLX: "sso.lifecycle.dlx"
+    SSO_WORKER_DLQ: "sso.lifecycle.dlq"
+    SSO_WORKER_ACK_QUEUE: "sso.ack.queue"
+  secrets:
+    # Pre-provisioned data-plane credentials only; NO Vault/Keycloak/Admin secrets.
+    dbSecretName: "sso-worker-db-secret"
+    rabbitmqSecretName: "sso-worker-rabbitmq-secret"
+  pdb:
+    enabled: false
+    minAvailable: 1
+  resources:
+    requests:
+      cpu: 200m
+      memory: 384Mi
+    limits:
+      cpu: 800m
+      memory: 768Mi
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    fsGroup: 1000
+    seccompProfile:
+      type: RuntimeDefault
+  containerSecurityContext:
+    runAsNonRoot: true
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop:
+        - ALL
+    seccompProfile:
+      type: RuntimeDefault
+
+adminPortal:
+  replicas: 1
+  image:
+    repository: registry.internal/enterprise-sso/admin-portal
+    tag: "1.0.0"
+  port: 8080
+  pdb:
+    enabled: false
+    minAvailable: 1
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 300m
+      memory: 256Mi
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 101
+    runAsGroup: 101
+    fsGroup: 101
+    seccompProfile:
+      type: RuntimeDefault
+  containerSecurityContext:
+    runAsNonRoot: true
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop:
+        - ALL
+    seccompProfile:
+      type: RuntimeDefault
+
+ingress:
+  enabled: true
+  className: nginx
+  hosts:
+    login: login.sso.local
+    admin: admin.sso.local
+  tls:
+    enabled: true
+    loginSecretName: sso-login-tls
+    adminSecretName: sso-admin-tls
+  proxyBodySize: "1m"
+  hstsMaxAge: "31536000"
+  rateLimits:
+    login:
+      rps: "20"
+      burstMultiplier: "2"
+      connections: "50"
+    refresh:
+      rps: "50"
+      burstMultiplier: "2"
+      connections: "50"
+    jwks:
+      rps: "30"
+      burstMultiplier: "2"
+      connections: "50"
+    admin:
+      rps: "10"
+      burstMultiplier: "2"
+      connections: "25"
+    hrm:
+      rps: "20"
+      burstMultiplier: "2"
+      connections: "50"
+    mgmtApi:
+      rps: "30"
+      burstMultiplier: "2"
+      connections: "50"
+
+networkPolicies:
+  enabled: true
+  ingressController:
+    namespaceSelector:
+      kubernetes.io/metadata.name: ingress-nginx
+    podSelector:
+      app.kubernetes.io/name: ingress-nginx
+  monitoring:
+    namespaceSelector:
+      kubernetes.io/metadata.name: monitoring
+    podSelector:
+      app.kubernetes.io/name: prometheus
+  dns:
+    namespaceSelector:
+      kubernetes.io/metadata.name: kube-system
+    podSelector:
+      k8s-app: kube-dns
+  postgres:
+    namespaceSelector:
+      kubernetes.io/metadata.name: sso-data
+    podSelector:
+      cnpg.io/cluster: sso-postgres
+    port: 5432
+  rabbitmq:
+    namespaceSelector:
+      kubernetes.io/metadata.name: sso-data
+    podSelector:
+      app.kubernetes.io/name: sso-rabbitmq
+    port: 5672
+  vault:
+    namespaceSelector:
+      kubernetes.io/metadata.name: vault
+    podSelector:
+      app.kubernetes.io/name: vault
+    port: 8200
+  smtp:
+    cidrs:
+      - "10.200.10.0/24"
+    port: 587
+  keycloakBclTargets:
+    namespaceSelector:
+      sso.enterprise.io/bcl-approved: "true"
+    port: 443
+  workerProbe:
+    # Controlled external probe egress for sso-worker with explicit metadata/loopback/link-local/CGNAT/unspecified/multicast/reserved blocks.
+    # Note: RFC1918 (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16) is intentionally blocked at the K8s NetworkPolicy layer
+    # (stricter than Java CidrValidator/CidrMatcher, which permit explicitly approved internal service CIDRs).
+    ipv4Cidr: "0.0.0.0/0"
+    ipv4Except:
+      - "0.0.0.0/8"
+      - "169.254.169.254/32"
+      - "169.254.0.0/16"
+      - "127.0.0.0/8"
+      - "10.0.0.0/8"
+      - "172.16.0.0/12"
+      - "192.168.0.0/16"
+      - "100.64.0.0/10"
+      - "224.0.0.0/4"
+      - "240.0.0.0/4"
+    ipv6Cidr: "::/0"
+    ipv6Except:
+      - "::/96"
+      - "::1/128"
+      - "::ffff:0:0/96"
+      - "fe80::/10"
+      - "fc00::/7"
+      - "ff00::/8"
+    ports:
+      - 443
+
+externalSecrets:
+  enabled: true
+  refreshInterval: "1h"
+  vault:
+    server: "https://vault-active.vault.svc.cluster.local:8200"
+    path: "secret"
+    version: "v2"
+    caBundleSecretName: "vault-ca-bundle"
+    caBundleSecretKey: "ca.crt"
+    kubernetesAuth:
+      mountPath: "kubernetes"
+      role: "enterprise-sso-eso"
+      serviceAccountName: "external-secrets-sa"
+
+observability:
+  prometheusRules:
+    enabled: true
+    additionalLabels:
+      release: kube-prometheus-stack

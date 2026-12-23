@@ -1,0 +1,139 @@
+{{- $name := include "enterprise-sso.componentName" (dict "root" . "component" "sso-worker") }}
+# Proposal v2.3 Zero-Trust Isolation:
+# sso-worker runs under a dedicated ServiceAccount with automountServiceAccountToken=false
+# and MUST hold ZERO Vault, Keycloak, or Admin credentials, env vars, or Secret volume mounts.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "enterprise-sso.labels" . | nindent 4 }}
+    app.kubernetes.io/component: sso-worker
+spec:
+  replicas: {{ .Values.ssoWorker.replicas }}
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      {{- include "enterprise-sso.selectorLabels" (dict "root" . "component" "sso-worker") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "enterprise-sso.labels" . | nindent 8 }}
+        {{- include "enterprise-sso.selectorLabels" (dict "root" . "component" "sso-worker") | nindent 8 }}
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: {{ .Values.ssoWorker.port | quote }}
+        prometheus.io/path: "/actuator/prometheus"
+    spec:
+      serviceAccountName: {{ $name }}
+      automountServiceAccountToken: {{ .Values.serviceAccounts.automountServiceAccountToken }}
+      {{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.ssoWorker.podSecurityContext | nindent 8 }}
+      topologySpreadConstraints:
+        {{- include "enterprise-sso.topologySpreadConstraints" (dict "root" . "component" "sso-worker") | nindent 8 }}
+      containers:
+        - name: sso-worker
+          image: "{{ .Values.ssoWorker.image.repository }}:{{ .Values.ssoWorker.image.tag }}"
+          imagePullPolicy: {{ .Values.global.imagePullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.ssoWorker.port }}
+              protocol: TCP
+          env:
+            {{- range $key := keys .Values.ssoWorker.env | sortAlpha }}
+            - name: {{ $key }}
+              value: {{ index $.Values.ssoWorker.env $key | quote }}
+            {{- end }}
+            - name: MGMT_DB_USER
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.ssoWorker.secrets.dbSecretName }}
+                  key: username
+            - name: MGMT_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.ssoWorker.secrets.dbSecretName }}
+                  key: password
+            - name: RABBITMQ_DEFAULT_USER
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.ssoWorker.secrets.rabbitmqSecretName }}
+                  key: username
+            - name: RABBITMQ_DEFAULT_PASS
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.ssoWorker.secrets.rabbitmqSecretName }}
+                  key: password
+          securityContext:
+            {{- toYaml .Values.ssoWorker.containerSecurityContext | nindent 12 }}
+          resources:
+            {{- toYaml .Values.ssoWorker.resources | nindent 12 }}
+          startupProbe:
+            httpGet:
+              path: /actuator/health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 24
+          readinessProbe:
+            httpGet:
+              path: /actuator/health
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /actuator/health
+              port: http
+            periodSeconds: 15
+            timeoutSeconds: 3
+            failureThreshold: 3
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "enterprise-sso.labels" . | nindent 4 }}
+    app.kubernetes.io/component: sso-worker
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "enterprise-sso.selectorLabels" (dict "root" . "component" "sso-worker") | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ .Values.ssoWorker.port }}
+      targetPort: http
+      protocol: TCP
+{{- if .Values.ssoWorker.pdb.enabled }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "enterprise-sso.labels" . | nindent 4 }}
+    app.kubernetes.io/component: sso-worker
+spec:
+  minAvailable: {{ .Values.ssoWorker.pdb.minAvailable }}
+  selector:
+    matchLabels:
+      {{- include "enterprise-sso.selectorLabels" (dict "root" . "component" "sso-worker") | nindent 6 }}
+{{- end }}

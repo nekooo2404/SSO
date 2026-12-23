@@ -39,6 +39,8 @@ services:
       KC_HTTP_ENABLED: "true"
       KC_HEALTH_ENABLED: "true"
       KC_METRICS_ENABLED: "true"
+      KC_HTTP_METRICS_HISTOGRAMS_ENABLED: "true"
+      KC_HTTP_METRICS_SLOS: "250,500,1000,1500,2500"
     ports:
       - "127.0.0.1:8080:8080"
       - "127.0.0.1:9000:9000"
@@ -235,7 +237,7 @@ services:
     networks:
       - sso-edge
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:80/ > /dev/null 2>&1"]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/ > /dev/null 2>&1"]
       interval: 10s
       timeout: 5s
       retries: 5

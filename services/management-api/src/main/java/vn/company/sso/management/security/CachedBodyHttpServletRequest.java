@@ -7,21 +7,64 @@ import jakarta.servlet.http.HttpServletRequestWrapper;
 
 import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 
 public class CachedBodyHttpServletRequest extends HttpServletRequestWrapper {
 
+    public static final int DEFAULT_MAX_BYTES = 1_048_576;
+    private static final int CHUNK_SIZE = 8_192;
+
     private final byte[] cachedBody;
 
     public CachedBodyHttpServletRequest(HttpServletRequest request) throws IOException {
+        this(request, DEFAULT_MAX_BYTES);
+    }
+
+    public CachedBodyHttpServletRequest(HttpServletRequest request, int maxBytes) throws IOException {
         super(request);
-        this.cachedBody = request.getInputStream().readAllBytes();
+        if (maxBytes <= 0) {
+            throw new IllegalArgumentException("maxBytes must be > 0");
+        }
+        long declaredLength = request.getContentLengthLong();
+        if (declaredLength > maxBytes) {
+            throw new PayloadTooLargeException(maxBytes);
+        }
+        this.cachedBody = readBounded(request.getInputStream(), maxBytes);
+    }
+
+    private static byte[] readBounded(ServletInputStream inputStream, int maxBytes) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream(Math.min(maxBytes, CHUNK_SIZE));
+        byte[] chunk = new byte[CHUNK_SIZE];
+        int total = 0;
+        int bytesRead;
+        while ((bytesRead = inputStream.read(chunk)) != -1) {
+            total += bytesRead;
+            if (total > maxBytes) {
+                throw new PayloadTooLargeException(maxBytes);
+            }
+            out.write(chunk, 0, bytesRead);
+        }
+        return out.toByteArray();
     }
 
     public byte[] getCachedBody() {
         return cachedBody.clone();
+    }
+
+    public static class PayloadTooLargeException extends RuntimeException {
+        private final int maxBytes;
+
+        public PayloadTooLargeException(int maxBytes) {
+            super("Request body exceeds maximum allowed size of " + maxBytes + " bytes");
+            this.maxBytes = maxBytes;
+        }
+
+        public int getMaxBytes() {
+            return maxBytes;
+        }
     }
 
     @Override

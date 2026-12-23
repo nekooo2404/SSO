@@ -27,6 +27,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SingleFlightRefreshTest {
@@ -290,5 +291,162 @@ class SingleFlightRefreshTest {
         coordinator.pruneExpiredState(baseTime.plus(Duration.ofMinutes(31)));
         assertEquals(0, activityTracker.trackedSessionCount());
         assertEquals(0, coordinator.getTrackedJitterCount());
+    }
+
+    @Test
+    void halfOpenCircuitBreakerPermitsOnlyOneConcurrentProbe() throws Exception {
+        AtomicInteger refreshCalls = new AtomicInteger();
+        AtomicBoolean failRefresh = new AtomicBoolean(true);
+        CountDownLatch probeEntered = new CountDownLatch(1);
+        CountDownLatch releaseProbe = new CountDownLatch(1);
+        AtomicBoolean holdNextCall = new AtomicBoolean(false);
+
+        TokenRefresher refresher = (sid, rt) -> {
+            refreshCalls.incrementAndGet();
+            if (holdNextCall.get()) {
+                probeEntered.countDown();
+                try {
+                    releaseProbe.await(5, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            if (failRefresh.get()) {
+                throw TokenRefreshException.transientError(503, "temporarily_unavailable", "SSO down");
+            }
+            return new TokenRefreshResult("at-recovered-" + sid, baseTime.plusSeconds(600), "rt-recovered-" + sid);
+        };
+        SingleFlightRefreshCoordinator coordinator =
+                new SingleFlightRefreshCoordinator(properties, activityTracker, refresher);
+
+        // Trip circuit breaker with 3 consecutive failures
+        for (int i = 0; i < 3; i++) {
+            String tripSid = "sess-trip-" + i;
+            activityTracker.recordActivity(tripSid, false, baseTime);
+            SsoSessionRecord expired = new SsoSessionRecord(
+                    tripSid, "sub-trip-" + i, "at-exp", baseTime.minusSeconds(5), "rt-" + i, baseTime.minusSeconds(300));
+            RefreshOutcome out = coordinator.ensureFreshSession(tripSid, expired, baseTime);
+            assertEquals(RefreshOutcome.Status.TEMPORARILY_UNAVAILABLE_503, out.status());
+        }
+        assertTrue(coordinator.isCircuitOpen(baseTime.plusSeconds(1)));
+        assertEquals(3, refreshCalls.get());
+
+        // Advance past circuitOpenUntil (30s) -> half-open state; launch 10 concurrent distinct sessions
+        Instant halfOpenTime = baseTime.plusSeconds(31);
+        failRefresh.set(false);
+        holdNextCall.set(true);
+
+        int threads = 10;
+        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        CountDownLatch ready = new CountDownLatch(threads);
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<RefreshOutcome>> futures = new ArrayList<>();
+        try {
+            for (int i = 0; i < threads; i++) {
+                final int idx = i;
+                String sid = "sess-halfopen-" + idx;
+                activityTracker.recordActivity(sid, false, halfOpenTime);
+                SsoSessionRecord expiring = new SsoSessionRecord(
+                        sid, "sub-" + idx, "at-old-" + idx, halfOpenTime.plusSeconds(15), "rt-" + idx, baseTime);
+                futures.add(pool.submit(() -> {
+                    ready.countDown();
+                    start.await(5, TimeUnit.SECONDS);
+                    return coordinator.ensureFreshSession(sid, expiring, halfOpenTime);
+                }));
+            }
+            assertTrue(ready.await(5, TimeUnit.SECONDS));
+            start.countDown();
+
+            // Wait until the single half-open probe enters refresher, then give other threads time to degrade
+            assertTrue(probeEntered.await(5, TimeUnit.SECONDS));
+            Thread.sleep(60);
+            assertEquals(4, refreshCalls.get(), "Half-open breaker must allow strictly 1 concurrent probe");
+
+            releaseProbe.countDown();
+
+            int refreshedCount = 0;
+            int degradedCount = 0;
+            for (Future<RefreshOutcome> f : futures) {
+                RefreshOutcome outcome = f.get(10, TimeUnit.SECONDS);
+                if (outcome.status() == RefreshOutcome.Status.REFRESHED) {
+                    refreshedCount++;
+                } else if (outcome.status() == RefreshOutcome.Status.USE_CURRENT) {
+                    degradedCount++;
+                }
+            }
+            assertEquals(1, refreshedCount, "Exactly 1 probe caller should refresh");
+            assertEquals(threads - 1, degradedCount, "Remaining concurrent callers should degrade via USE_CURRENT");
+            assertEquals(4, refreshCalls.get(), "Total upstream calls must be 3 trip + 1 half-open probe");
+            assertFalse(coordinator.isCircuitOpen(halfOpenTime), "Successful probe must close circuit breaker");
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void halfOpenProbeFailureExtendsCircuitAndReleasesGateForNextRecoveryProbe() {
+        AtomicInteger refreshCalls = new AtomicInteger();
+        AtomicBoolean failRefresh = new AtomicBoolean(true);
+
+        TokenRefresher refresher = (sid, rt) -> {
+            refreshCalls.incrementAndGet();
+            if (failRefresh.get()) {
+                throw TokenRefreshException.transientError(503, "temporarily_unavailable", "SSO still down");
+            }
+            return new TokenRefreshResult("at-recovered", baseTime.plusSeconds(600), "rt-recovered");
+        };
+        SingleFlightRefreshCoordinator coordinator =
+                new SingleFlightRefreshCoordinator(properties, activityTracker, refresher);
+
+        // 1. Trip breaker with 3 failures at t=0 -> open until t=30s
+        for (int i = 0; i < 3; i++) {
+            String sid = "sess-fail-trip-" + i;
+            activityTracker.recordActivity(sid, false, baseTime);
+            SsoSessionRecord expired = new SsoSessionRecord(
+                    sid, "sub-" + i, "at-exp", baseTime.minusSeconds(5), "rt-" + i, baseTime.minusSeconds(300));
+            assertEquals(RefreshOutcome.Status.TEMPORARILY_UNAVAILABLE_503,
+                    coordinator.ensureFreshSession(sid, expired, baseTime).status());
+        }
+        assertTrue(coordinator.isCircuitOpen(baseTime.plusSeconds(1)));
+        assertEquals(3, refreshCalls.get());
+
+        // 2. Half-open probe at t=31s fails transiently -> extends circuitOpenUntil to t=61s and releases probe gate
+        Instant firstHalfOpen = baseTime.plusSeconds(31);
+        String probeSid = "sess-fail-probe-1";
+        activityTracker.recordActivity(probeSid, false, firstHalfOpen);
+        SsoSessionRecord probeExpired = new SsoSessionRecord(
+                probeSid, "sub-p1", "at-exp", firstHalfOpen.minusSeconds(5), "rt-p1", baseTime);
+        RefreshOutcome failedProbe = coordinator.ensureFreshSession(probeSid, probeExpired, firstHalfOpen);
+        assertEquals(RefreshOutcome.Status.TEMPORARILY_UNAVAILABLE_503, failedProbe.status());
+        assertEquals(4, refreshCalls.get());
+        assertTrue(coordinator.isCircuitOpen(firstHalfOpen.plusSeconds(1)),
+                "Failed half-open probe must re-open circuit for another open duration");
+
+        // 3. Inside extended open window (t=45s) -> zero upstream calls
+        Instant duringExtendedOpen = baseTime.plusSeconds(45);
+        activityTracker.recordActivity("sess-during-ext", false, duringExtendedOpen);
+        SsoSessionRecord extExpired = new SsoSessionRecord(
+                "sess-during-ext", "sub-ext", "at-exp", duringExtendedOpen.minusSeconds(5), "rt-ext", baseTime);
+        assertEquals(RefreshOutcome.Status.TEMPORARILY_UNAVAILABLE_503,
+                coordinator.ensureFreshSession("sess-during-ext", extExpired, duringExtendedOpen).status());
+        assertEquals(4, refreshCalls.get());
+
+        // 4. After extended open duration elapses (t=62s) and upstream recovers -> next half-open probe succeeds and closes breaker
+        failRefresh.set(false);
+        Instant secondHalfOpen = baseTime.plusSeconds(62);
+        activityTracker.recordActivity("sess-recover-2", false, secondHalfOpen);
+        SsoSessionRecord recoverExpired = new SsoSessionRecord(
+                "sess-recover-2", "sub-r2", "at-exp", secondHalfOpen.minusSeconds(5), "rt-r2", baseTime);
+        RefreshOutcome recovered = coordinator.ensureFreshSession("sess-recover-2", recoverExpired, secondHalfOpen);
+        assertEquals(RefreshOutcome.Status.REFRESHED, recovered.status());
+        assertEquals("at-recovered", recovered.session().accessToken());
+        assertEquals(5, refreshCalls.get());
+        assertFalse(coordinator.isCircuitOpen(secondHalfOpen));
+    }
+
+    @Test
+    void nullAccessTokenExpiresAtRejectedInTokenRefreshResult() {
+        assertThrows(NullPointerException.class,
+                () -> new TokenRefreshResult("at-1", null, "rt-1"));
     }
 }

@@ -1,0 +1,239 @@
+{
+  "uid": "sso-platform-overview",
+  "title": "Enterprise SSO Platform — Security & SLO Overview",
+  "tags": ["sso", "keycloak", "security", "observability"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "15s",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "row",
+      "title": "Row 1 — Auth SLO & Latency",
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 0 }
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "HTTP Request Rate by Service (req/s)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 1 },
+      "targets": [
+        {
+          "expr": "sum by (job) (rate(http_server_requests_seconds_count[5m]))",
+          "legendFormat": "{{job}}"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Auth & API 5xx Error Ratio",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 1 },
+      "targets": [
+        {
+          "expr": "sum(rate(http_server_requests_seconds_count{status=~\"5..\"}[5m])) / sum(rate(http_server_requests_seconds_count[5m]))",
+          "legendFormat": "5xx ratio"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Token Endpoint P95 Latency (seconds)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 1 },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{job=\"keycloak\",uri=~\".*/protocol/(openid-connect|\\\\{protocol\\\\})/token.*\"}[5m])))",
+          "legendFormat": "token P95"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "row",
+      "title": "Row 2 — Edge 429 & Security Attacks",
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 9 }
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Edge 429 & Auth Brute-Force Rejections (req/s)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 10 },
+      "targets": [
+        {
+          "expr": "sum by (job) (rate(http_server_requests_seconds_count{status=\"429\"}[5m]))",
+          "legendFormat": "{{job}} 429/s"
+        },
+        {
+          "expr": "sum(rate(http_server_requests_seconds_count{job=\"keycloak\",status=~\"401|403|429\"}[5m]))",
+          "legendFormat": "keycloak 401/403/429/s"
+        },
+        {
+          "expr": "sum(rate(nginx_ingress_controller_requests{status=\"429\"}[5m]))",
+          "legendFormat": "nginx-ingress 429/s"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "stat",
+      "title": "HRM Bulk Throttle Triggers (5m)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 10 },
+      "targets": [
+        {
+          "expr": "sum(increase(sso_hrm_bulk_throttled_total[5m]))",
+          "legendFormat": "HRM throttled"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "stat",
+      "title": "Anti-SSRF Probe Blocks (5m)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 10 },
+      "targets": [
+        {
+          "expr": "sum(increase(sso_probe_ssrf_blocked_total[5m]))",
+          "legendFormat": "SSRF blocked"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "type": "row",
+      "title": "Row 3 — JWKS, JWT Rejections & Back-Channel Logout",
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 18 }
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "JWT Rejections by Reason (req/s)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 19 },
+      "targets": [
+        {
+          "expr": "sum by (reason) (rate(sso_jwt_rejected_total[5m]))",
+          "legendFormat": "{{reason}}"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "Back-Channel Logout Events by Outcome (5m increase)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 19 },
+      "targets": [
+        {
+          "expr": "sum by (outcome) (increase(sso_bcl_received_total[5m]))",
+          "legendFormat": "{{outcome}}"
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "type": "row",
+      "title": "Row 4 — Outbox & DLQ Event Lag",
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 27 }
+    },
+    {
+      "id": 13,
+      "type": "stat",
+      "title": "Outbox Pending & DLQ Counts",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 28 },
+      "targets": [
+        {
+          "expr": "sso_outbox_pending_count",
+          "legendFormat": "Outbox Pending"
+        },
+        {
+          "expr": "sso_outbox_dlq_count",
+          "legendFormat": "Outbox / Delivery DLQ"
+        },
+        {
+          "expr": "sso_delivery_pending_count",
+          "legendFormat": "Delivery Pending"
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "type": "timeseries",
+      "title": "Max Pending Delivery Lag (seconds)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 28 },
+      "targets": [
+        {
+          "expr": "sso_delivery_max_lag_seconds",
+          "legendFormat": "Max Delivery Lag (s)"
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "type": "timeseries",
+      "title": "Worker Outbox Published & Delivery ACKs (5m)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 28 },
+      "targets": [
+        {
+          "expr": "increase(sso_worker_outbox_published_total[5m])",
+          "legendFormat": "Outbox Published"
+        },
+        {
+          "expr": "increase(sso_worker_ack_processed_total[5m])",
+          "legendFormat": "Delivery ACKs Processed"
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "type": "row",
+      "title": "Row 5 — Service Health & Availability",
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 36 }
+    },
+    {
+      "id": 17,
+      "type": "stat",
+      "title": "SSO Service Scrape Availability (up)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 37 },
+      "targets": [
+        {
+          "expr": "up{job=~\"keycloak|management-api|sso-worker|demo-crm\"}",
+          "legendFormat": "{{job}}"
+        }
+      ]
+    },
+    {
+      "id": 18,
+      "type": "timeseries",
+      "title": "JVM Heap Used by Service (bytes)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 37 },
+      "targets": [
+        {
+          "expr": "sum by (job) (jvm_memory_used_bytes{area=\"heap\"})",
+          "legendFormat": "{{job}}"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,252 @@
+# Reference 3-Node Redis HA + Sentinel Manifests for Enterprise SSO.
+# Topology Scope: Single-Cluster 3-Node HA ONLY (quorum=2 across 3 AZs, password auth, non-root).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: sso-redis-config
+  namespace: sso-data
+  labels:
+    app.kubernetes.io/part-of: enterprise-sso
+    app.kubernetes.io/component: redis-sentinel
+    sso.enterprise.io/topology-scope: single-cluster-3-node-ha
+data:
+  redis.conf: |
+    port 6379
+    bind 0.0.0.0
+    protected-mode yes
+    appendonly yes
+    appendfsync everysec
+    min-replicas-to-write 1
+    min-replicas-max-lag 10
+    maxmemory 768mb
+    # Fail-closed SSO revocation/replay state (sid denylist, BCL jti, OIDC state/nonce)
+    # must never be silently evicted before TTL expiry under memory pressure.
+    maxmemory-policy noeviction
+  sentinel.conf: |
+    port 26379
+    dir /tmp
+    sentinel resolve-hostnames yes
+    sentinel announce-hostnames yes
+    sentinel monitor sso-redis sso-redis-0.sso-redis-headless.sso-data.svc.cluster.local 6379 2
+    sentinel down-after-milliseconds sso-redis 5000
+    sentinel parallel-syncs sso-redis 1
+    sentinel failover-timeout sso-redis 15000
+  quorum: "2"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sso-redis-headless
+  namespace: sso-data
+  labels:
+    app.kubernetes.io/part-of: enterprise-sso
+    app.kubernetes.io/component: redis-sentinel
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app.kubernetes.io/name: sso-redis
+  ports:
+    - name: redis
+      port: 6379
+      targetPort: redis
+    - name: sentinel
+      port: 26379
+      targetPort: sentinel
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sso-redis-sentinel
+  namespace: sso-data
+  labels:
+    app.kubernetes.io/part-of: enterprise-sso
+    app.kubernetes.io/component: redis-sentinel
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: sso-redis
+  ports:
+    - name: sentinel
+      port: 26379
+      targetPort: sentinel
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: sso-redis
+  namespace: sso-data
+  labels:
+    app.kubernetes.io/part-of: enterprise-sso
+    app.kubernetes.io/component: redis-sentinel
+    sso.enterprise.io/topology-scope: single-cluster-3-node-ha
+spec:
+  serviceName: sso-redis-headless
+  replicas: 3
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: sso-redis
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: sso-redis
+        app.kubernetes.io/part-of: enterprise-sso
+        app.kubernetes.io/component: redis-sentinel
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        seccompProfile:
+          type: RuntimeDefault
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: sso-redis
+      containers:
+        - name: redis
+          image: redis:7.4-alpine
+          command:
+            - sh
+            - -c
+            - |
+              set -eu
+              ARGS="/etc/redis/redis.conf --requirepass ${REDIS_PASSWORD} --masterauth ${REDIS_PASSWORD}"
+              if [ "$(hostname)" != "sso-redis-0" ]; then
+                ARGS="${ARGS} --replicaof sso-redis-0.sso-redis-headless.sso-data.svc.cluster.local 6379"
+              fi
+              exec redis-server ${ARGS}
+          env:
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: sso-redis-auth-secret
+                  key: password
+          ports:
+            - name: redis
+              containerPort: 6379
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+            seccompProfile:
+              type: RuntimeDefault
+          resources:
+            requests:
+              cpu: 200m
+              memory: 512Mi
+            limits:
+              cpu: 1000m
+              memory: 1Gi
+          readinessProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - 'redis-cli -a "${REDIS_PASSWORD}" --no-auth-warning ping | grep -q PONG'
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - 'redis-cli -a "${REDIS_PASSWORD}" --no-auth-warning ping | grep -q PONG'
+            periodSeconds: 15
+            timeoutSeconds: 3
+          volumeMounts:
+            - name: config
+              mountPath: /etc/redis
+              readOnly: true
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+        - name: sentinel
+          image: redis:7.4-alpine
+          command:
+            - sh
+            - -c
+            - |
+              set -eu
+              cp /etc/redis/sentinel.conf /tmp/sentinel.conf
+              printf "\nsentinel auth-pass sso-redis %s\nrequirepass %s\n" "${REDIS_PASSWORD}" "${REDIS_PASSWORD}" >> /tmp/sentinel.conf
+              exec redis-sentinel /tmp/sentinel.conf
+          env:
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: sso-redis-auth-secret
+                  key: password
+          ports:
+            - name: sentinel
+              containerPort: 26379
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+            seccompProfile:
+              type: RuntimeDefault
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 300m
+              memory: 256Mi
+          readinessProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - 'redis-cli -p 26379 -a "${REDIS_PASSWORD}" --no-auth-warning ping | grep -q PONG'
+            periodSeconds: 10
+            timeoutSeconds: 3
+          volumeMounts:
+            - name: config
+              mountPath: /etc/redis
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: config
+          configMap:
+            name: sso-redis-config
+        - name: tmp
+          emptyDir: {}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        storageClassName: standard-rwo
+        resources:
+          requests:
+            storage: 10Gi
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: sso-redis
+  namespace: sso-data
+  labels:
+    app.kubernetes.io/part-of: enterprise-sso
+    app.kubernetes.io/component: redis-sentinel
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: sso-redis

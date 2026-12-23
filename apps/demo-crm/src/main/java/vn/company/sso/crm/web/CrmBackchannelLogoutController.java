@@ -3,12 +3,16 @@ package vn.company.sso.crm.web;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import vn.company.sso.crm.observability.CrmSsoMetrics;
 import vn.company.sso.crm.service.CrmOfflineSimulator;
 import vn.company.sso.crm.service.CrmSessionRevocationService;
 import vn.company.sso.sdk.jwt.JwtValidationException;
@@ -30,6 +34,24 @@ public class CrmBackchannelLogoutController {
     private final CrmSessionRevocationService sessionRevocationService;
     private final CrmOfflineSimulator offlineSimulator;
     private final ObjectMapper objectMapper;
+    private final CrmSsoMetrics crmSsoMetrics;
+
+    @Autowired
+    public CrmBackchannelLogoutController(
+            BackchannelLogoutVerifier logoutVerifier,
+            CrmSessionRevocationService sessionRevocationService,
+            CrmOfflineSimulator offlineSimulator,
+            ObjectMapper objectMapper,
+            ObjectProvider<CrmSsoMetrics> crmSsoMetricsProvider
+    ) {
+        this(
+                logoutVerifier,
+                sessionRevocationService,
+                offlineSimulator,
+                objectMapper,
+                crmSsoMetricsProvider != null ? crmSsoMetricsProvider.getIfAvailable() : null
+        );
+    }
 
     public CrmBackchannelLogoutController(
             BackchannelLogoutVerifier logoutVerifier,
@@ -37,10 +59,21 @@ public class CrmBackchannelLogoutController {
             CrmOfflineSimulator offlineSimulator,
             ObjectMapper objectMapper
     ) {
+        this(logoutVerifier, sessionRevocationService, offlineSimulator, objectMapper, (CrmSsoMetrics) null);
+    }
+
+    public CrmBackchannelLogoutController(
+            BackchannelLogoutVerifier logoutVerifier,
+            CrmSessionRevocationService sessionRevocationService,
+            CrmOfflineSimulator offlineSimulator,
+            ObjectMapper objectMapper,
+            CrmSsoMetrics crmSsoMetrics
+    ) {
         this.logoutVerifier = logoutVerifier;
         this.sessionRevocationService = sessionRevocationService;
         this.offlineSimulator = offlineSimulator;
         this.objectMapper = objectMapper;
+        this.crmSsoMetrics = crmSsoMetrics;
     }
 
     @PostMapping(
@@ -49,7 +82,9 @@ public class CrmBackchannelLogoutController {
     )
     public ResponseEntity<Map<String, Object>> backchannelLogout(HttpServletRequest request) throws IOException {
         if (offlineSimulator.isOffline()) {
+            recordBclOutcome("offline");
             return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .header(HttpHeaders.CACHE_CONTROL, "no-store")
                     .body(Map.of(
                             "timestamp", Instant.now().toString(),
                             "status", 503,
@@ -62,6 +97,7 @@ public class CrmBackchannelLogoutController {
         try {
             BackchannelLogoutClaims claims = logoutVerifier.verify(logoutToken);
             sessionRevocationService.revokeFromLogout(claims);
+            recordBclOutcome("accepted");
 
             Map<String, Object> body = new LinkedHashMap<>();
             body.put("status", "LOGGED_OUT");
@@ -69,15 +105,25 @@ public class CrmBackchannelLogoutController {
             body.put("subject", claims.subject());
             body.put("sid", claims.sessionId());
             body.put("jti", claims.jti());
-            return ResponseEntity.ok(body);
+            return ResponseEntity.ok()
+                    .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                    .body(body);
         } catch (JwtValidationException ex) {
+            recordBclOutcome("rejected");
             return ResponseEntity.status(ex.getHttpStatus())
+                    .header(HttpHeaders.CACHE_CONTROL, "no-store")
                     .body(Map.of(
                             "timestamp", Instant.now().toString(),
                             "status", ex.getHttpStatus(),
                             "error", ex.getErrorCode(),
                             "message", ex.getMessage()
                     ));
+        }
+    }
+
+    private void recordBclOutcome(String outcome) {
+        if (crmSsoMetrics != null) {
+            crmSsoMetrics.recordBclReceived(outcome);
         }
     }
 

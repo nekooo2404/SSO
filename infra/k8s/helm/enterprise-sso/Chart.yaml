@@ -1,0 +1,18 @@
+apiVersion: v2
+name: enterprise-sso
+description: >-
+  Enterprise Multi-Tenant SSO Control Plane (Keycloak HA 3-Node, Management API,
+  Isolated SSO Worker, Admin Portal, Zero-Trust NetworkPolicies, ExternalSecrets,
+  and Prometheus Alert Rules). Topology Scope: Single-Cluster 3-Node HA ONLY
+  (Active-Active Multi-Site DR is explicitly out of scope per Design Spec §2).
+type: application
+version: 1.0.0
+appVersion: "26.0.7"
+keywords:
+  - sso
+  - keycloak
+  - oidc
+  - zero-trust
+  - ha
+maintainers:
+  - name: Enterprise SSO Platform Team

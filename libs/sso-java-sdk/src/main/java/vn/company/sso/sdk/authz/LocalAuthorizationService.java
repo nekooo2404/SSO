@@ -352,7 +352,7 @@ public class LocalAuthorizationService {
     private void enforceCap(int targetMaxSize, UserKey protectedKey) {
         while (cache.size() > targetMaxSize) {
             UserKey earliestKey = null;
-            Instant earliestExpiry = null;
+            CachedSnapshotEntry earliestEntry = null;
             for (Map.Entry<UserKey, CachedSnapshotEntry> entry : cache.entrySet()) {
                 if (Objects.equals(entry.getKey(), protectedKey)) {
                     continue;
@@ -361,15 +361,15 @@ public class LocalAuthorizationService {
                 if (val == null) {
                     continue;
                 }
-                if (earliestExpiry == null || val.expiresAt().isBefore(earliestExpiry)) {
-                    earliestExpiry = val.expiresAt();
+                if (earliestEntry == null || val.expiresAt().isBefore(earliestEntry.expiresAt())) {
+                    earliestEntry = val;
                     earliestKey = entry.getKey();
                 }
             }
             if (earliestKey == null) {
                 break;
             }
-            cache.remove(earliestKey);
+            cache.remove(earliestKey, earliestEntry);
         }
     }
 

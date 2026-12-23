@@ -1,0 +1,160 @@
+{{- if .Values.observability.prometheusRules.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "enterprise-sso.fullname" . }}-alerts
+  labels:
+    {{- include "enterprise-sso.labels" . | nindent 4 }}
+    app.kubernetes.io/component: observability
+    {{- with .Values.observability.prometheusRules.additionalLabels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  # All 14 alert rules below MUST match infra/observability/prometheus-alerts.yaml verbatim.
+  groups:
+    - name: sso_availability
+      rules:
+        - alert: KeycloakInstanceDown
+          expr: up{job="keycloak"} == 0
+          for: 30s
+          labels:
+            severity: critical
+            service: keycloak
+          annotations:
+            summary: "Keycloak instance is unreachable"
+            description: "Prometheus cannot scrape Keycloak management metrics on {{ "{{ $labels.instance }}" }} for 30s."
+
+        - alert: ManagementApiDown
+          expr: up{job="management-api"} == 0
+          for: 30s
+          labels:
+            severity: critical
+            service: management-api
+          annotations:
+            summary: "SSO management-api instance is down"
+            description: "Prometheus cannot scrape management-api on {{ "{{ $labels.instance }}" }} for 30s."
+
+        - alert: SsoWorkerDown
+          expr: up{job="sso-worker"} == 0
+          for: 30s
+          labels:
+            severity: critical
+            service: sso-worker
+          annotations:
+            summary: "SSO outbox/probe worker is down"
+            description: "Prometheus cannot scrape sso-worker on {{ "{{ $labels.instance }}" }} for 30s."
+
+        - alert: DemoCrmDown
+          expr: up{job="demo-crm"} == 0
+          for: 30s
+          labels:
+            severity: warning
+            service: demo-crm
+          annotations:
+            summary: "Demo CRM pilot application is down"
+            description: "Prometheus cannot scrape demo-crm on {{ "{{ $labels.instance }}" }} for 30s."
+
+    - name: sso_auth_and_security
+      rules:
+        - alert: HighAuth5xxErrorRate
+          expr: (sum(rate(http_server_requests_seconds_count{status=~"5.."}[5m])) / sum(rate(http_server_requests_seconds_count[5m]))) > 0.05 and sum(increase(http_server_requests_seconds_count{status=~"5.."}[5m])) >= 3
+          for: 2m
+          labels:
+            severity: critical
+            component: auth
+          annotations:
+            summary: "Elevated HTTP 5xx error rate across SSO services"
+            description: "Aggregate 5xx error ratio exceeded 5% (>= 3 errors) over the last 5 minutes."
+
+        - alert: HighTokenEndpointLatencyP95
+          expr: histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{job="keycloak",uri=~".*/protocol/(openid-connect|\\{protocol\\})/token.*"}[5m]))) > 1.5
+          for: 3m
+          labels:
+            severity: warning
+            service: keycloak
+          annotations:
+            summary: "Keycloak token endpoint P95 latency exceeds 1.5s"
+            description: "P95 latency on OIDC token issuance/refresh exceeded 1.5 seconds over 5m."
+
+        - alert: BruteForceOrRateLimitSpike
+          expr: (sum(rate(http_server_requests_seconds_count{status="429"}[5m])) > 1) or (sum(rate(http_server_requests_seconds_count{job="keycloak",status=~"401|403|429"}[5m])) > 2) or (sum(rate(sso_jwt_rejected_total[5m])) > 5) or (sum(rate(nginx_ingress_controller_requests{status="429"}[5m])) > 1)
+          for: 1m
+          labels:
+            severity: warning
+            component: edge-security
+          annotations:
+            summary: "Spike in HTTP 429 rate-limit rejections or auth brute-force failures"
+            description: "Elevated HTTP 429 rate-limiting, Keycloak 401/403/429 rejections, or JWT validation rejections detected over 5m."
+
+        - alert: JwtUnknownKidAttackStorm
+          expr: sum(rate(sso_jwt_rejected_total{reason="UNKNOWN_KID"}[5m])) > 0.5
+          for: 1m
+          labels:
+            severity: critical
+            component: jwt-validation
+          annotations:
+            summary: "Sustained unknown-kid JWT rejection storm detected"
+            description: "Applications are rejecting JWTs with UNKNOWN_KID at > 0.5 req/s (possible JWKS cache-busting attack)."
+
+        - alert: JwksRefreshFailureOrStaleActive
+          expr: sum(increase(sso_jwt_rejected_total{reason="JWKS_UNAVAILABLE"}[5m])) > 0
+          for: 1m
+          labels:
+            severity: critical
+            component: jwks
+          annotations:
+            summary: "JWKS refresh failure or stale-window exhaustion active"
+            description: "Applications rejected Bearer JWTs with JWKS_UNAVAILABLE during the last 5 minutes."
+
+    - name: sso_lifecycle_and_governance
+      rules:
+        - alert: OutboxPendingBacklogHigh
+          expr: sso_outbox_pending_count > 100
+          for: 2m
+          labels:
+            severity: warning
+            service: management-api
+          annotations:
+            summary: "Lifecycle outbox pending backlog exceeds 100 events"
+            description: "Pending outbox events count is {{ "{{ $value }}" }}, indicating relay slowdown or broker disruption."
+
+        - alert: OutboxDeliveryLagOver60s
+          expr: sso_delivery_max_lag_seconds > 60
+          for: 1m
+          labels:
+            severity: critical
+            service: management-api
+          annotations:
+            summary: "Lifecycle event delivery lag exceeded 60 seconds"
+            description: "Oldest pending per-app delivery has been unacknowledged for {{ "{{ $value }}" }}s (SLA <= 60s)."
+
+        - alert: LifecycleDlqNonZero
+          expr: sso_outbox_dlq_count > 0
+          for: 1m
+          labels:
+            severity: critical
+            service: management-api
+          annotations:
+            summary: "Non-zero lifecycle outbox or delivery DLQ count"
+            description: "There are {{ "{{ $value }}" }} FAILED/DLQ outbox events or deliveries requiring operator inspection/retry."
+
+        - alert: SsrfProbeAttemptsDetected
+          expr: sum(increase(sso_probe_ssrf_blocked_total[5m])) > 0
+          for: 0m
+          labels:
+            severity: critical
+            service: sso-worker
+          annotations:
+            summary: "Anti-SSRF IP probe guard blocked one or more targets"
+            description: "sso-worker blocked {{ "{{ $value }}" }} probe attempt(s) targeting restricted IPs, unapproved CIDRs, or forbidden redirects in the last 5m."
+
+        - alert: HrmBulkThrottleTriggered
+          expr: sum(increase(sso_hrm_bulk_throttled_total[5m])) > 0
+          for: 1m
+          labels:
+            severity: warning
+            service: management-api
+          annotations:
+            summary: "HRM inbound bulk throttle triggered"
+            description: "management-api throttled {{ "{{ $value }}" }} HRM identity sync request(s) in the last 5m."
+{{- end }}

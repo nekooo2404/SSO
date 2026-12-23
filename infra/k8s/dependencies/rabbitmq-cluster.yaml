@@ -1,0 +1,78 @@
+# Reference RabbitMQ Cluster Operator 3-Node HA Cluster for Enterprise SSO.
+# Topology Scope: Single-Cluster 3-Node HA ONLY (Active-Active Multi-Site DR out of scope).
+# Enforces Quorum Queues by default for lifecycle outbox durability and exposes Prometheus metrics.
+apiVersion: rabbitmq.com/v1beta1
+kind: RabbitmqCluster
+metadata:
+  name: sso-rabbitmq
+  namespace: sso-data
+  labels:
+    app.kubernetes.io/part-of: enterprise-sso
+    app.kubernetes.io/component: rabbitmq
+    sso.enterprise.io/topology-scope: single-cluster-3-node-ha
+spec:
+  replicas: 3
+  image: rabbitmq:3.13-management-alpine
+  service:
+    type: ClusterIP
+  persistence:
+    storageClassName: standard-rwo
+    storage: 20Gi
+  resources:
+    requests:
+      cpu: 500m
+      memory: 1Gi
+    limits:
+      cpu: 1500m
+      memory: 2Gi
+  rabbitmq:
+    additionalPlugins:
+      - rabbitmq_prometheus
+      - rabbitmq_management
+    additionalConfig: |
+      default_queue_type = quorum
+      cluster_partition_handling = pause_minority
+      vm_memory_high_watermark.relative = 0.7
+      disk_free_limit.absolute = 2GB
+      prometheus.return_per_object_metrics = true
+  affinity:
+    podAntiAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        - labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: sso-rabbitmq
+          topologyKey: topology.kubernetes.io/zone
+  override:
+    statefulSet:
+      spec:
+        template:
+          spec:
+            automountServiceAccountToken: false
+            securityContext:
+              runAsNonRoot: true
+              runAsUser: 999
+              runAsGroup: 999
+              fsGroup: 999
+              seccompProfile:
+                type: RuntimeDefault
+            topologySpreadConstraints:
+              - maxSkew: 1
+                topologyKey: topology.kubernetes.io/zone
+                whenUnsatisfiable: DoNotSchedule
+                labelSelector:
+                  matchLabels:
+                    app.kubernetes.io/name: sso-rabbitmq
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: sso-rabbitmq
+  namespace: sso-data
+  labels:
+    app.kubernetes.io/part-of: enterprise-sso
+    app.kubernetes.io/component: rabbitmq
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: sso-rabbitmq

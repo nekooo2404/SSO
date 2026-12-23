@@ -37,6 +37,9 @@ public class CrmLocalUserEntity {
     @Column(name = "tenant_active", nullable = false)
     private boolean tenantActive;
 
+    @Column(name = "app_detached", nullable = false)
+    private boolean appDetached;
+
     @Column(name = "is_crm_admin", nullable = false)
     private boolean crmAdmin;
 
@@ -82,6 +85,7 @@ public class CrmLocalUserEntity {
         this.fullName = fullName;
         this.active = active;
         this.tenantActive = tenantActive;
+        this.appDetached = false;
         this.crmAdmin = crmAdmin;
         this.lastEventVersion = lastEventVersion;
         this.grantVersion = grantVersion;
@@ -140,6 +144,14 @@ public class CrmLocalUserEntity {
 
     public void setTenantActive(boolean tenantActive) {
         this.tenantActive = tenantActive;
+    }
+
+    public boolean isAppDetached() {
+        return appDetached;
+    }
+
+    public void setAppDetached(boolean appDetached) {
+        this.appDetached = appDetached;
     }
 
     public boolean isCrmAdmin() {

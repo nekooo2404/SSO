@@ -14,6 +14,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import vn.company.sso.worker.config.WorkerProperties;
+import vn.company.sso.worker.observability.WorkerMetrics;
 import vn.company.sso.worker.persistence.WorkerJdbcRepository;
 import vn.company.sso.worker.persistence.WorkerJdbcRepository.OutboxEventRow;
 
@@ -37,6 +38,7 @@ public class OutboxRelayScheduler {
     private final WorkerProperties properties;
     private final TransactionTemplate transactionTemplate;
     private final long confirmTimeoutMillis;
+    private volatile WorkerMetrics workerMetrics;
 
     @Autowired
     public OutboxRelayScheduler(
@@ -46,7 +48,7 @@ public class OutboxRelayScheduler {
             PlatformTransactionManager transactionManager
     ) {
         this(repository, rabbitTemplate, properties, transactionManager,
-                TimeUnit.SECONDS.toMillis(CONFIRM_TIMEOUT_SECONDS));
+                TimeUnit.SECONDS.toMillis(CONFIRM_TIMEOUT_SECONDS), null);
     }
 
     public OutboxRelayScheduler(
@@ -56,6 +58,17 @@ public class OutboxRelayScheduler {
             PlatformTransactionManager transactionManager,
             long confirmTimeoutMillis
     ) {
+        this(repository, rabbitTemplate, properties, transactionManager, confirmTimeoutMillis, null);
+    }
+
+    public OutboxRelayScheduler(
+            WorkerJdbcRepository repository,
+            RabbitTemplate rabbitTemplate,
+            WorkerProperties properties,
+            PlatformTransactionManager transactionManager,
+            long confirmTimeoutMillis,
+            WorkerMetrics workerMetrics
+    ) {
         this.repository = Objects.requireNonNull(repository, "repository must not be null");
         this.rabbitTemplate = Objects.requireNonNull(rabbitTemplate, "rabbitTemplate must not be null");
         this.properties = Objects.requireNonNull(properties, "properties must not be null");
@@ -63,6 +76,12 @@ public class OutboxRelayScheduler {
                 Objects.requireNonNull(transactionManager, "transactionManager must not be null")
         );
         this.confirmTimeoutMillis = Math.max(1L, confirmTimeoutMillis);
+        this.workerMetrics = workerMetrics;
+    }
+
+    @Autowired(required = false)
+    public void setWorkerMetrics(WorkerMetrics workerMetrics) {
+        this.workerMetrics = workerMetrics;
     }
 
     @Scheduled(
@@ -123,6 +142,10 @@ public class OutboxRelayScheduler {
                         repository.markOutboxPublished(event.id(), Instant.now())
                 );
                 published++;
+                WorkerMetrics metrics = this.workerMetrics;
+                if (metrics != null) {
+                    metrics.incrementOutboxPublished();
+                }
                 log.debug("Published and confirmed outbox eventId={} exchange={} routingKey={}",
                         event.eventId(), exchange, routingKey);
             } else {

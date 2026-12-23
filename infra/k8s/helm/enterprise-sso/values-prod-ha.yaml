@@ -1,0 +1,184 @@
+# Production Single-Cluster 3-Node HA values overlay for enterprise-sso.
+#
+# Topology Scope (Design Spec §2):
+#   Single-Cluster 3-Node HA ONLY (spread across 3 availability zones via
+#   topology.kubernetes.io/zone). Active-Active Multi-Site DR is explicitly
+#   OUT OF SCOPE and must not be assumed by consumers of this chart.
+
+global:
+  topologyScope: "single-cluster-3-node-ha"
+  multiSiteActiveActiveDrSupported: false
+  imagePullPolicy: IfNotPresent
+  topologySpread:
+    topologyKey: topology.kubernetes.io/zone
+    maxSkew: 1
+    whenUnsatisfiable: DoNotSchedule
+
+serviceAccounts:
+  create: true
+  automountServiceAccountToken: false
+
+# Pre-built Quarkus-optimized Keycloak image built from quay.io/keycloak/keycloak:26.0.7 via:
+#   /opt/keycloak/bin/kc.sh build --db=postgres --cache=ispn --cache-stack=jdbc-ping --health-enabled=true --metrics-enabled=true
+# Required so `start --optimized` honors all build-time options under readOnlyRootFilesystem=true.
+keycloak:
+  replicas: 3
+  image:
+    repository: registry.internal/enterprise-sso/keycloak
+    tag: "26.0.7-optimized"
+  args:
+    - "start"
+    - "--optimized"
+  env:
+    KC_CACHE: "ispn"
+    KC_CACHE_STACK: "jdbc-ping"
+    KC_DB: "postgres"
+    KC_DB_URL: "jdbc:postgresql://sso-postgres-rw.sso-data.svc.cluster.local:5432/keycloak?sslmode=verify-full"
+    KC_HOSTNAME: "https://login.sso.example.com"
+    KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+    KC_PROXY_HEADERS: "xforwarded"
+    KC_HTTP_ENABLED: "true"
+    KC_HEALTH_ENABLED: "true"
+    KC_METRICS_ENABLED: "true"
+    KC_HTTP_METRICS_HISTOGRAMS_ENABLED: "true"
+    KC_HTTP_METRICS_SLOS: "250,500,1000,1500,2500"
+  pdb:
+    enabled: true
+    minAvailable: 2
+  hpa:
+    enabled: true
+    minReplicas: 3
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 65
+    targetMemoryUtilizationPercentage: 75
+  resources:
+    requests:
+      cpu: 1000m
+      memory: 2Gi
+    limits:
+      cpu: 2000m
+      memory: 4Gi
+
+managementApi:
+  replicas: 2
+  env:
+    SPRING_PROFILES_ACTIVE: "prod"
+    SERVER_PORT: "8081"
+    SSO_AUTO_APPROVE_ENABLED: "false"
+    SSO_STEP_UP_MAX_AGE_SECONDS: "900"
+    SSO_APPROVAL_TTL_HOURS: "24"
+    MGMT_DB_URL: "jdbc:postgresql://sso-postgres-rw.sso-data.svc.cluster.local:5432/management?sslmode=verify-full"
+    VAULT_ADDR: "https://vault-active.vault.svc.cluster.local:8200"
+    VAULT_KV_MOUNT: "secret"
+    KEYCLOAK_INTERNAL_URL: "http://enterprise-sso-keycloak:8080"
+    KEYCLOAK_PUBLIC_URL: "https://login.sso.example.com"
+    KEYCLOAK_TOKEN_REALM: "master"
+    KEYCLOAK_ADMIN_SECRET_PATH: "sso/keycloak/admin"
+    SSO_PLATFORM_ISSUER: "https://login.sso.example.com/realms/platform"
+    SSO_HRM_AUDIENCE: "management-api"
+    SSO_HRM_REQUIRED_SCOPE: "hrm:sync"
+    SSO_HRM_THROTTLE_ENABLED: "true"
+    SSO_HRM_THROTTLE_MAX_EVENTS_PER_MINUTE: "600"
+    SSO_HRM_THROTTLE_MAX_BATCH_SIZE: "500"
+  pdb:
+    enabled: true
+    minAvailable: 1
+  hpa:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 70
+    targetMemoryUtilizationPercentage: 75
+  resources:
+    requests:
+      cpu: 500m
+      memory: 1Gi
+    limits:
+      cpu: 1500m
+      memory: 2Gi
+
+ssoWorker:
+  replicas: 2
+  env:
+    SPRING_PROFILES_ACTIVE: "prod"
+    SERVER_PORT: "8082"
+    MGMT_DB_URL: "jdbc:postgresql://sso-postgres-rw.sso-data.svc.cluster.local:5432/management?sslmode=verify-full"
+    RABBITMQ_HOST: "sso-rabbitmq.sso-data.svc.cluster.local"
+    RABBITMQ_PORT: "5672"
+    SSO_WORKER_PROBE_ENABLED: "true"
+    SSO_WORKER_OUTBOX_ENABLED: "true"
+    SSO_WORKER_EXCHANGE: "sso.lifecycle.exchange"
+    SSO_WORKER_DLX: "sso.lifecycle.dlx"
+    SSO_WORKER_DLQ: "sso.lifecycle.dlq"
+    SSO_WORKER_ACK_QUEUE: "sso.ack.queue"
+  pdb:
+    enabled: true
+    minAvailable: 1
+  resources:
+    requests:
+      cpu: 300m
+      memory: 512Mi
+    limits:
+      cpu: 1000m
+      memory: 1Gi
+
+adminPortal:
+  replicas: 2
+  pdb:
+    enabled: true
+    minAvailable: 1
+  resources:
+    requests:
+      cpu: 150m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+
+ingress:
+  enabled: true
+  className: nginx
+  hosts:
+    login: login.sso.example.com
+    admin: admin.sso.example.com
+  tls:
+    enabled: true
+    loginSecretName: sso-login-prod-tls
+    adminSecretName: sso-admin-prod-tls
+  proxyBodySize: "1m"
+  hstsMaxAge: "31536000"
+  rateLimits:
+    login:
+      rps: "20"
+      burstMultiplier: "2"
+      connections: "50"
+    refresh:
+      rps: "50"
+      burstMultiplier: "2"
+      connections: "50"
+    jwks:
+      rps: "30"
+      burstMultiplier: "2"
+      connections: "50"
+    admin:
+      rps: "10"
+      burstMultiplier: "2"
+      connections: "25"
+    hrm:
+      rps: "20"
+      burstMultiplier: "2"
+      connections: "50"
+    mgmtApi:
+      rps: "30"
+      burstMultiplier: "2"
+      connections: "50"
+
+networkPolicies:
+  enabled: true
+
+externalSecrets:
+  enabled: true
+
+observability:
+  prometheusRules:
+    enabled: true

@@ -14,6 +14,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -29,6 +30,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public class JwksCacheService {
 
     private static final Logger log = LoggerFactory.getLogger(JwksCacheService.class);
+    public static final int MAX_NEGATIVE_CACHE_ENTRIES = 1_000;
 
     private final SsoSdkProperties properties;
     private final JwksProvider jwksProvider;
@@ -99,6 +101,14 @@ public class JwksCacheService {
         statesByIssuer.clear();
     }
 
+    public int getNegativeCacheSize(String issuer) {
+        if (issuer == null || issuer.isBlank()) {
+            return 0;
+        }
+        IssuerCacheState state = statesByIssuer.get(issuer);
+        return state == null ? 0 : state.negativeCache.size();
+    }
+
     private JWK refreshAndResolve(String issuer, String kid, IssuerCacheState state, boolean forcedByUnknownKid) {
         CompletableFuture<FetchOutcome> futureToAwait;
         boolean leader = false;
@@ -152,7 +162,7 @@ public class JwksCacheService {
             if (resolved != null) {
                 return resolved;
             }
-            state.recordNegativeCache(kid, afterFetch.plus(properties.getJwksNegativeCacheTtl()));
+            state.recordNegativeCache(kid, afterFetch.plus(properties.getJwksNegativeCacheTtl()), afterFetch);
             throw new JwtValidationException(401, "UNKNOWN_KID",
                     "Signing key id not found in issuer JWKS: " + kid);
         }
@@ -186,7 +196,7 @@ public class JwksCacheService {
                 if (forcedByUnknownKid) {
                     state.lastForcedRefreshAt = fetchedAt;
                 }
-                state.negativeCache.clear();
+                state.removeFromNegativeCache(indexed.keySet());
                 state.inFlight = null;
             }
             outcome = FetchOutcome.success(newSnapshot);
@@ -283,6 +293,7 @@ public class JwksCacheService {
 
     private static final class IssuerCacheState {
         private final Object lock = new Object();
+        private final Object negativeCacheLock = new Object();
         private volatile CachedSnapshot snapshot;
         private volatile Instant lastForcedRefreshAt;
         private volatile Instant lastFailedRefreshAt;
@@ -302,8 +313,59 @@ public class JwksCacheService {
             return false;
         }
 
-        private void recordNegativeCache(String kid, Instant expiresAt) {
-            negativeCache.put(kid, expiresAt);
+        private void recordNegativeCache(String kid, Instant expiresAt, Instant now) {
+            synchronized (negativeCacheLock) {
+                if (negativeCache.containsKey(kid)) {
+                    negativeCache.put(kid, expiresAt);
+                    return;
+                }
+                if (negativeCache.size() >= MAX_NEGATIVE_CACHE_ENTRIES) {
+                    // Prune expired entries first
+                    for (Map.Entry<String, Instant> entry : negativeCache.entrySet()) {
+                        Instant exp = entry.getValue();
+                        if (exp == null || !now.isBefore(exp)) {
+                            negativeCache.remove(entry.getKey(), exp);
+                        }
+                    }
+                    // If still at capacity, evict the entry with the earliest expiry
+                    while (negativeCache.size() >= MAX_NEGATIVE_CACHE_ENTRIES) {
+                        String oldestKey = null;
+                        Instant oldestExpiry = null;
+                        for (Map.Entry<String, Instant> entry : negativeCache.entrySet()) {
+                            Instant exp = entry.getValue();
+                            if (exp == null) {
+                                oldestKey = entry.getKey();
+                                oldestExpiry = null;
+                                break;
+                            }
+                            if (oldestExpiry == null || exp.isBefore(oldestExpiry)) {
+                                oldestExpiry = exp;
+                                oldestKey = entry.getKey();
+                            }
+                        }
+                        if (oldestKey == null) {
+                            break;
+                        }
+                        if (oldestExpiry == null) {
+                            negativeCache.remove(oldestKey);
+                        } else {
+                            negativeCache.remove(oldestKey, oldestExpiry);
+                        }
+                    }
+                }
+                negativeCache.put(kid, expiresAt);
+            }
+        }
+
+        private void removeFromNegativeCache(Set<String> presentKids) {
+            if (presentKids.isEmpty() || negativeCache.isEmpty()) {
+                return;
+            }
+            synchronized (negativeCacheLock) {
+                for (String presentKid : presentKids) {
+                    negativeCache.remove(presentKid);
+                }
+            }
         }
 
         private boolean isForcedRefreshOnCooldown(Instant now, java.time.Duration cooldown) {

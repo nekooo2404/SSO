@@ -161,7 +161,14 @@ public class OfflineJwtValidator {
         // 8. Resolve signing key strictly from trusted issuer JWKS cache
         JWK signingKey = jwksCacheService.resolveKey(issuer, header.getKeyID());
 
-        // 9. Verify cryptographic signature
+        // 9. Enforce JWK algorithm match when JWK declares an explicit alg
+        if (signingKey.getAlgorithm() != null && !signingKey.getAlgorithm().equals(header.getAlgorithm())) {
+            throw new JwtValidationException(401, "ALG_MISMATCH",
+                    "JWT header algorithm " + header.getAlgorithm()
+                            + " does not match JWK algorithm " + signingKey.getAlgorithm());
+        }
+
+        // 10. Verify cryptographic signature
         verifySignature(signedJwt, algorithm, signingKey);
 
         Instant issuedAt = claims.getIssueTime() != null ? claims.getIssueTime().toInstant() : null;

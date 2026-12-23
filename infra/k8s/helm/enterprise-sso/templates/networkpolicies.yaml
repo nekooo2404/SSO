@@ -1,0 +1,304 @@
+{{- if .Values.networkPolicies.enabled }}
+{{- $fullname := include "enterprise-sso.fullname" . }}
+# 0. Zero-Trust Default Deny-All Baseline (Ingress & Egress) for all pods in namespace
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $fullname }}-default-deny-all
+  labels:
+    {{- include "enterprise-sso.labels" . | nindent 4 }}
+    app.kubernetes.io/component: network-policy-baseline
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+---
+# 1. Keycloak NetworkPolicy
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "enterprise-sso.componentName" (dict "root" . "component" "keycloak") }}
+  labels:
+    {{- include "enterprise-sso.labels" . | nindent 4 }}
+    app.kubernetes.io/component: keycloak
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "enterprise-sso.selectorLabels" (dict "root" . "component" "keycloak") | nindent 6 }}
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              {{- toYaml .Values.networkPolicies.ingressController.namespaceSelector | nindent 14 }}
+          podSelector:
+            matchLabels:
+              {{- toYaml .Values.networkPolicies.ingressController.podSelector | nindent 14 }}
+        - podSelector:
+            matchLabels:
+              {{- include "enterprise-sso.selectorLabels" (dict "root" . "component" "management-api") | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.keycloak.ports.http }}
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              {{- toYaml .Values.networkPolicies.monitoring.namespaceSelector | nindent 14 }}
+          podSelector:
+            matchLabels:
+              {{- toYaml .Values.networkPolicies.monitoring.podSelector | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.keycloak.ports.management }}
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "enterprise-sso.selectorLabels" (dict "root" . "component" "keycloak") | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.keycloak.ports.jgroups }}
+  egress:
+    # Peer-to-peer Infinispan / JGroups replication
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "enterprise-sso.selectorLabels" (dict "root" . "component" "keycloak") | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.keycloak.ports.jgroups }}
+    # PostgreSQL database
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              {{- toYaml .Values.networkPolicies.postgres.namespaceSelector | nindent 14 }}
+          podSelector:
+            matchLabels:
+              {{- toYaml .Values.networkPolicies.postgres.podSelector | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.networkPolicies.postgres.port }}
+    # Cluster DNS
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              {{- toYaml .Values.networkPolicies.dns.namespaceSelector | nindent 14 }}
+          podSelector:
+            matchLabels:
+              {{- toYaml .Values.networkPolicies.dns.podSelector | nindent 14 }}
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    # SMTP relay
+    - to:
+        {{- range .Values.networkPolicies.smtp.cidrs }}
+        - ipBlock:
+            cidr: {{ . }}
+        {{- end }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.networkPolicies.smtp.port }}
+    # Approved application Back-Channel Logout (BCL) endpoints
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              {{- toYaml .Values.networkPolicies.keycloakBclTargets.namespaceSelector | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.networkPolicies.keycloakBclTargets.port }}
+---
+# 2. Management API NetworkPolicy
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "enterprise-sso.componentName" (dict "root" . "component" "management-api") }}
+  labels:
+    {{- include "enterprise-sso.labels" . | nindent 4 }}
+    app.kubernetes.io/component: management-api
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "enterprise-sso.selectorLabels" (dict "root" . "component" "management-api") | nindent 6 }}
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              {{- toYaml .Values.networkPolicies.ingressController.namespaceSelector | nindent 14 }}
+          podSelector:
+            matchLabels:
+              {{- toYaml .Values.networkPolicies.ingressController.podSelector | nindent 14 }}
+        - namespaceSelector:
+            matchLabels:
+              {{- toYaml .Values.networkPolicies.monitoring.namespaceSelector | nindent 14 }}
+          podSelector:
+            matchLabels:
+              {{- toYaml .Values.networkPolicies.monitoring.podSelector | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.managementApi.port }}
+  egress:
+    # PostgreSQL management database
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              {{- toYaml .Values.networkPolicies.postgres.namespaceSelector | nindent 14 }}
+          podSelector:
+            matchLabels:
+              {{- toYaml .Values.networkPolicies.postgres.podSelector | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.networkPolicies.postgres.port }}
+    # HashiCorp Vault (AppRole / secrets)
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              {{- toYaml .Values.networkPolicies.vault.namespaceSelector | nindent 14 }}
+          podSelector:
+            matchLabels:
+              {{- toYaml .Values.networkPolicies.vault.podSelector | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.networkPolicies.vault.port }}
+    # Keycloak Admin & OIDC API
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "enterprise-sso.selectorLabels" (dict "root" . "component" "keycloak") | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.keycloak.ports.http }}
+    # Cluster DNS
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              {{- toYaml .Values.networkPolicies.dns.namespaceSelector | nindent 14 }}
+          podSelector:
+            matchLabels:
+              {{- toYaml .Values.networkPolicies.dns.podSelector | nindent 14 }}
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+---
+# 3. SSO Worker NetworkPolicy (Proposal v2.3 Zero-Trust Isolation)
+# - Ingress ONLY from Prometheus on port 8082
+# - Egress ONLY to PostgreSQL (5432), RabbitMQ (5672), DNS (53), and controlled external probes
+# - Explicitly excludes 169.254.169.254/32, 127.0.0.0/8, fe80::/10, fc00::/7, and RFC1918
+# - NEVER allows egress to Vault (8200) or Keycloak (8080)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "enterprise-sso.componentName" (dict "root" . "component" "sso-worker") }}
+  labels:
+    {{- include "enterprise-sso.labels" . | nindent 4 }}
+    app.kubernetes.io/component: sso-worker
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "enterprise-sso.selectorLabels" (dict "root" . "component" "sso-worker") | nindent 6 }}
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              {{- toYaml .Values.networkPolicies.monitoring.namespaceSelector | nindent 14 }}
+          podSelector:
+            matchLabels:
+              {{- toYaml .Values.networkPolicies.monitoring.podSelector | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.ssoWorker.port }}
+  egress:
+    # PostgreSQL management database
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              {{- toYaml .Values.networkPolicies.postgres.namespaceSelector | nindent 14 }}
+          podSelector:
+            matchLabels:
+              {{- toYaml .Values.networkPolicies.postgres.podSelector | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.networkPolicies.postgres.port }}
+    # RabbitMQ lifecycle broker
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              {{- toYaml .Values.networkPolicies.rabbitmq.namespaceSelector | nindent 14 }}
+          podSelector:
+            matchLabels:
+              {{- toYaml .Values.networkPolicies.rabbitmq.podSelector | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.networkPolicies.rabbitmq.port }}
+    # Cluster DNS
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              {{- toYaml .Values.networkPolicies.dns.namespaceSelector | nindent 14 }}
+          podSelector:
+            matchLabels:
+              {{- toYaml .Values.networkPolicies.dns.podSelector | nindent 14 }}
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    # Controlled external HTTP/TLS health probes (strictly excluding cloud metadata, loopback, link-local, ULA, RFC1918)
+    - to:
+        - ipBlock:
+            cidr: {{ .Values.networkPolicies.workerProbe.ipv4Cidr }}
+            except:
+              {{- range .Values.networkPolicies.workerProbe.ipv4Except }}
+              - {{ . }}
+              {{- end }}
+        - ipBlock:
+            cidr: {{ .Values.networkPolicies.workerProbe.ipv6Cidr }}
+            except:
+              {{- range .Values.networkPolicies.workerProbe.ipv6Except }}
+              - {{ . }}
+              {{- end }}
+      ports:
+        {{- range .Values.networkPolicies.workerProbe.ports }}
+        - protocol: TCP
+          port: {{ . }}
+        {{- end }}
+---
+# 4. Admin Portal NetworkPolicy (Static SPA: ingress from ingress-controller:8080, deny all egress)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "enterprise-sso.componentName" (dict "root" . "component" "admin-portal") }}
+  labels:
+    {{- include "enterprise-sso.labels" . | nindent 4 }}
+    app.kubernetes.io/component: admin-portal
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "enterprise-sso.selectorLabels" (dict "root" . "component" "admin-portal") | nindent 6 }}
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              {{- toYaml .Values.networkPolicies.ingressController.namespaceSelector | nindent 14 }}
+          podSelector:
+            matchLabels:
+              {{- toYaml .Values.networkPolicies.ingressController.podSelector | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.adminPortal.port }}
+  egress: []
+{{- end }}
