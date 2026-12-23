@@ -1185,6 +1185,9 @@ WHERE o.payload_json LIKE '%${l4EmployeePrefix}-${runRand}-%';
         Assert-Equal "F3 demo-crm processed USER_ENABLED strictly once (zero duplicates)" $crmProcCnt 1
         Assert-Equal "F3 QSystem processed USER_ENABLED strictly once (zero duplicates)" $qsysProcCnt 1
 
+        # Mint fresh tokens AFTER USER_ENABLED (pre-disable JWTs must stay revoked by sessionsRevokedBefore)
+        $crmUserToken = Mint-TokenFromHelper -Realm "cty-b" -ClientId $crmTokHelper.ClientId -ClientSecret $crmTokHelper.Secret
+        $qsysUserToken = Mint-TokenFromHelper -Realm "cty-b" -ClientId $qsysTokHelper.ClientId -ClientSecret $qsysTokHelper.Secret
         $crmAfterEn = Invoke-FastHttp -Url "$httpsBase/api/customers" -HostHeader $crmHost -BearerToken $crmUserToken
         $qsysAfterEn = Invoke-FastHttp -Url "$httpsBase/api/v1/auth/sso/verify-bearer" -HostHeader $qsystemHost -BearerToken $qsysUserToken
         Assert-Equal "F3 demo-crm allows re-enabled user with 200" $crmAfterEn.Status 200
