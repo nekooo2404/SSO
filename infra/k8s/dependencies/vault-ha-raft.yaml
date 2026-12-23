@@ -198,14 +198,16 @@ spec:
               memory: 1Gi
           readinessProbe:
             httpGet:
-              path: /v1/sys/health?standbyok=true&sealedcode=204&uninitcode=204
+              # Only mark initialized & unsealed (active or standby) nodes Ready.
+              path: /v1/sys/health?standbyok=true
               port: https
               scheme: HTTPS
             periodSeconds: 10
             timeoutSeconds: 3
           livenessProbe:
             httpGet:
-              path: /v1/sys/health?standbyok=true
+              # Allow uninitialized/sealed pods to stay alive (204) during operator init/unseal.
+              path: /v1/sys/health?standbyok=true&sealedcode=204&uninitcode=204
               port: https
               scheme: HTTPS
             initialDelaySeconds: 30

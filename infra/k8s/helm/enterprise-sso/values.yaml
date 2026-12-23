@@ -20,13 +20,19 @@ serviceAccounts:
   create: true
   automountServiceAccountToken: false
 
+# Pre-built Quarkus-optimized Keycloak image required for `start --optimized` with
+# readOnlyRootFilesystem=true (KC_DB/KC_CACHE/KC_CACHE_STACK/KC_HEALTH_ENABLED/KC_METRICS_ENABLED
+# are Quarkus build-time options baked in via Dockerfile):
+#   FROM quay.io/keycloak/keycloak:26.0.7 AS builder
+#   RUN /opt/keycloak/bin/kc.sh build --db=postgres --cache=ispn --cache-stack=jdbc-ping --health-enabled=true --metrics-enabled=true
 keycloak:
   replicas: 1
   image:
-    repository: quay.io/keycloak/keycloak
-    tag: "26.0.7"
+    repository: registry.internal/enterprise-sso/keycloak
+    tag: "26.0.7-optimized"
   args:
     - "start"
+    - "--optimized"
   ports:
     http: 8080
     management: 9000

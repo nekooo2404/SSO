@@ -135,6 +135,12 @@ def main():
     kc = deployments["keycloak"]
     assert_true(kc["spec"]["replicas"] == 3, f"Keycloak replicas must be 3, got {kc['spec']['replicas']}")
     kc_c = kc["spec"]["template"]["spec"]["containers"][0]
+    assert_true(kc_c["image"] == "registry.internal/enterprise-sso/keycloak:26.0.7-optimized",
+                f"Keycloak must use pre-built optimized image, got {kc_c['image']}")
+    assert_true(kc_c.get("args") == ["start", "--optimized"],
+                f"Keycloak args must be ['start', '--optimized'], got {kc_c.get('args')}")
+    assert_true(kc_c["securityContext"].get("readOnlyRootFilesystem") is True,
+                "Keycloak container must enforce readOnlyRootFilesystem: true")
     kc_env = env_map(kc_c)
     for k, v in {
         "KC_CACHE": "ispn",
@@ -156,7 +162,7 @@ def main():
     assert_true(pdbs["keycloak"]["spec"]["minAvailable"] == 2, "Keycloak PDB minAvailable must be 2")
     assert_true(hpas["keycloak"]["spec"]["minReplicas"] == 3 and hpas["keycloak"]["spec"]["maxReplicas"] == 6,
                 "Keycloak HPA must have minReplicas=3, maxReplicas=6")
-    print("  [PASS] Keycloak 3-Node HA, jdbc-ping, metrics histograms, :9000 probes, PDB=2, HPA 3..6")
+    print("  [PASS] Keycloak 3-Node HA, optimized image, jdbc-ping, metrics histograms, :9000 probes, PDB=2, HPA 3..6")
 
     # 5. Management API Assertions
     mgmt = deployments["management-api"]
@@ -220,32 +226,61 @@ def main():
     # 8. NGINX Ingress Assertions
     ingresses = by_kind.get("Ingress", [])
     zones_found = {}
+    server_snippet_owners_by_host = {}
+    all_hosts = set()
     for ing in ingresses:
+        ing_name = ing["metadata"]["name"]
         ann = ing["metadata"].get("annotations", {})
         zone = ing["metadata"].get("labels", {}).get("sso.enterprise.io/rate-limit-zone")
         if zone:
             zones_found[zone] = ann.get("nginx.ingress.kubernetes.io/limit-rps")
-        assert_true(ing["spec"].get("ingressClassName") == "nginx", f"Ingress {ing['metadata']['name']} must use nginx class")
-        assert_true(bool(ing["spec"].get("tls")), f"Ingress {ing['metadata']['name']} must configure TLS")
-        assert_true(ann.get("nginx.ingress.kubernetes.io/hsts") == "true",
-                    f"Ingress {ing['metadata']['name']} must enable HSTS")
+        assert_true(ing["spec"].get("ingressClassName") == "nginx", f"Ingress {ing_name} must use nginx class")
+        assert_true(bool(ing["spec"].get("tls")), f"Ingress {ing_name} must configure TLS")
+
+        # Reject invalid ingress-nginx controller ConfigMap HSTS annotations
+        for bad_hsts_key in (
+            "nginx.ingress.kubernetes.io/hsts",
+            "nginx.ingress.kubernetes.io/hsts-max-age",
+            "nginx.ingress.kubernetes.io/hsts-include-subdomains",
+        ):
+            assert_true(bad_hsts_key not in ann,
+                        f"Ingress {ing_name} must not use invalid annotation {bad_hsts_key}")
+
+        # Enforce HSTS via configuration-snippet
+        cfg_snippet = ann.get("nginx.ingress.kubernetes.io/configuration-snippet", "")
+        assert_true("Strict-Transport-Security" in cfg_snippet
+                    and "max-age=31536000" in cfg_snippet
+                    and "includeSubDomains" in cfg_snippet,
+                    f"Ingress {ing_name} must enforce HSTS via configuration-snippet, got: {cfg_snippet!r}")
+
         assert_true(ann.get("nginx.ingress.kubernetes.io/proxy-body-size") == "1m",
-                    f"Ingress {ing['metadata']['name']} must set proxy-body-size=1m")
-        snippet = ann.get("nginx.ingress.kubernetes.io/server-snippet", "")
-        assert_true("/actuator" in snippet and "403" in snippet,
-                    f"Ingress {ing['metadata']['name']} must explicitly deny /actuator with 403")
+                    f"Ingress {ing_name} must set proxy-body-size=1m")
+
+        srv_snippet = ann.get("nginx.ingress.kubernetes.io/server-snippet")
         for rule in ing["spec"].get("rules", []):
+            host = rule.get("host")
+            assert_true(bool(host), f"Ingress {ing_name} rule missing host")
+            all_hosts.add(host)
+            if srv_snippet is not None:
+                assert_true("/actuator" in srv_snippet and "403" in srv_snippet,
+                            f"Ingress {ing_name} server-snippet must deny /actuator with 403")
+                server_snippet_owners_by_host.setdefault(host, []).append(ing_name)
             for p in rule.get("http", {}).get("paths", []):
                 path_str = p.get("path", "").lower()
                 assert_true("/actuator" not in path_str and "/metrics" not in path_str,
-                            f"Ingress {ing['metadata']['name']} must NEVER route {path_str} publicly")
+                            f"Ingress {ing_name} must NEVER route {path_str} publicly")
+
+    for host in sorted(all_hosts):
+        owners = server_snippet_owners_by_host.get(host, [])
+        assert_true(len(owners) == 1,
+                    f"Host {host!r} must have EXACTLY ONE Ingress owning server-snippet (/actuator 403), got {owners}")
 
     for required_zone in ("login", "refresh", "jwks", "admin", "hrm"):
         assert_true(required_zone in zones_found and zones_found[required_zone],
                     f"Missing separated NGINX rate-limit Ingress for zone {required_zone!r}; found {zones_found}")
     assert_true(len(set([zones_found["login"], zones_found["refresh"], zones_found["jwks"], zones_found["admin"]])) >= 4,
                 f"Keycloak Ingress rate-limits must be separated: {zones_found}")
-    print(f"  [PASS] NGINX Ingress separated rate-limits {zones_found}, TLS, HSTS, 1m body cap, /actuator 403 denied")
+    print(f"  [PASS] NGINX Ingress separated rate-limits {zones_found}, TLS, HSTS configuration-snippet, 1m body cap, 1 canonical /actuator 403 server-snippet per host")
 
     # 9. Zero-Trust NetworkPolicies Assertions
     nps = {d["metadata"]["name"]: d for d in by_kind.get("NetworkPolicy", [])}
@@ -347,6 +382,9 @@ def main():
     pg_cluster = next((d for d in pg_docs if d["kind"] == "Cluster" and d["apiVersion"] == "postgresql.cnpg.io/v1"), None)
     assert_true(pg_cluster is not None, "Missing CNPG Cluster in postgres-cnpg-cluster.yaml")
     assert_true(pg_cluster["spec"]["instances"] == 3, "CNPG Cluster instances must be 3")
+    pg_params = pg_cluster["spec"].get("postgresql", {}).get("parameters", {})
+    assert_true("wal_level" not in pg_params and "archive_mode" not in pg_params,
+                f"CNPG fixed parameters wal_level/archive_mode must NOT be in spec.postgresql.parameters: {pg_params}")
     assert_true("barmanObjectStore" in pg_cluster["spec"].get("backup", {}),
                 "CNPG Cluster must configure barmanObjectStore WAL/PITR backup")
     role_names = {r["name"] for r in pg_cluster["spec"].get("managed", {}).get("roles", [])}
@@ -388,6 +426,11 @@ def main():
                 "Vault HCL must configure Raft storage with TLS enabled (tls_disable = 0)")
     assert_true(vault_sts["spec"]["template"]["spec"]["securityContext"].get("runAsNonRoot") is True,
                 "Vault StatefulSet must enforce runAsNonRoot: true")
+    vault_c = vault_sts["spec"]["template"]["spec"]["containers"][0]
+    assert_true(vault_c["readinessProbe"]["httpGet"]["path"] == "/v1/sys/health?standbyok=true",
+                f"Vault readinessProbe must reject sealed/uninit nodes, got {vault_c['readinessProbe']}")
+    assert_true(vault_c["livenessProbe"]["httpGet"]["path"] == "/v1/sys/health?standbyok=true&sealedcode=204&uninitcode=204",
+                f"Vault livenessProbe must tolerate sealed/uninit nodes during bootstrap, got {vault_c['livenessProbe']}")
     with open(os.path.join(deps_dir, "vault-ha-raft.yaml"), "r", encoding="utf-8") as f:
         vault_raw = f.read()
     assert_true("auth/kubernetes" in vault_raw, "vault-ha-raft.yaml must document Kubernetes auth mount")

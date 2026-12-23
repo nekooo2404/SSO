@@ -18,8 +18,14 @@ serviceAccounts:
   create: true
   automountServiceAccountToken: false
 
+# Pre-built Quarkus-optimized Keycloak image built from quay.io/keycloak/keycloak:26.0.7 via:
+#   /opt/keycloak/bin/kc.sh build --db=postgres --cache=ispn --cache-stack=jdbc-ping --health-enabled=true --metrics-enabled=true
+# Required so `start --optimized` honors all build-time options under readOnlyRootFilesystem=true.
 keycloak:
   replicas: 3
+  image:
+    repository: registry.internal/enterprise-sso/keycloak
+    tag: "26.0.7-optimized"
   args:
     - "start"
     - "--optimized"

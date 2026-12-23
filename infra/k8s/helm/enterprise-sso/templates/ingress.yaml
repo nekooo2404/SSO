@@ -6,13 +6,21 @@
 {{- $commonAnnotations := dict
   "nginx.ingress.kubernetes.io/ssl-redirect" "true"
   "nginx.ingress.kubernetes.io/force-ssl-redirect" "true"
-  "nginx.ingress.kubernetes.io/hsts" "true"
-  "nginx.ingress.kubernetes.io/hsts-max-age" .Values.ingress.hstsMaxAge
-  "nginx.ingress.kubernetes.io/hsts-include-subdomains" "true"
   "nginx.ingress.kubernetes.io/proxy-body-size" .Values.ingress.proxyBodySize
   "nginx.ingress.kubernetes.io/limit-req-status-code" "429"
   "nginx.ingress.kubernetes.io/proxy-buffer-size" "128k"
 }}
+{{- /*
+  Note: In ingress-nginx, hsts / hsts-max-age / hsts-include-subdomains are controller ConfigMap keys,
+  not per-Ingress annotations. Enforce HSTS per-Ingress via configuration-snippet (and set the
+  equivalent keys in the ingress-nginx controller ConfigMap for cluster-wide enforcement).
+*/}}
+{{- $hstsConfigSnippet := printf "more_set_headers \"Strict-Transport-Security: max-age=%s; includeSubDomains\";" .Values.ingress.hstsMaxAge }}
+{{- /*
+  In ingress-nginx, server-snippet is host-scoped (one NGINX server {} block per hostname).
+  Attach $denyActuatorSnippet to strictly ONE canonical Ingress per host (keycloak-general for
+  hosts.login and admin-portal for hosts.admin) to avoid duplicate server-snippet warnings.
+*/}}
 {{- $denyActuatorSnippet := `location = /actuator { return 403; }
 location ^~ /actuator/ { return 403; }
 location ^~ /actuator/prometheus { return 403; }
@@ -36,8 +44,8 @@ metadata:
     nginx.ingress.kubernetes.io/limit-rps: {{ .Values.ingress.rateLimits.login.rps | quote }}
     nginx.ingress.kubernetes.io/limit-burst-multiplier: {{ .Values.ingress.rateLimits.login.burstMultiplier | quote }}
     nginx.ingress.kubernetes.io/limit-connections: {{ .Values.ingress.rateLimits.login.connections | quote }}
-    nginx.ingress.kubernetes.io/server-snippet: |
-      {{- $denyActuatorSnippet | nindent 6 }}
+    nginx.ingress.kubernetes.io/configuration-snippet: |
+      {{ $hstsConfigSnippet }}
 spec:
   ingressClassName: {{ .Values.ingress.className }}
   {{- if .Values.ingress.tls.enabled }}
@@ -75,8 +83,8 @@ metadata:
     nginx.ingress.kubernetes.io/limit-rps: {{ .Values.ingress.rateLimits.refresh.rps | quote }}
     nginx.ingress.kubernetes.io/limit-burst-multiplier: {{ .Values.ingress.rateLimits.refresh.burstMultiplier | quote }}
     nginx.ingress.kubernetes.io/limit-connections: {{ .Values.ingress.rateLimits.refresh.connections | quote }}
-    nginx.ingress.kubernetes.io/server-snippet: |
-      {{- $denyActuatorSnippet | nindent 6 }}
+    nginx.ingress.kubernetes.io/configuration-snippet: |
+      {{ $hstsConfigSnippet }}
 spec:
   ingressClassName: {{ .Values.ingress.className }}
   {{- if .Values.ingress.tls.enabled }}
@@ -114,8 +122,8 @@ metadata:
     nginx.ingress.kubernetes.io/limit-rps: {{ .Values.ingress.rateLimits.jwks.rps | quote }}
     nginx.ingress.kubernetes.io/limit-burst-multiplier: {{ .Values.ingress.rateLimits.jwks.burstMultiplier | quote }}
     nginx.ingress.kubernetes.io/limit-connections: {{ .Values.ingress.rateLimits.jwks.connections | quote }}
-    nginx.ingress.kubernetes.io/server-snippet: |
-      {{- $denyActuatorSnippet | nindent 6 }}
+    nginx.ingress.kubernetes.io/configuration-snippet: |
+      {{ $hstsConfigSnippet }}
 spec:
   ingressClassName: {{ .Values.ingress.className }}
   {{- if .Values.ingress.tls.enabled }}
@@ -152,8 +160,8 @@ metadata:
     nginx.ingress.kubernetes.io/limit-rps: {{ .Values.ingress.rateLimits.admin.rps | quote }}
     nginx.ingress.kubernetes.io/limit-burst-multiplier: {{ .Values.ingress.rateLimits.admin.burstMultiplier | quote }}
     nginx.ingress.kubernetes.io/limit-connections: {{ .Values.ingress.rateLimits.admin.connections | quote }}
-    nginx.ingress.kubernetes.io/server-snippet: |
-      {{- $denyActuatorSnippet | nindent 6 }}
+    nginx.ingress.kubernetes.io/configuration-snippet: |
+      {{ $hstsConfigSnippet }}
 spec:
   ingressClassName: {{ .Values.ingress.className }}
   {{- if .Values.ingress.tls.enabled }}
@@ -174,7 +182,7 @@ spec:
                 port:
                   number: {{ .Values.keycloak.ports.http }}
 ---
-# 5. Keycloak General OIDC / Well-Known Fallback
+# 5. Keycloak General OIDC / Well-Known Fallback (canonical host-level server-snippet owner for hosts.login)
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -189,6 +197,8 @@ metadata:
     nginx.ingress.kubernetes.io/limit-rps: {{ .Values.ingress.rateLimits.login.rps | quote }}
     nginx.ingress.kubernetes.io/limit-burst-multiplier: {{ .Values.ingress.rateLimits.login.burstMultiplier | quote }}
     nginx.ingress.kubernetes.io/limit-connections: {{ .Values.ingress.rateLimits.login.connections | quote }}
+    nginx.ingress.kubernetes.io/configuration-snippet: |
+      {{ $hstsConfigSnippet }}
     nginx.ingress.kubernetes.io/server-snippet: |
       {{- $denyActuatorSnippet | nindent 6 }}
 spec:
@@ -234,8 +244,8 @@ metadata:
     nginx.ingress.kubernetes.io/limit-rps: {{ .Values.ingress.rateLimits.hrm.rps | quote }}
     nginx.ingress.kubernetes.io/limit-burst-multiplier: {{ .Values.ingress.rateLimits.hrm.burstMultiplier | quote }}
     nginx.ingress.kubernetes.io/limit-connections: {{ .Values.ingress.rateLimits.hrm.connections | quote }}
-    nginx.ingress.kubernetes.io/server-snippet: |
-      {{- $denyActuatorSnippet | nindent 6 }}
+    nginx.ingress.kubernetes.io/configuration-snippet: |
+      {{ $hstsConfigSnippet }}
 spec:
   ingressClassName: {{ .Values.ingress.className }}
   {{- if .Values.ingress.tls.enabled }}
@@ -256,7 +266,7 @@ spec:
                 port:
                   number: {{ .Values.managementApi.port }}
 ---
-# 7. Admin Portal & Management API Ingress (explicitly denies /actuator & /actuator/prometheus)
+# 7. Admin Portal & Management API Ingress (canonical host-level server-snippet owner for hosts.admin)
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -272,6 +282,8 @@ metadata:
     nginx.ingress.kubernetes.io/limit-rps: {{ .Values.ingress.rateLimits.mgmtApi.rps | quote }}
     nginx.ingress.kubernetes.io/limit-burst-multiplier: {{ .Values.ingress.rateLimits.mgmtApi.burstMultiplier | quote }}
     nginx.ingress.kubernetes.io/limit-connections: {{ .Values.ingress.rateLimits.mgmtApi.connections | quote }}
+    nginx.ingress.kubernetes.io/configuration-snippet: |
+      {{ $hstsConfigSnippet }}
     nginx.ingress.kubernetes.io/server-snippet: |
       {{- $denyActuatorSnippet | nindent 6 }}
 spec:
