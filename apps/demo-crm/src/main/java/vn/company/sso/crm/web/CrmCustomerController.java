@@ -81,7 +81,7 @@ public class CrmCustomerController {
                         now
                 )));
 
-        if (!user.isTenantActive()) {
+        if (!user.isTenantActive() || user.isAppDetached()) {
             throw new CrmExceptionHandler.ForbiddenException("Tenant or application is disabled");
         }
         if (!user.isActive()) {

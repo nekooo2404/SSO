@@ -53,7 +53,7 @@ public class CrmGrantStoreAdapter implements LocalGrantStore {
                         user.getSubject(),
                         user.getTenantSlug(),
                         user.isActive(),
-                        user.isTenantActive(),
+                        user.isTenantActive() && !user.isAppDetached(),
                         user.getGrantVersion()
                 );
 

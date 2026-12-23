@@ -101,7 +101,7 @@ public class CrmSessionRevocationService {
             // When user or tenant/app is currently disabled, defer to LocalAuthorizationService
             // so callers receive 403 USER_INACTIVE / TENANT_INACTIVE (matching QSystem semantics).
             // Once re-enabled, sessionsRevokedBefore still rejects any pre-disable JWT with 401.
-            if (!user.isActive() || !user.isTenantActive()) {
+            if (!user.isActive() || !user.isTenantActive() || user.isAppDetached()) {
                 return false;
             }
             Instant cutoff = user.getSessionsRevokedBefore();

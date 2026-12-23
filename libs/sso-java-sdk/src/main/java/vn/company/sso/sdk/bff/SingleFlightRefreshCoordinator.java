@@ -50,6 +50,7 @@ public class SingleFlightRefreshCoordinator {
     private final Object circuitLock = new Object();
     private int consecutiveTransientFailures;
     private Instant circuitOpenUntil;
+    private boolean halfOpenProbeInFlight;
 
     public SingleFlightRefreshCoordinator(
             SsoSdkProperties properties,
@@ -145,6 +146,7 @@ public class SingleFlightRefreshCoordinator {
             return existing.join();
         }
 
+        boolean acquiredHalfOpenProbe = false;
         try {
             // Re-check after winning leadership in case a previous leader completed right before putIfAbsent
             if (isSessionRevokedAt(sessionId, now)) {
@@ -162,6 +164,15 @@ public class SingleFlightRefreshCoordinator {
                 return outcome;
             }
 
+            CircuitPermit permit = tryAcquireCircuitPermit(now);
+            if (permit == CircuitPermit.DENIED) {
+                RefreshOutcome degraded = handleTransientDegradation(
+                        session, now, "Token refresh circuit breaker is open or half-open probe in flight");
+                created.complete(degraded);
+                return degraded;
+            }
+            acquiredHalfOpenProbe = (permit == CircuitPermit.HALF_OPEN_PROBE);
+
             RefreshOutcome outcome = executeRefresh(sessionId, session, now);
             created.complete(outcome);
             return outcome;
@@ -171,6 +182,14 @@ public class SingleFlightRefreshCoordinator {
             created.complete(fallback);
             return fallback;
         } finally {
+            if (acquiredHalfOpenProbe) {
+                synchronized (circuitLock) {
+                    if (circuitOpenUntil != null && !now.isBefore(circuitOpenUntil)) {
+                        circuitOpenUntil = now.plus(properties.getCircuitBreakerOpenDuration());
+                    }
+                    halfOpenProbeInFlight = false;
+                }
+            }
             inFlightRefreshes.remove(sessionId, created);
         }
     }
@@ -276,6 +295,7 @@ public class SingleFlightRefreshCoordinator {
             if (e.isPermanent()) {
                 log.info("Permanent refresh error ({}) for session {}, revoking local session",
                         e.getErrorCode(), sessionId);
+                resetCircuitBreaker();
                 revokeLocalSession(sessionId, now);
                 return RefreshOutcome.reauthRequired(e.getMessage());
             }
@@ -372,11 +392,34 @@ public class SingleFlightRefreshCoordinator {
         return RefreshOutcome.temporarilyUnavailable503(reason);
     }
 
+    private CircuitPermit tryAcquireCircuitPermit(Instant now) {
+        synchronized (circuitLock) {
+            if (circuitOpenUntil == null) {
+                return CircuitPermit.CLOSED;
+            }
+            if (now.isBefore(circuitOpenUntil)) {
+                return CircuitPermit.DENIED;
+            }
+            if (halfOpenProbeInFlight) {
+                return CircuitPermit.DENIED;
+            }
+            halfOpenProbeInFlight = true;
+            return CircuitPermit.HALF_OPEN_PROBE;
+        }
+    }
+
     private void resetCircuitBreaker() {
         synchronized (circuitLock) {
             consecutiveTransientFailures = 0;
             circuitOpenUntil = null;
+            halfOpenProbeInFlight = false;
         }
+    }
+
+    private enum CircuitPermit {
+        CLOSED,
+        HALF_OPEN_PROBE,
+        DENIED
     }
 
     private boolean isSessionIdleExpired(String sessionId, SsoSessionRecord session, Instant now) {

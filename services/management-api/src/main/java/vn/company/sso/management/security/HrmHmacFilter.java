@@ -96,7 +96,19 @@ public class HrmHmacFilter extends OncePerRequestFilter {
             return;
         }
 
-        CachedBodyHttpServletRequest wrappedRequest = new CachedBodyHttpServletRequest(request);
+        CachedBodyHttpServletRequest wrappedRequest;
+        try {
+            wrappedRequest = new CachedBodyHttpServletRequest(request);
+        } catch (CachedBodyHttpServletRequest.PayloadTooLargeException ex) {
+            auditDenied(actorIss, actorSub, idempotencyKey, "payload_too_large");
+            writeError(
+                    response,
+                    HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE,
+                    "PAYLOAD_TOO_LARGE",
+                    "Request body exceeds maximum allowed size of " + ex.getMaxBytes() + " bytes"
+            );
+            return;
+        }
         if (!hmacVerifier.verify(wrappedRequest.getCachedBody(), signature)) {
             auditDenied(actorIss, actorSub, idempotencyKey, "invalid_hrm_signature");
             writeError(response, HttpServletResponse.SC_UNAUTHORIZED, "INVALID_SIGNATURE", "Invalid HRM HMAC signature");

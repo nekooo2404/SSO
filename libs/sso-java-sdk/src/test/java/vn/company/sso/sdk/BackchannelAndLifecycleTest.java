@@ -168,13 +168,37 @@ class BackchannelAndLifecycleTest {
         assertEquals(400, assertThrows(JwtValidationException.class,
                 () -> verifier.verify(missingEvents)).getHttpStatus());
 
-        // 2. Contains forbidden nonce claim (ID token confusion)
+        // 2. Contains forbidden nonce claim (ID token confusion) including explicit empty/null nonce
         String withNonce = signRsa(rsaKeyK1, baseLogoutClaims(now)
                 .jwtID("jti-nonce")
                 .claim("nonce", "id-token-nonce")
                 .build());
         assertEquals(400, assertThrows(JwtValidationException.class,
                 () -> verifier.verify(withNonce)).getHttpStatus());
+
+        String withNullNonceJson = "{\"iss\":\"" + ISSUER + "\",\"aud\":\"" + CLIENT_ID
+                + "\",\"sub\":\"sub-nv-001\",\"sid\":\"kc-sid-base\",\"jti\":\"jti-null-nonce\","
+                + "\"iat\":" + now.getEpochSecond() + ",\"exp\":" + now.plusSeconds(120).getEpochSecond()
+                + ",\"nonce\":null,\"events\":{\"" + LOGOUT_EVENT + "\":{}}}";
+        com.nimbusds.jose.JWSObject nullNonceJws = new com.nimbusds.jose.JWSObject(
+                new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(rsaKeyK1.getKeyID()).build(),
+                new com.nimbusds.jose.Payload(withNullNonceJson)
+        );
+        nullNonceJws.sign(new RSASSASigner(rsaKeyK1));
+        assertEquals(400, assertThrows(JwtValidationException.class,
+                () -> verifier.verify(nullNonceJws.serialize())).getHttpStatus());
+
+        // 2b. Exact iat + maxAge + skew boundary rejected as LOGOUT_TOKEN_TOO_OLD
+        Duration boundaryAge = properties.getLogoutTokenMaxAge().plus(properties.getClockSkew());
+        String atMaxAgeBoundary = signRsa(rsaKeyK1, baseLogoutClaims(now)
+                .issueTime(Date.from(now.minus(boundaryAge)))
+                .expirationTime(Date.from(now.plusSeconds(120)))
+                .jwtID("jti-iat-boundary")
+                .build());
+        JwtValidationException boundaryEx = assertThrows(JwtValidationException.class,
+                () -> verifier.verify(atMaxAgeBoundary));
+        assertEquals(400, boundaryEx.getHttpStatus());
+        assertEquals("LOGOUT_TOKEN_TOO_OLD", boundaryEx.getErrorCode());
 
         // 3. Wrong audience
         String wrongAud = signRsa(rsaKeyK1, baseLogoutClaims(now)

@@ -287,7 +287,7 @@ public class CrmLifecycleService {
                 ? localUserRepository.findByIssuer(event.issuer().trim())
                 : localUserRepository.findByTenantSlug(tenantSlug);
         for (CrmLocalUserEntity user : users) {
-            user.setTenantActive(false);
+            user.setAppDetached(true);
             advanceSessionsRevokedBefore(user, now);
             user.setUpdatedAt(now);
         }

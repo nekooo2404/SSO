@@ -74,11 +74,14 @@ public class CrmGrantController {
 
         // JIT-create user row with zero grants so authenticated users can request access
         CrmLocalUserEntity user = findOrCreateLocalUser(principal.issuer(), principal.subject(), now);
-        if (!user.isTenantActive()) {
+        if (!user.isTenantActive() || user.isAppDetached()) {
             throw new CrmExceptionHandler.ForbiddenException("Tenant or application is disabled");
         }
         if (!user.isActive()) {
             throw new CrmExceptionHandler.ForbiddenException("User account is disabled");
+        }
+        if (payload.maxAmount() != null && payload.maxAmount().signum() < 0) {
+            throw new CrmExceptionHandler.BadRequestException("maxAmount must be >= 0");
         }
 
         CrmGrantRequestEntity entity = new CrmGrantRequestEntity(
@@ -164,6 +167,20 @@ public class CrmGrantController {
                 : caller.issuer();
         String targetSubject = payload.subject().trim();
 
+        if (payload.maxAmount() != null && payload.maxAmount().signum() < 0) {
+            throw new CrmExceptionHandler.BadRequestException("maxAmount must be >= 0");
+        }
+        if (payload.validFrom() != null && payload.validUntil() != null
+                && !payload.validUntil().isAfter(payload.validFrom())) {
+            throw new CrmExceptionHandler.BadRequestException("validUntil must be after validFrom");
+        }
+        if (Boolean.FALSE.equals(payload.isCrmAdmin())
+                && caller.issuer().equals(targetIssuer)
+                && caller.subject().equals(targetSubject)) {
+            throw new CrmExceptionHandler.ConflictException(
+                    "CRM administrator cannot revoke their own crmAdmin privilege");
+        }
+
         CrmLocalUserEntity targetUser = findOrCreateLocalUser(targetIssuer, targetSubject, now);
         if (payload.isCrmAdmin() != null) {
             targetUser.setCrmAdmin(payload.isCrmAdmin());
@@ -227,6 +244,9 @@ public class CrmGrantController {
         if (grant.isRevoked()) {
             throw new CrmExceptionHandler.ConflictException("Cannot extend a revoked grant; submit a new grant request.");
         }
+        if (grant.getValidFrom() != null && !payload.validUntil().isAfter(grant.getValidFrom())) {
+            throw new CrmExceptionHandler.BadRequestException("validUntil must be after validFrom");
+        }
 
         Instant now = clock.instant();
         grant.setValidUntil(payload.validUntil());
@@ -287,7 +307,7 @@ public class CrmGrantController {
         CrmLocalUserEntity admin = localUserRepository
                 .findByIssuerAndSubject(caller.issuer(), caller.subject())
                 .orElseThrow(() -> new CrmExceptionHandler.ForbiddenException("Caller is not a CRM administrator"));
-        if (!admin.isActive() || !admin.isTenantActive() || !admin.isCrmAdmin()) {
+        if (!admin.isActive() || !admin.isTenantActive() || admin.isAppDetached() || !admin.isCrmAdmin()) {
             throw new CrmExceptionHandler.ForbiddenException("Caller does not have local CRM admin privileges");
         }
     }

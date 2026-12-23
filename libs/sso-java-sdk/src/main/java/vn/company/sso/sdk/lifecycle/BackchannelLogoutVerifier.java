@@ -121,7 +121,7 @@ public class BackchannelLogoutVerifier {
         }
 
         // 2. RFC 8962: nonce MUST NOT be present (prevents ID token confusion)
-        if (claims.getClaim("nonce") != null) {
+        if (claims.getClaims().containsKey("nonce")) {
             throw new JwtValidationException(400, "NONCE_NOT_ALLOWED",
                     "Back-channel logout token must not contain a nonce claim");
         }
@@ -180,7 +180,7 @@ public class BackchannelLogoutVerifier {
             throw new JwtValidationException(400, "INVALID_IAT",
                     "Back-channel logout token iat claim is in the future");
         }
-        if (now.isAfter(issuedAt.plus(maxAge).plus(skew))) {
+        if (!now.isBefore(issuedAt.plus(maxAge).plus(skew))) {
             throw new JwtValidationException(400, "LOGOUT_TOKEN_TOO_OLD",
                     "Back-channel logout token iat exceeds maximum allowed age");
         }

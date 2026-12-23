@@ -3,6 +3,7 @@ package vn.company.sso.crm.web;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -50,6 +51,7 @@ public class CrmBackchannelLogoutController {
     public ResponseEntity<Map<String, Object>> backchannelLogout(HttpServletRequest request) throws IOException {
         if (offlineSimulator.isOffline()) {
             return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .header(HttpHeaders.CACHE_CONTROL, "no-store")
                     .body(Map.of(
                             "timestamp", Instant.now().toString(),
                             "status", 503,
@@ -69,9 +71,12 @@ public class CrmBackchannelLogoutController {
             body.put("subject", claims.subject());
             body.put("sid", claims.sessionId());
             body.put("jti", claims.jti());
-            return ResponseEntity.ok(body);
+            return ResponseEntity.ok()
+                    .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                    .body(body);
         } catch (JwtValidationException ex) {
             return ResponseEntity.status(ex.getHttpStatus())
+                    .header(HttpHeaders.CACHE_CONTROL, "no-store")
                     .body(Map.of(
                             "timestamp", Instant.now().toString(),
                             "status", ex.getHttpStatus(),
