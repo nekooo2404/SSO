@@ -44,17 +44,17 @@ groups:
   - name: sso_auth_and_security
     rules:
       - alert: HighAuth5xxErrorRate
-        expr: (sum(rate(http_server_requests_seconds_count{status=~"5.."}[5m])) / clamp_min(sum(rate(http_server_requests_seconds_count[5m])), 1)) > 0.05
+        expr: (sum(rate(http_server_requests_seconds_count{status=~"5.."}[5m])) / sum(rate(http_server_requests_seconds_count[5m]))) > 0.05 and sum(increase(http_server_requests_seconds_count{status=~"5.."}[5m])) >= 3
         for: 2m
         labels:
           severity: critical
           component: auth
         annotations:
           summary: "Elevated HTTP 5xx error rate across SSO services"
-          description: "Aggregate 5xx error ratio exceeded 5% over the last 5 minutes."
+          description: "Aggregate 5xx error ratio exceeded 5% (>= 3 errors) over the last 5 minutes."
 
       - alert: HighTokenEndpointLatencyP95
-        expr: histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{job="keycloak",uri=~".*openid-connect/token.*"}[5m]))) > 1.5
+        expr: histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{job="keycloak",uri=~".*/protocol/(openid-connect|\\{protocol\\})/token.*"}[5m]))) > 1.5
         for: 3m
         labels:
           severity: warning
@@ -64,14 +64,14 @@ groups:
           description: "P95 latency on OIDC token issuance/refresh exceeded 1.5 seconds over 5m."
 
       - alert: BruteForceOrRateLimitSpike
-        expr: sum(rate(http_server_requests_seconds_count{status="429"}[5m])) > 1
+        expr: (sum(rate(http_server_requests_seconds_count{status="429"}[5m])) > 1) or (sum(rate(http_server_requests_seconds_count{job="keycloak",status=~"401|403|429"}[5m])) > 2) or (sum(rate(sso_jwt_rejected_total[5m])) > 5) or (sum(rate(nginx_ingress_controller_requests{status="429"}[5m])) > 1)
         for: 1m
         labels:
           severity: warning
           component: edge-security
         annotations:
-          summary: "Spike in HTTP 429 rate-limit rejections"
-          description: "Services are returning more than 1 HTTP 429 response per second over 5m (possible brute-force or overload storm)."
+          summary: "Spike in HTTP 429 rate-limit rejections or auth brute-force failures"
+          description: "Elevated HTTP 429 rate-limiting, Keycloak 401/403/429 rejections, or JWT validation rejections detected over 5m."
 
       - alert: JwtUnknownKidAttackStorm
         expr: sum(rate(sso_jwt_rejected_total{reason="UNKNOWN_KID"}[5m])) > 0.5

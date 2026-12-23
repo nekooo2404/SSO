@@ -1,14 +1,19 @@
 package vn.company.sso.management.observability;
 
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.actuate.observability.AutoConfigureObservability;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionStatus;
+import org.springframework.transaction.support.SimpleTransactionStatus;
 import vn.company.sso.management.identity.HrmBulkThrottleGuard;
 import vn.company.sso.management.keycloak.KeycloakAdminGateway;
 import vn.company.sso.management.outbox.EventDeliveryEntity;
@@ -21,6 +26,9 @@ import java.time.Instant;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -41,6 +49,9 @@ class PrometheusMetricsTest {
 
     @Autowired
     private HrmBulkThrottleGuard hrmBulkThrottleGuard;
+
+    @Autowired
+    private SsoPlatformMetrics ssoPlatformMetrics;
 
     @MockitoBean
     private KeycloakAdminGateway keycloakAdminGateway;
@@ -100,6 +111,8 @@ class PrometheusMetricsTest {
         ));
 
         try {
+            ssoPlatformMetrics.refresh();
+
             // Trigger HRM throttle counter via real HrmBulkThrottleGuard wired with SsoPlatformMetrics
             String tenantKey = "prom-throttle-" + UUID.randomUUID();
             int limit = hrmBulkThrottleGuard.getMaxEventsPerMinute();
@@ -128,7 +141,33 @@ class PrometheusMetricsTest {
             outboxEventRepository.deleteById(pendingOutbox.getId());
             outboxEventRepository.deleteById(failedOutbox.getId());
             hrmBulkThrottleGuard.reset();
+            ssoPlatformMetrics.refresh();
         }
+    }
+
+    @Test
+    void refreshSetsGaugesToNaNOnDatabaseFailureInsteadOfFalseZero() {
+        OutboxEventRepository failingOutboxRepo = mock(OutboxEventRepository.class);
+        EventDeliveryRepository deliveryRepo = mock(EventDeliveryRepository.class);
+        PlatformTransactionManager txManager = mock(PlatformTransactionManager.class);
+        TransactionStatus txStatus = new SimpleTransactionStatus();
+        when(txManager.getTransaction(any())).thenReturn(txStatus);
+        when(failingOutboxRepo.countByStatus("PENDING"))
+                .thenThrow(new DataAccessResourceFailureException("Simulated DB timeout"));
+
+        SsoPlatformMetrics metrics = new SsoPlatformMetrics(
+                new SimpleMeterRegistry(),
+                failingOutboxRepo,
+                deliveryRepo,
+                txManager
+        );
+
+        metrics.refresh();
+
+        assertThat(metrics.outboxPendingCount()).isNaN();
+        assertThat(metrics.outboxDlqCount()).isNaN();
+        assertThat(metrics.deliveryPendingCount()).isNaN();
+        assertThat(metrics.deliveryMaxLagSeconds()).isNaN();
     }
 
     private static double extractMetricValue(String prometheusBody, String metricName) {

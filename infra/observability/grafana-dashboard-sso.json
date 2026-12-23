@@ -39,7 +39,7 @@
       "gridPos": { "h": 8, "w": 8, "x": 8, "y": 1 },
       "targets": [
         {
-          "expr": "sum(rate(http_server_requests_seconds_count{status=~\"5..\"}[5m])) / clamp_min(sum(rate(http_server_requests_seconds_count[5m])), 1)",
+          "expr": "sum(rate(http_server_requests_seconds_count{status=~\"5..\"}[5m])) / sum(rate(http_server_requests_seconds_count[5m]))",
           "legendFormat": "5xx ratio"
         }
       ]
@@ -52,7 +52,7 @@
       "gridPos": { "h": 8, "w": 8, "x": 16, "y": 1 },
       "targets": [
         {
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{job=\"keycloak\",uri=~\".*openid-connect/token.*\"}[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{job=\"keycloak\",uri=~\".*/protocol/(openid-connect|\\\\{protocol\\\\})/token.*\"}[5m])))",
           "legendFormat": "token P95"
         }
       ]
@@ -67,13 +67,21 @@
     {
       "id": 6,
       "type": "timeseries",
-      "title": "HTTP 429 Rate-Limit Rejections (req/s)",
+      "title": "Edge 429 & Auth Brute-Force Rejections (req/s)",
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "gridPos": { "h": 8, "w": 8, "x": 0, "y": 10 },
       "targets": [
         {
           "expr": "sum by (job) (rate(http_server_requests_seconds_count{status=\"429\"}[5m]))",
           "legendFormat": "{{job}} 429/s"
+        },
+        {
+          "expr": "sum(rate(http_server_requests_seconds_count{job=\"keycloak\",status=~\"401|403|429\"}[5m]))",
+          "legendFormat": "keycloak 401/403/429/s"
+        },
+        {
+          "expr": "sum(rate(nginx_ingress_controller_requests{status=\"429\"}[5m]))",
+          "legendFormat": "nginx-ingress 429/s"
         }
       ]
     },
