@@ -13,6 +13,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import vn.company.sso.management.keycloak.KeycloakAdminGateway;
+import vn.company.sso.management.keycloak.KeycloakOperationException;
 import vn.company.sso.management.keycloak.KeycloakUserRequest;
 import vn.company.sso.management.secret.SecretStore;
 import vn.company.sso.management.tenant.IsolationMode;
@@ -38,6 +39,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.reset;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -263,6 +266,105 @@ class HrmHardeningTest {
         // Advance past 1-minute sliding window -> tenant-x allowed again
         now[0] = now[0].plus(Duration.ofSeconds(61));
         assertThat(guard.tryAcquire("tenant-x", 10).allowed()).isTrue();
+    }
+
+    @Test
+    void hrmBatchWith128CharIdempotencyKeyTruncatesDerivedOperationIdWithinVarchar128() throws Exception {
+        when(keycloakAdminGateway.createUser(eq(tenant.getSlug()), any(KeycloakUserRequest.class)))
+                .thenReturn("kc-sub-128");
+
+        String maxLenIdemKey = "k".repeat(128);
+        List<HrmIdentityEventRequest> batch = List.of(
+                new HrmIdentityEventRequest(null, tenant.getSlug(), "EMP-128-0", 1L,
+                        HrmEventType.USER_CREATED, "emp128@cty.vn", "Max", "Key")
+        );
+        String body = objectMapper.writeValueAsString(batch);
+
+        mockMvc.perform(post("/api/v1/hrm/identity-events/batch")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body)
+                        .header("Idempotency-Key", maxLenIdemKey)
+                        .header("X-HRM-Signature", sign(body))
+                        .with(hrmJwt()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.processed").value(1))
+                .andExpect(jsonPath("$.failed").value(0))
+                .andExpect(jsonPath("$.results[0].result.operationId").value("k".repeat(126) + ":0"));
+
+        assertThat(HrmSyncController.deriveBatchItemIdempotencyKey(maxLenIdemKey, 499))
+                .hasSize(128)
+                .endsWith(":499");
+    }
+
+    @Test
+    void hrmBatchFailsFastWith503OnKeycloakOutageWithoutAmplifyingRemainingItems() throws Exception {
+        when(keycloakAdminGateway.createUser(eq(tenant.getSlug()), any(KeycloakUserRequest.class)))
+                .thenThrow(new KeycloakOperationException("Keycloak temporarily unavailable", 503, true));
+
+        List<HrmIdentityEventRequest> batch = List.of(
+                new HrmIdentityEventRequest("op-out-0", tenant.getSlug(), "EMP-OUT-0", 1L,
+                        HrmEventType.USER_CREATED, "out0@cty.vn", "Out", "0"),
+                new HrmIdentityEventRequest("op-out-1", tenant.getSlug(), "EMP-OUT-1", 1L,
+                        HrmEventType.USER_CREATED, "out1@cty.vn", "Out", "1"),
+                new HrmIdentityEventRequest("op-out-2", tenant.getSlug(), "EMP-OUT-2", 1L,
+                        HrmEventType.USER_CREATED, "out2@cty.vn", "Out", "2")
+        );
+        String body = objectMapper.writeValueAsString(batch);
+
+        mockMvc.perform(post("/api/v1/hrm/identity-events/batch")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body)
+                        .header("Idempotency-Key", "idem-outage-failfast")
+                        .header("X-HRM-Signature", sign(body))
+                        .with(hrmJwt()))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.error").value("KEYCLOAK_ERROR"));
+
+        // Must stop immediately on item 0 and NOT hammer Keycloak for items 1 and 2
+        verify(keycloakAdminGateway, times(1))
+                .createUser(eq(tenant.getSlug()), any(KeycloakUserRequest.class));
+    }
+
+    @Test
+    void hrmBulkThrottleGuardPreventsIntOverflowAndPrunesExpiredAndCapsTrackedTenants() {
+        Instant[] now = {Instant.parse("2026-12-23T10:00:00Z")};
+        Clock mutableClock = new Clock() {
+            @Override
+            public java.time.ZoneId getZone() {
+                return ZoneOffset.UTC;
+            }
+
+            @Override
+            public Clock withZone(java.time.ZoneId zone) {
+                return this;
+            }
+
+            @Override
+            public Instant instant() {
+                return now[0];
+            }
+        };
+
+        HrmBulkThrottleGuard guard = new HrmBulkThrottleGuard(true, 300, 500, mutableClock, 5);
+        assertThat(guard.tryAcquire("tenant-overflow", 10).allowed()).isTrue();
+
+        // Integer.MAX_VALUE permits must NOT overflow int addition to bypass the limit
+        HrmBulkThrottleGuard.ThrottleDecision overflowDenied =
+                guard.tryAcquire("tenant-overflow", Integer.MAX_VALUE);
+        assertThat(overflowDenied.allowed()).isFalse();
+        assertThat(overflowDenied.retryAfterSeconds()).isEqualTo(60L);
+
+        // Flood 20 distinct bogus tenants -> tracked tenant count stays strictly <= maxTrackedTenants (5)
+        for (int i = 0; i < 20; i++) {
+            now[0] = now[0].plusMillis(10);
+            assertThat(guard.tryAcquire("bogus-tenant-" + i, 1).allowed()).isTrue();
+        }
+        assertThat(guard.getTrackedTenantCount()).isLessThanOrEqualTo(5);
+
+        // Advance past 1-minute window and prune -> all expired empty windows are evicted
+        now[0] = now[0].plus(Duration.ofSeconds(61));
+        guard.pruneExpired();
+        assertThat(guard.getTrackedTenantCount()).isZero();
     }
 
     private org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.JwtRequestPostProcessor hrmJwt() {

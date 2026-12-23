@@ -10,6 +10,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import vn.company.sso.management.exception.ConflictException;
+import vn.company.sso.management.exception.NotFoundException;
 import vn.company.sso.management.security.HrmHmacFilter;
 
 import java.util.ArrayList;
@@ -97,7 +99,7 @@ public class HrmSyncController {
         int failed = 0;
         for (int i = 0; i < requests.size(); i++) {
             HrmIdentityEventRequest item = requests.get(i);
-            String itemIdempotencyKey = StringUtils.hasText(idempotencyKey) ? idempotencyKey + ":" + i : null;
+            String itemIdempotencyKey = deriveBatchItemIdempotencyKey(idempotencyKey, i);
             try {
                 HrmSyncResult result = hrmSyncService.processEvent(item, itemIdempotencyKey);
                 if (HrmSyncResult.OUTCOME_IGNORED_STALE.equals(result.outcome())) {
@@ -106,9 +108,10 @@ public class HrmSyncController {
                     processed++;
                 }
                 results.add(HrmBatchItemResult.success(i, result));
-            } catch (RuntimeException ex) {
+            } catch (IllegalArgumentException | ConflictException | NotFoundException ex) {
                 failed++;
-                results.add(HrmBatchItemResult.failure(i, item.employeeCode(), ex.getMessage()));
+                String safeMessage = ex.getMessage() != null ? ex.getMessage() : ex.getClass().getSimpleName();
+                results.add(HrmBatchItemResult.failure(i, item.employeeCode(), safeMessage));
             }
         }
 
@@ -120,6 +123,19 @@ public class HrmSyncController {
                 failed,
                 results
         ));
+    }
+
+    static String deriveBatchItemIdempotencyKey(String baseKey, int index) {
+        if (!StringUtils.hasText(baseKey)) {
+            return null;
+        }
+        String trimmed = baseKey.trim();
+        String suffix = ":" + index;
+        int maxPrefixLength = HrmHmacFilter.MAX_IDEMPOTENCY_KEY_LENGTH - suffix.length();
+        String prefix = trimmed.length() > maxPrefixLength
+                ? trimmed.substring(0, maxPrefixLength)
+                : trimmed;
+        return prefix + suffix;
     }
 
     private ResponseEntity<Map<String, Object>> throttledResponse(String tenantSlug, long retryAfterSeconds) {

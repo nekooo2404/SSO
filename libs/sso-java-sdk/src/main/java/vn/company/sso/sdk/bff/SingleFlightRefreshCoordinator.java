@@ -50,7 +50,7 @@ public class SingleFlightRefreshCoordinator {
     private final Object circuitLock = new Object();
     private int consecutiveTransientFailures;
     private Instant circuitOpenUntil;
-    private boolean halfOpenProbeInFlight;
+    private Object activeHalfOpenProbe;
 
     public SingleFlightRefreshCoordinator(
             SsoSdkProperties properties,
@@ -146,7 +146,7 @@ public class SingleFlightRefreshCoordinator {
             return existing.join();
         }
 
-        boolean acquiredHalfOpenProbe = false;
+        Object acquiredProbeToken = null;
         try {
             // Re-check after winning leadership in case a previous leader completed right before putIfAbsent
             if (isSessionRevokedAt(sessionId, now)) {
@@ -164,14 +164,14 @@ public class SingleFlightRefreshCoordinator {
                 return outcome;
             }
 
-            CircuitPermit permit = tryAcquireCircuitPermit(now);
-            if (permit == CircuitPermit.DENIED) {
+            CircuitPermitResult permitResult = tryAcquireCircuitPermit(now);
+            if (permitResult.permit() == CircuitPermit.DENIED) {
                 RefreshOutcome degraded = handleTransientDegradation(
                         session, now, "Token refresh circuit breaker is open or half-open probe in flight");
                 created.complete(degraded);
                 return degraded;
             }
-            acquiredHalfOpenProbe = (permit == CircuitPermit.HALF_OPEN_PROBE);
+            acquiredProbeToken = permitResult.probeToken();
 
             RefreshOutcome outcome = executeRefresh(sessionId, session, now);
             created.complete(outcome);
@@ -182,12 +182,14 @@ public class SingleFlightRefreshCoordinator {
             created.complete(fallback);
             return fallback;
         } finally {
-            if (acquiredHalfOpenProbe) {
+            if (acquiredProbeToken != null) {
                 synchronized (circuitLock) {
-                    if (circuitOpenUntil != null && !now.isBefore(circuitOpenUntil)) {
-                        circuitOpenUntil = now.plus(properties.getCircuitBreakerOpenDuration());
+                    if (activeHalfOpenProbe == acquiredProbeToken) {
+                        if (circuitOpenUntil != null && !now.isBefore(circuitOpenUntil)) {
+                            circuitOpenUntil = now.plus(properties.getCircuitBreakerOpenDuration());
+                        }
+                        activeHalfOpenProbe = null;
                     }
-                    halfOpenProbeInFlight = false;
                 }
             }
             inFlightRefreshes.remove(sessionId, created);
@@ -392,19 +394,20 @@ public class SingleFlightRefreshCoordinator {
         return RefreshOutcome.temporarilyUnavailable503(reason);
     }
 
-    private CircuitPermit tryAcquireCircuitPermit(Instant now) {
+    private CircuitPermitResult tryAcquireCircuitPermit(Instant now) {
         synchronized (circuitLock) {
             if (circuitOpenUntil == null) {
-                return CircuitPermit.CLOSED;
+                return new CircuitPermitResult(CircuitPermit.CLOSED, null);
             }
             if (now.isBefore(circuitOpenUntil)) {
-                return CircuitPermit.DENIED;
+                return new CircuitPermitResult(CircuitPermit.DENIED, null);
             }
-            if (halfOpenProbeInFlight) {
-                return CircuitPermit.DENIED;
+            if (activeHalfOpenProbe != null) {
+                return new CircuitPermitResult(CircuitPermit.DENIED, null);
             }
-            halfOpenProbeInFlight = true;
-            return CircuitPermit.HALF_OPEN_PROBE;
+            Object probeToken = new Object();
+            activeHalfOpenProbe = probeToken;
+            return new CircuitPermitResult(CircuitPermit.HALF_OPEN_PROBE, probeToken);
         }
     }
 
@@ -412,7 +415,7 @@ public class SingleFlightRefreshCoordinator {
         synchronized (circuitLock) {
             consecutiveTransientFailures = 0;
             circuitOpenUntil = null;
-            halfOpenProbeInFlight = false;
+            activeHalfOpenProbe = null;
         }
     }
 
@@ -420,6 +423,9 @@ public class SingleFlightRefreshCoordinator {
         CLOSED,
         HALF_OPEN_PROBE,
         DENIED
+    }
+
+    private record CircuitPermitResult(CircuitPermit permit, Object probeToken) {
     }
 
     private boolean isSessionIdleExpired(String sessionId, SsoSessionRecord session, Instant now) {
