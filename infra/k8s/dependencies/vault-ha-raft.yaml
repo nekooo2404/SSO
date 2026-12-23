@@ -22,6 +22,38 @@ metadata:
 # TokenReview calls from auth/kubernetes require projected SA token on Vault pods only.
 automountServiceAccountToken: true
 ---
+# Minimal namespace-scoped RBAC required by `service_registration "kubernetes" {}`
+# so Vault pods can patch/update their own pod labels (vault-active, vault-sealed, vault-initialized).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: vault-service-registration
+  namespace: vault
+  labels:
+    app.kubernetes.io/part-of: enterprise-sso
+    app.kubernetes.io/component: vault
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch", "patch", "update"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: vault-service-registration
+  namespace: vault
+  labels:
+    app.kubernetes.io/part-of: enterprise-sso
+    app.kubernetes.io/component: vault
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: vault-service-registration
+subjects:
+  - kind: ServiceAccount
+    name: vault
+    namespace: vault
+---
 apiVersion: v1
 kind: ConfigMap
 metadata:

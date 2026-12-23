@@ -18,7 +18,7 @@
 | `OutboxPendingBacklogHigh` | `warning` | `sso_outbox_pending_count > 100` for `2m` | `sso-worker` ngừng chạy/chậm, RabbitMQ nghẽn hoặc đợt đồng bộ HRM bulk lớn |
 | `OutboxDeliveryLagOver60s` | `critical` | `sso_delivery_max_lag_seconds > 60` for `1m` | Ứng dụng đích offline (`event_deliveries` kẹt `PENDING`), consumer crash, hoặc mất ACK về `sso.ack.queue` |
 | `LifecycleDlqNonZero` | `critical` | `sso_outbox_dlq_count > 0` for `1m` | Tin nhắn poison-pill bị app NACK/reject vào `sso.lifecycle.dlq`, hoặc bản ghi `outbox_events` / `event_deliveries` chuyển `FAILED`/`DLQ` |
-| `HrmBulkThrottleTriggered` | `warning` | `sum(increase(sso_hrm_bulk_throttled_total[5m])) > 0` for `1m` | HRM gửi vượt ngưỡng `300 events/min` hoặc vượt batch `500` items vào `/api/v1/hrm/identity-events` |
+| `HrmBulkThrottleTriggered` | `warning` | `sum(increase(sso_hrm_bulk_throttled_total[5m])) > 0` for `1m` | HRM gửi vượt ngưỡng `600 events/min` hoặc vượt batch `500` items vào `/api/v1/hrm/identity-events` |
 
 ---
 
@@ -171,7 +171,7 @@ Khi Keycloak trả `timeout` / `429` / `5xx`, `management-api` ghi `operations.s
 
 ### 3D. Xử lý Cảnh báo `HrmBulkThrottleTriggered`
 
-1. Kiểm tra nguồn gọi `/api/v1/hrm/identity-events` và `/api/v1/hrm/identity-events/batch` (hạn mức mặc định: `300 events/min`, tối đa `500` items/batch, Nginx `hrm_sync_zone = 20 r/s`, `client_max_body_size = 1m`).
+1. Kiểm tra nguồn gọi `/api/v1/hrm/identity-events` và `/api/v1/hrm/identity-events/batch` (hạn mức mặc định: `600 events/min`, tối đa `500` items/batch, Nginx `hrm_sync_zone = 20 r/s`, `client_max_body_size = 1m`).
 2. Xác nhận xem đây là đợt đồng bộ nhân sự hợp lệ (ví dụ tái cơ cấu/onboarding hàng loạt) hay vòng lặp retry sai từ phía HRM (xem thêm [Runbook 04](./04-security-incident-response.md) nếu nghi ngờ lạm dụng).
 3. Nếu là đợt đồng bộ hợp lệ: hướng dẫn đội HRM tuân thủ header `Retry-After` với exponential backoff và giữ nguyên `Idempotency-Key` + `sourceVersion` tăng dần để tránh trùng lặp hoặc ghi đè ngược thứ tự.
 
@@ -186,7 +186,7 @@ Khi Keycloak trả `timeout` / `429` / `5xx`, `management-api` ghi `operations.s
        rabbitmqctl clear_parameter shovel replay-dlq-temp
      ```
   2. Tạm dừng đẩy lại và giữ tin nhắn an toàn trong `sso.lifecycle.dlq` cho đến khi đội ứng dụng hoàn tất fix.
-- **Nếu tăng tạm `SSO_HRM_THROTTLE_MAX_EVENTS_PER_MINUTE` trong đợt migration lớn:** hoàn trả ngay về giá trị baseline `300` qua Helm values sau khi đợt đồng bộ kết thúc.
+- **Nếu tăng tạm `SSO_HRM_THROTTLE_MAX_EVENTS_PER_MINUTE` trong đợt migration lớn:** hoàn trả ngay về giá trị baseline `600` qua Helm values sau khi đợt đồng bộ kết thúc.
 
 ---
 

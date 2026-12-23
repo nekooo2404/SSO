@@ -94,9 +94,23 @@ class SsrfAttackVectorsTest {
     @Test
     void vector05_ipv4MappedIpv6BypassBlocked() {
         assertAllIpsBlocked(
-                List.of("::ffff:127.0.0.1", "::ffff:169.254.169.254"),
-                List.of("127.0.0.0/16", "169.254.0.0/16", "::ffff:127.0.0.0/112", "::ffff:169.254.0.0/112"),
+                List.of("::ffff:127.0.0.1", "::ffff:169.254.169.254", "::ffff:100.64.0.1", "::ffff:240.0.0.1"),
+                List.of(
+                        "127.0.0.0/16", "169.254.0.0/16", "100.64.0.0/16", "240.0.0.0/16",
+                        "::ffff:127.0.0.0/112", "::ffff:169.254.0.0/112",
+                        "::ffff:100.64.0.0/112", "::ffff:240.0.0.0/112"
+                ),
                 "ipv4-mapped"
+        );
+    }
+
+    // Vector 5b: CGNAT (100.64.0.0/10), reserved/broadcast (240.0.0.0/4), and ALL ::/96 IPv4-compatible IPv6 -> FAILED
+    @Test
+    void vector05b_cgnatReservedAndAllIpv4CompatibleIpv6Blocked() {
+        assertAllIpsBlocked(
+                List.of("100.64.0.1", "100.127.255.254", "240.0.0.1", "255.255.255.254", "::8.8.8.8", "::127.0.0.1"),
+                List.of("100.64.0.0/16", "100.127.0.0/16", "240.0.0.0/16", "255.255.0.0/16", "::/96"),
+                "blocked"
         );
     }
 

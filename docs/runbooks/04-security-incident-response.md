@@ -113,7 +113,7 @@ Alert này có `for: 0m` (kích hoạt tức thì ngay khi `sso_probe_ssrf_block
 
 ### 3D. HRM Inbound Flood / Suspected Compromised HRM Credential (`HrmBulkThrottleTriggered`)
 
-1. Kiểm tra `audit_logs` và log `management-api` đối với `/api/v1/hrm/identity-events` (tìm các mã `401` sai HMAC, `400` batch > 500, hoặc `429` vượt `300 events/min`).
+1. Kiểm tra `audit_logs` và log `management-api` đối với `/api/v1/hrm/identity-events` (tìm các mã `401` sai HMAC, `400` batch > 500, hoặc `429` vượt `600 events/min`).
 2. Nếu nghi ngờ lộ HRM OAuth2 client secret hoặc HMAC signing key:
    - Vô hiệu hóa tạm client `hrm-sync-client` trên realm `platform` trong Keycloak.
    - Xoay bí mật trong Vault: cập nhật cả đường dẫn dev/compose (`secret/sso/platform/hrm-sync` và `secret/sso/hrm/hmac`) và đường dẫn K8s External Secrets Operator (`secret/sso/management-api/hrm`), đồng bộ ExternalSecret, cập nhật phía HRM, rồi kích hoạt lại client `hrm-sync-client`.

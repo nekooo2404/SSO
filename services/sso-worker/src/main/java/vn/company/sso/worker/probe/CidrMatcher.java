@@ -184,14 +184,20 @@ public class CidrMatcher {
         if (b0 == 169 && b1 == 254) {
             return Optional.of("link-local/metadata (169.254.0.0/16)");
         }
-        if ((b0 & 0xF0) == 0xE0) {
-            return Optional.of("multicast (224.0.0.0/4)");
-        }
         if (b0 == 0) {
             return Optional.of("unspecified (0.0.0.0/8)");
         }
+        if (b0 == 100 && (b1 & 0xC0) == 64) {
+            return Optional.of("shared/CGNAT (100.64.0.0/10)");
+        }
+        if ((b0 & 0xF0) == 0xE0) {
+            return Optional.of("multicast (224.0.0.0/4)");
+        }
         if (b0 == 255 && b1 == 255 && b2 == 255 && b3 == 255) {
             return Optional.of("broadcast (255.255.255.255/32)");
+        }
+        if ((b0 & 0xF0) == 0xF0) {
+            return Optional.of("reserved/broadcast (240.0.0.0/4)");
         }
         return Optional.empty();
     }
@@ -213,6 +219,11 @@ public class CidrMatcher {
             }
         }
 
+        // Block ALL ::/96 (unspecified, loopback, and deprecated IPv4-compatible IPv6 ::a.b.c.d regardless of trailing IPv4)
+        if (isIpv4CompatibleIpv6(b)) {
+            return Optional.of("ipv4-compatible/reserved (::/96)");
+        }
+
         int b0 = b[0] & 0xFF;
         int b1 = b[1] & 0xFF;
         if (b0 == 0xFE && (b1 & 0xC0) == 0x80) {
@@ -230,14 +241,6 @@ public class CidrMatcher {
             Optional<String> ipv4Reason = checkIpv4Blocked(embeddedIpv4);
             if (ipv4Reason.isPresent()) {
                 return Optional.of("ipv4-mapped " + ipv4Reason.get());
-            }
-        }
-
-        if (isIpv4CompatibleIpv6(b)) {
-            byte[] embeddedIpv4 = Arrays.copyOfRange(b, 12, 16);
-            Optional<String> ipv4Reason = checkIpv4Blocked(embeddedIpv4);
-            if (ipv4Reason.isPresent()) {
-                return Optional.of("ipv4-compatible " + ipv4Reason.get());
             }
         }
 

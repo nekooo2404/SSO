@@ -19,7 +19,9 @@ data:
     min-replicas-to-write 1
     min-replicas-max-lag 10
     maxmemory 768mb
-    maxmemory-policy allkeys-lru
+    # Fail-closed SSO revocation/replay state (sid denylist, BCL jti, OIDC state/nonce)
+    # must never be silently evicted before TTL expiry under memory pressure.
+    maxmemory-policy noeviction
   sentinel.conf: |
     port 26379
     dir /tmp

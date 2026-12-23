@@ -180,16 +180,20 @@ class HrmHardeningTest {
         when(keycloakAdminGateway.createUser(eq(tenant.getSlug()), any(KeycloakUserRequest.class)))
                 .thenAnswer(inv -> "kc-sub-" + UUID.randomUUID().toString().substring(0, 8));
 
-        // First exhaust the 300/min quota using 2 batches of 150 events each (still under 1 MiB)
-        for (int batchIdx = 0; batchIdx < 2; batchIdx++) {
-            List<HrmIdentityEventRequest> batch = new ArrayList<>();
-            for (int i = 0; i < 150; i++) {
-                int num = batchIdx * 150 + i;
+        // First exhaust the 600/min quota using 1 full max-sized batch (500) + 1 batch (100) (both under 1 MiB)
+        int[] batchSizes = {500, 100};
+        int offset = 0;
+        for (int batchIdx = 0; batchIdx < batchSizes.length; batchIdx++) {
+            int size = batchSizes[batchIdx];
+            List<HrmIdentityEventRequest> batch = new ArrayList<>(size);
+            for (int i = 0; i < size; i++) {
+                int num = offset + i;
                 batch.add(new HrmIdentityEventRequest(
                         "op-t-" + num, tenant.getSlug(), "EMP-T-" + num, 1L,
                         HrmEventType.USER_CREATED, "t" + num + "@cty.vn", "T", String.valueOf(num)
                 ));
             }
+            offset += size;
             String body = objectMapper.writeValueAsString(batch);
             mockMvc.perform(post("/api/v1/hrm/identity-events/batch")
                             .contentType(MediaType.APPLICATION_JSON)
@@ -198,11 +202,11 @@ class HrmHardeningTest {
                             .header("X-HRM-Signature", sign(body))
                             .with(hrmJwt()))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.total").value(150))
-                    .andExpect(jsonPath("$.processed").value(150));
+                    .andExpect(jsonPath("$.total").value(size))
+                    .andExpect(jsonPath("$.processed").value(size));
         }
 
-        // Next single event exceeds 300/min -> 429 + Retry-After header
+        // Next single event exceeds 600/min -> 429 + Retry-After header
         String singleBody = objectMapper.writeValueAsString(new HrmIdentityEventRequest(
                 "op-t-over", tenant.getSlug(), "EMP-T-OVER", 1L,
                 HrmEventType.USER_CREATED, "over@cty.vn", "Over", "Limit"
@@ -230,6 +234,19 @@ class HrmHardeningTest {
                         .with(hrmJwt()))
                 .andExpect(status().isTooManyRequests())
                 .andExpect(header().exists(HttpHeaders.RETRY_AFTER));
+    }
+
+    @Test
+    void defaultHrmBulkThrottleGuardAllowsMax500PermitAcquireWithin600Limit() {
+        assertThat(hrmBulkThrottleGuard.getMaxEventsPerMinute()).isEqualTo(600);
+        assertThat(hrmBulkThrottleGuard.getMaxBatchSize()).isEqualTo(500);
+        assertThat(hrmBulkThrottleGuard.getMaxEventsPerMinute())
+                .isGreaterThanOrEqualTo(hrmBulkThrottleGuard.getMaxBatchSize());
+
+        assertThat(hrmBulkThrottleGuard.tryAcquire("tenant-max-batch", 500).allowed()).isTrue();
+        assertThat(hrmBulkThrottleGuard.tryAcquire("tenant-max-batch", 101).allowed()).isFalse();
+        assertThat(hrmBulkThrottleGuard.tryAcquire("tenant-max-batch", 100).allowed()).isTrue();
+        assertThat(hrmBulkThrottleGuard.tryAcquire("tenant-max-batch", 1).allowed()).isFalse();
     }
 
     @Test

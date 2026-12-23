@@ -78,7 +78,7 @@ managementApi:
     SSO_HRM_AUDIENCE: "management-api"
     SSO_HRM_REQUIRED_SCOPE: "hrm:sync"
     SSO_HRM_THROTTLE_ENABLED: "true"
-    SSO_HRM_THROTTLE_MAX_EVENTS_PER_MINUTE: "300"
+    SSO_HRM_THROTTLE_MAX_EVENTS_PER_MINUTE: "600"
     SSO_HRM_THROTTLE_MAX_BATCH_SIZE: "500"
   pdb:
     enabled: true

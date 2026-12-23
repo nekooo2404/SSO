@@ -237,7 +237,7 @@ services:
     networks:
       - sso-edge
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:80/ > /dev/null 2>&1"]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/ > /dev/null 2>&1"]
       interval: 10s
       timeout: 5s
       retries: 5

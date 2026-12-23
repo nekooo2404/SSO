@@ -384,14 +384,14 @@ class GovernanceAndHrmAttackTest {
                         .with(hrmJwt()))
                 .andExpect(status().isBadRequest());
 
-        // 7b. Exhaust 300/min quota -> next request returns 429 + Retry-After
+        // 7b. Exhaust 600/min quota -> next request returns 429 + Retry-After
         when(keycloakAdminGateway.createUser(eq(tenantA.getSlug()), any(KeycloakUserRequest.class)))
                 .thenAnswer(inv -> "kc-sub-" + UUID.randomUUID().toString().substring(0, 8));
 
         for (int b = 0; b < 2; b++) {
-            List<HrmIdentityEventRequest> batch = new ArrayList<>(150);
-            for (int i = 0; i < 150; i++) {
-                int idx = b * 150 + i;
+            List<HrmIdentityEventRequest> batch = new ArrayList<>(300);
+            for (int i = 0; i < 300; i++) {
+                int idx = b * 300 + i;
                 batch.add(new HrmIdentityEventRequest(
                         "op-thr-" + idx, tenantA.getSlug(), "EMP-THR-" + idx, 1L,
                         HrmEventType.USER_CREATED, "thr" + idx + "@corp.vn", "T", String.valueOf(idx)
@@ -408,13 +408,13 @@ class GovernanceAndHrmAttackTest {
         }
 
         String oneMore = objectMapper.writeValueAsString(new HrmIdentityEventRequest(
-                "op-thr-301", tenantA.getSlug(), "EMP-THR-301", 1L,
-                HrmEventType.USER_CREATED, "thr301@corp.vn", "Over", "Quota"
+                "op-thr-601", tenantA.getSlug(), "EMP-THR-601", 1L,
+                HrmEventType.USER_CREATED, "thr601@corp.vn", "Over", "Quota"
         ));
         mockMvc.perform(post("/api/v1/hrm/identity-events")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(oneMore)
-                        .header("Idempotency-Key", "idem-thr-301")
+                        .header("Idempotency-Key", "idem-thr-601")
                         .header("X-HRM-Signature", signHmac(oneMore))
                         .with(hrmJwt()))
                 .andExpect(status().isTooManyRequests())

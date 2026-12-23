@@ -829,6 +829,9 @@ DELETE FROM crm_local_users;
     }
     Assert-True "Primary USER_CREATED ACKed by both demo-crm and QSystem" $createAcked "event_id=$createEventId not converged"
 
+    # Refresh master admin token after demo-crm/QSystem startup (admin-cli token has 60s TTL)
+    $masterToken = Get-KeycloakMasterToken
+
     # Provision token helper clients in cty-b
     $k6TokHelper = Provision-TokenHelperClient -MasterToken $masterToken -Realm "cty-b" -HelperClientId "e2e-p4lf-k6-tok" -TargetAudience "" -Subject ""
     $crmTokHelper = Provision-TokenHelperClient -MasterToken $masterToken -Realm "cty-b" -HelperClientId "e2e-p4lf-tok-crm" -TargetAudience "demo-crm" -Subject $userSub -SessionId "sid-p4lf-$runRand"

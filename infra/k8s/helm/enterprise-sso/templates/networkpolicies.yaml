@@ -274,7 +274,7 @@ spec:
           port: {{ . }}
         {{- end }}
 ---
-# 4. Admin Portal NetworkPolicy (Static SPA: ingress from ingress-controller:80, deny all egress)
+# 4. Admin Portal NetworkPolicy (Static SPA: ingress from ingress-controller:8080, deny all egress)
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

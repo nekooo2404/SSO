@@ -19,14 +19,13 @@ spec:
   maxSyncReplicas: 2
 
   postgresql:
-    # Note: wal_level and archive_mode are intentionally omitted here because CloudNativePG
+    # Note: ssl, wal_level, and archive_mode are intentionally omitted here because CloudNativePG
     # treats them as fixed parameters (rejected by the CNPG admission webhook if overridden)
-    # and manages both automatically when spec.backup.barmanObjectStore is configured.
+    # and manages TLS/SSL and WAL archiving automatically when configured.
     parameters:
       max_connections: "300"
       shared_buffers: "1GB"
       effective_cache_size: "3GB"
-      ssl: "on"
       ssl_min_protocol_version: "TLSv1.2"
       log_connections: "on"
       log_disconnections: "on"

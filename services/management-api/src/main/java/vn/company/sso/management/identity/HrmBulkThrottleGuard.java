@@ -1,5 +1,7 @@
 package vn.company.sso.management.identity;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -23,6 +25,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 @Component
 public class HrmBulkThrottleGuard {
 
+    private static final Logger log = LoggerFactory.getLogger(HrmBulkThrottleGuard.class);
     private static final Duration WINDOW = Duration.ofMinutes(1);
     public static final int DEFAULT_MAX_TRACKED_TENANTS = 10_000;
     private static final int OPPORTUNISTIC_PRUNE_INTERVAL = 64;
@@ -39,7 +42,7 @@ public class HrmBulkThrottleGuard {
     @Autowired
     public HrmBulkThrottleGuard(
             @Value("${sso.hrm.throttle.enabled:true}") boolean enabled,
-            @Value("${sso.hrm.throttle.max-events-per-minute:300}") int maxEventsPerMinute,
+            @Value("${sso.hrm.throttle.max-events-per-minute:600}") int maxEventsPerMinute,
             @Value("${sso.hrm.throttle.max-batch-size:500}") int maxBatchSize,
             ObjectProvider<SsoPlatformMetrics> platformMetricsProvider
     ) {
@@ -87,6 +90,14 @@ public class HrmBulkThrottleGuard {
         }
         if (maxTrackedTenants <= 0) {
             throw new IllegalArgumentException("maxTrackedTenants must be > 0");
+        }
+        if (maxBatchSize > maxEventsPerMinute) {
+            log.warn(
+                    "HRM throttle configuration warning: maxBatchSize ({}) exceeds maxEventsPerMinute ({}); "
+                            + "a full max-sized batch will always be rejected with HTTP 429",
+                    maxBatchSize,
+                    maxEventsPerMinute
+            );
         }
         this.enabled = enabled;
         this.maxEventsPerMinute = maxEventsPerMinute;

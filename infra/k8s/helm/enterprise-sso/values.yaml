@@ -130,7 +130,7 @@ managementApi:
     SSO_HRM_AUDIENCE: "management-api"
     SSO_HRM_REQUIRED_SCOPE: "hrm:sync"
     SSO_HRM_THROTTLE_ENABLED: "true"
-    SSO_HRM_THROTTLE_MAX_EVENTS_PER_MINUTE: "300"
+    SSO_HRM_THROTTLE_MAX_EVENTS_PER_MINUTE: "600"
     SSO_HRM_THROTTLE_MAX_BATCH_SIZE: "500"
   secrets:
     dbSecretName: "management-api-db-secret"
@@ -226,7 +226,7 @@ adminPortal:
   image:
     repository: registry.internal/enterprise-sso/admin-portal
     tag: "1.0.0"
-  port: 80
+  port: 8080
   pdb:
     enabled: false
     minAvailable: 1
@@ -336,9 +336,12 @@ networkPolicies:
       sso.enterprise.io/bcl-approved: "true"
     port: 443
   workerProbe:
-    # Controlled external probe egress for sso-worker with explicit metadata/loopback/link-local/RFC1918 blocks.
+    # Controlled external probe egress for sso-worker with explicit metadata/loopback/link-local/CGNAT/unspecified/multicast/reserved blocks.
+    # Note: RFC1918 (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16) is intentionally blocked at the K8s NetworkPolicy layer
+    # (stricter than Java CidrValidator/CidrMatcher, which permit explicitly approved internal service CIDRs).
     ipv4Cidr: "0.0.0.0/0"
     ipv4Except:
+      - "0.0.0.0/8"
       - "169.254.169.254/32"
       - "169.254.0.0/16"
       - "127.0.0.0/8"
@@ -346,11 +349,16 @@ networkPolicies:
       - "172.16.0.0/12"
       - "192.168.0.0/16"
       - "100.64.0.0/10"
+      - "224.0.0.0/4"
+      - "240.0.0.0/4"
     ipv6Cidr: "::/0"
     ipv6Except:
+      - "::/96"
       - "::1/128"
+      - "::ffff:0:0/96"
       - "fe80::/10"
       - "fc00::/7"
+      - "ff00::/8"
     ports:
       - 443
 

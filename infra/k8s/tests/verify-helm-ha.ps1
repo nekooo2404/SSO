@@ -121,12 +121,16 @@ def main():
                         f"{comp}/{c['name']}: capabilities.drop must contain ALL")
             assert_true(csc.get("seccompProfile", {}).get("type") == "RuntimeDefault",
                         f"{comp}/{c['name']}: container seccompProfile.type must be RuntimeDefault")
+            for p in c.get("ports", []):
+                cport = p.get("containerPort")
+                assert_true(isinstance(cport, int) and cport >= 1024,
+                            f"{comp}/{c['name']}: containerPort {cport} must be unprivileged (>= 1024) when runAsNonRoot=true and capabilities.drop=[ALL]")
             res = c.get("resources", {})
             assert_true("cpu" in res.get("requests", {}) and "memory" in res.get("requests", {}),
                         f"{comp}/{c['name']}: resources.requests cpu & memory required")
             assert_true("cpu" in res.get("limits", {}) and "memory" in res.get("limits", {}),
                         f"{comp}/{c['name']}: resources.limits cpu & memory required")
-    print("  [PASS] Pod Security & HA Baseline across all 4 Deployments + ServiceAccounts")
+    print("  [PASS] Pod Security, Unprivileged Ports (>=1024) & HA Baseline across all 4 Deployments + ServiceAccounts")
 
     pdbs = {d["metadata"]["labels"]["app.kubernetes.io/component"]: d for d in by_kind.get("PodDisruptionBudget", [])}
     hpas = {d["metadata"]["labels"]["app.kubernetes.io/component"]: d for d in by_kind.get("HorizontalPodAutoscaler", [])}
@@ -173,6 +177,10 @@ def main():
                 "management-api SPRING_PROFILES_ACTIVE must be prod")
     assert_true(mgmt_env.get("SSO_AUTO_APPROVE_ENABLED", {}).get("value") == "false",
                 "management-api SSO_AUTO_APPROVE_ENABLED must be false")
+    hrm_rpm = int(mgmt_env.get("SSO_HRM_THROTTLE_MAX_EVENTS_PER_MINUTE", {}).get("value", "0"))
+    hrm_batch = int(mgmt_env.get("SSO_HRM_THROTTLE_MAX_BATCH_SIZE", {}).get("value", "0"))
+    assert_true(hrm_rpm == 600 and hrm_batch == 500 and hrm_rpm >= hrm_batch,
+                f"management-api HRM throttle must set 600/min >= 500 batch, got rpm={hrm_rpm}, batch={hrm_batch}")
     assert_true("VAULT_ROLE_ID" in mgmt_env and "VAULT_SECRET_ID" in mgmt_env,
                 "management-api must reference Vault AppRole secrets")
     mgmt_ann = mgmt["spec"]["template"]["metadata"].get("annotations", {})
@@ -219,9 +227,12 @@ def main():
     portal = deployments["admin-portal"]
     assert_true(portal["spec"]["replicas"] == 2, "admin-portal replicas must be 2")
     assert_true(pdbs["admin-portal"]["spec"]["minAvailable"] == 1, "admin-portal PDB minAvailable must be 1")
-    assert_true(portal["spec"]["template"]["spec"]["containers"][0]["ports"][0]["containerPort"] == 80,
-                "admin-portal containerPort must be 80")
-    print("  [PASS] Admin Portal HA (2 replicas, PDB=1, port 80)")
+    assert_true(portal["spec"]["template"]["spec"]["containers"][0]["ports"][0]["containerPort"] == 8080,
+                "admin-portal containerPort must be unprivileged port 8080")
+    svcs = {d["metadata"]["name"]: d for d in by_kind.get("Service", [])}
+    assert_true(svcs["enterprise-sso-admin-portal"]["spec"]["ports"][0]["port"] == 8080,
+                "admin-portal Service port must be 8080")
+    print("  [PASS] Admin Portal HA (2 replicas, PDB=1, unprivileged port 8080)")
 
     # 8. NGINX Ingress Assertions
     ingresses = by_kind.get("Ingress", [])
@@ -322,7 +333,19 @@ def main():
                 f"sso-worker NP MUST NOT allow ports 8200 (Vault) or 8080 (Keycloak), got {w_egr_ports}")
     for req_port in (5432, 5672, 53, 443):
         assert_true(req_port in w_egr_ports, f"sso-worker NP missing required egress port {req_port}")
-    for req_except in ("169.254.169.254/32", "127.0.0.0/8", "fe80::/10", "fc00::/7"):
+    for req_except in (
+        "0.0.0.0/8",
+        "127.0.0.0/8",
+        "100.64.0.0/10",
+        "169.254.169.254/32",
+        "224.0.0.0/4",
+        "240.0.0.0/4",
+        "::/96",
+        "::ffff:0:0/96",
+        "fe80::/10",
+        "fc00::/7",
+        "ff00::/8",
+    ):
         assert_true(req_except in all_except_cidrs,
                     f"sso-worker NP ipBlock.except MUST explicitly exclude {req_except}, got {sorted(all_except_cidrs)}")
 
@@ -341,7 +364,7 @@ def main():
 
     portal_np = nps["enterprise-sso-admin-portal"]
     portal_ing_ports = {p["port"] for r in portal_np["spec"]["ingress"] for p in r["ports"]}
-    assert_true(portal_ing_ports == {80}, f"admin-portal NP ingress ports invalid: {portal_ing_ports}")
+    assert_true(portal_ing_ports == {8080}, f"admin-portal NP ingress ports invalid: {portal_ing_ports}")
     assert_true(portal_np["spec"].get("egress") == [], "admin-portal NP should deny all egress")
     print("  [PASS] Zero-Trust NetworkPolicies (default-deny + keycloak/management-api/sso-worker/admin-portal)")
 
@@ -383,8 +406,8 @@ def main():
     assert_true(pg_cluster is not None, "Missing CNPG Cluster in postgres-cnpg-cluster.yaml")
     assert_true(pg_cluster["spec"]["instances"] == 3, "CNPG Cluster instances must be 3")
     pg_params = pg_cluster["spec"].get("postgresql", {}).get("parameters", {})
-    assert_true("wal_level" not in pg_params and "archive_mode" not in pg_params,
-                f"CNPG fixed parameters wal_level/archive_mode must NOT be in spec.postgresql.parameters: {pg_params}")
+    assert_true("ssl" not in pg_params and "wal_level" not in pg_params and "archive_mode" not in pg_params,
+                f"CNPG fixed parameters ssl/wal_level/archive_mode must NOT be in spec.postgresql.parameters: {pg_params}")
     assert_true("barmanObjectStore" in pg_cluster["spec"].get("backup", {}),
                 "CNPG Cluster must configure barmanObjectStore WAL/PITR backup")
     role_names = {r["name"] for r in pg_cluster["spec"].get("managed", {}).get("roles", [])}
@@ -408,6 +431,11 @@ def main():
     assert_true(redis_sts is not None and redis_sts["spec"]["replicas"] == 3, "Redis StatefulSet replicas must be 3")
     assert_true(redis_cm is not None and " 6379 2" in redis_cm["data"]["sentinel.conf"] and redis_cm["data"]["quorum"] == "2",
                 "Redis Sentinel must configure quorum=2")
+    redis_conf = redis_cm["data"]["redis.conf"]
+    assert_true("maxmemory-policy noeviction" in redis_conf,
+                f"Redis HA must set maxmemory-policy noeviction to avoid silent revocation key eviction, got:\n{redis_conf}")
+    assert_true("allkeys-lru" not in redis_conf,
+                "Redis HA must NOT set maxmemory-policy allkeys-lru")
     assert_true(redis_sts["spec"]["template"]["spec"]["securityContext"].get("runAsNonRoot") is True,
                 "Redis StatefulSet must enforce runAsNonRoot: true")
     for rc in redis_sts["spec"]["template"]["spec"]["containers"]:
@@ -420,7 +448,33 @@ def main():
     vault_docs = load_yaml_docs(os.path.join(deps_dir, "vault-ha-raft.yaml"))
     vault_sts = next((d for d in vault_docs if d["kind"] == "StatefulSet"), None)
     vault_cm = next((d for d in vault_docs if d["kind"] == "ConfigMap"), None)
+    vault_role = next((d for d in vault_docs if d["kind"] == "Role"), None)
+    vault_rb = next((d for d in vault_docs if d["kind"] == "RoleBinding"), None)
     assert_true(vault_sts is not None and vault_sts["spec"]["replicas"] == 3, "Vault StatefulSet replicas must be 3")
+    assert_true(vault_role is not None and vault_role["metadata"].get("namespace") == "vault",
+                "vault-ha-raft.yaml must define a namespace-scoped Role in namespace vault for service_registration")
+    pod_rules = [
+        r for r in vault_role.get("rules", [])
+        if "" in r.get("apiGroups", []) and "pods" in r.get("resources", [])
+    ]
+    assert_true(
+        any({"get", "list", "watch", "patch", "update"}.issubset(set(r.get("verbs", []))) for r in pod_rules),
+        f"Vault Role must grant pods get/list/watch/patch/update for Kubernetes service_registration, got {vault_role.get('rules')}"
+    )
+    assert_true(vault_rb is not None and vault_rb["metadata"].get("namespace") == "vault",
+                "vault-ha-raft.yaml must define a RoleBinding in namespace vault")
+    assert_true(
+        vault_rb.get("roleRef", {}).get("kind") == "Role"
+        and vault_rb.get("roleRef", {}).get("name") == vault_role["metadata"]["name"],
+        f"Vault RoleBinding must reference Role/{vault_role['metadata']['name']}, got {vault_rb.get('roleRef')}"
+    )
+    assert_true(
+        any(
+            s.get("kind") == "ServiceAccount" and s.get("name") == "vault" and s.get("namespace") == "vault"
+            for s in vault_rb.get("subjects", [])
+        ),
+        f"Vault RoleBinding must bind ServiceAccount/vault in namespace vault, got {vault_rb.get('subjects')}"
+    )
     vault_hcl = vault_cm["data"]["vault.hcl"]
     assert_true('storage "raft"' in vault_hcl and "tls_disable        = 0" in vault_hcl,
                 "Vault HCL must configure Raft storage with TLS enabled (tls_disable = 0)")
