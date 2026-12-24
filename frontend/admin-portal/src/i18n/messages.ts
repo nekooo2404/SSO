@@ -260,7 +260,7 @@ export const messages: Record<Locale, Messages> = {
       dismiss: "Đóng",
       logout: "Đăng xuất",
       loginTitle: "Đăng nhập Cổng Quản Trị SSO",
-      loginSubtitle: "Xác thực qua Keycloak OIDC + PKCE (S256) với phiên máy chủ an toàn (BFF).",
+      loginSubtitle: "Chọn phạm vi quản trị để tiếp tục.",
       loginPlatformButton: "Đăng nhập Global Admin (Platform)",
       loginDivider: "hoặc đăng nhập quản trị đơn vị",
       loginTenantLabel: "Mã đơn vị (Tenant Slug)",
@@ -518,8 +518,7 @@ export const messages: Record<Locale, Messages> = {
       dismiss: "Dismiss",
       logout: "Logout",
       loginTitle: "Sign in to SSO Admin Portal",
-      loginSubtitle:
-        "Authenticate via Keycloak OIDC + PKCE (S256) backed by a server-side BFF session.",
+      loginSubtitle: "Choose your administration scope to continue.",
       loginPlatformButton: "Sign in as Global Admin (Platform)",
       loginDivider: "or sign in as tenant admin",
       loginTenantLabel: "Company Code (Tenant Slug)",

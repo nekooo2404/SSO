@@ -6,13 +6,10 @@ import {
   AppGridIcon,
   ApprovalCheckIcon,
   BuildingIcon,
-  CheckMarkIcon,
   CloseMarkIcon,
   DirectoryUsersIcon,
   GlobeMarkIcon,
-  KeyMarkIcon,
   LedgerScrollIcon,
-  LockMarkIcon,
   LogoutDoorIcon,
   MenuLinesIcon,
   OverviewIcon,
@@ -330,132 +327,91 @@ export function App() {
         <main className="flex flex-1 items-center justify-center px-4 py-12 sm:px-6">
           <section
             data-testid="login-view"
-            className="wm-enter grid w-full max-w-[880px] grid-cols-1 overflow-hidden rounded-[10px] border border-[#EAEAEA] bg-[#FFFFFF] lg:grid-cols-[minmax(0,330px)_minmax(0,1fr)]"
+            className="wm-enter w-full max-w-[460px] rounded-[10px] border border-[#EAEAEA] bg-[#FFFFFF] p-6 sm:p-8"
           >
-            {/* Left Editorial Security Rail */}
-            <div className="flex flex-col justify-between gap-6 border-b border-[#EAEAEA] bg-[#FBFBFA] p-6 sm:p-8 lg:border-b-0 lg:border-r">
-              <div className="space-y-6">
-                <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-[#EAEAEA] bg-[#FFFFFF] text-[#111111]">
-                    <KeyMarkIcon className="h-4 w-4" />
-                  </div>
-                  <div>
-                    <div className="text-sm font-semibold text-[#111111]">{m.app.brandTitle}</div>
-                    <div className="text-xs text-[#5F5E5B]">{m.app.brandSubtitle}</div>
-                  </div>
-                </div>
-
-                <div className="border-t border-[#EAEAEA] pt-5 space-y-3">
-                  <div className="text-xs font-semibold text-[#111111]">
-                    {m.app.loginPostureTitle}
-                  </div>
-                  <ul className="m-0 list-none space-y-2.5 p-0 text-xs leading-relaxed text-[#5F5E5B]">
-                    <li className="flex items-start gap-2.5">
-                      <CheckMarkIcon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#27512B]" />
-                      <span>{m.app.loginPostureOidc}</span>
-                    </li>
-                    <li className="flex items-start gap-2.5">
-                      <CheckMarkIcon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#27512B]" />
-                      <span>{m.app.loginPostureSod}</span>
-                    </li>
-                    <li className="flex items-start gap-2.5">
-                      <CheckMarkIcon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#27512B]" />
-                      <span>{m.app.loginPostureMfa}</span>
-                    </li>
-                  </ul>
-                </div>
-              </div>
-
-              <div className="flex items-start gap-2 border-t border-[#EAEAEA] pt-4 text-xs leading-relaxed text-[#5F5E5B]">
-                <LockMarkIcon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#27512B]" />
-                <span>{m.app.loginSecurityNote}</span>
-              </div>
-            </div>
-
-            {/* Right Sign-In Column */}
-            <div className="bg-[#FFFFFF] p-6 sm:p-8 lg:p-10">
+            <div className="border-b border-[#EAEAEA] pb-5">
               <h1 className="font-editorial m-0 text-2xl font-semibold text-[#111111]">
                 {m.app.loginTitle}
               </h1>
-              <p className="mt-2 text-sm leading-relaxed text-[#5F5E5B]">
+              <p className="mt-1.5 mb-0 text-sm leading-relaxed text-[#5F5E5B]">
                 {m.app.loginSubtitle}
               </p>
-
-              {authErrorFromUrl && (
-                <div
-                  role="alert"
-                  data-testid="login-auth-error"
-                  className="mt-5 rounded-md border border-[#F5CFD1] bg-[#FDEBEC] px-3.5 py-2.5 text-xs text-[#8F2624]"
-                >
-                  {m.app.loginAuthError}
-                </div>
-              )}
-
-              <button
-                type="button"
-                data-testid="login-platform-btn"
-                onClick={handlePlatformLogin}
-                className="wm-btn-primary mt-6 w-full py-2.5"
-              >
-                <ShieldMarkIcon className="h-4 w-4" />
-                {m.app.loginPlatformButton}
-              </button>
-
-              <div className="my-6 flex items-center gap-3 text-xs text-[#5F5E5B]">
-                <div className="h-px flex-1 bg-[#EAEAEA]" />
-                <span>{m.app.loginDivider}</span>
-                <div className="h-px flex-1 bg-[#EAEAEA]" />
-              </div>
-
-              <form onSubmit={handleTenantLogin} className="space-y-4" noValidate>
-                <div>
-                  <label
-                    htmlFor="tenant-slug-input"
-                    className="mb-1.5 block text-xs font-medium text-[#111111]"
-                  >
-                    {m.app.loginTenantLabel}
-                  </label>
-                  <input
-                    id="tenant-slug-input"
-                    name="tenantSlug"
-                    data-testid="tenant-slug-input"
-                    type="text"
-                    autoComplete="organization"
-                    autoCorrect="off"
-                    autoCapitalize="none"
-                    spellCheck={false}
-                    aria-invalid={tenantSlugError ? "true" : undefined}
-                    aria-describedby={tenantSlugError ? "tenant-slug-error" : undefined}
-                    value={tenantSlugInput}
-                    onChange={(e) => {
-                      setTenantSlugInput(e.target.value);
-                      if (tenantSlugError) {
-                        setTenantSlugError(null);
-                      }
-                    }}
-                    placeholder={m.app.loginTenantPlaceholder}
-                    className="wm-input font-mono"
-                  />
-                  {tenantSlugError && (
-                    <p
-                      id="tenant-slug-error"
-                      role="alert"
-                      className="mt-1.5 text-xs text-[#8F2624]"
-                    >
-                      {tenantSlugError}
-                    </p>
-                  )}
-                </div>
-                <button
-                  type="submit"
-                  data-testid="login-tenant-btn"
-                  className="wm-btn-secondary w-full py-2.5"
-                >
-                  <BuildingIcon className="h-4 w-4 text-[#5F5E5B]" />
-                  {m.app.loginTenantButton}
-                </button>
-              </form>
             </div>
+
+            {authErrorFromUrl && (
+              <div
+                role="alert"
+                data-testid="login-auth-error"
+                className="mt-5 rounded-md border border-[#F5CFD1] bg-[#FDEBEC] px-3.5 py-2.5 text-xs text-[#8F2624]"
+              >
+                {m.app.loginAuthError}
+              </div>
+            )}
+
+            <button
+              type="button"
+              data-testid="login-platform-btn"
+              onClick={handlePlatformLogin}
+              className="wm-btn-primary mt-6 w-full py-2.5"
+            >
+              <ShieldMarkIcon className="h-4 w-4" />
+              {m.app.loginPlatformButton}
+            </button>
+
+            <div className="my-6 flex items-center gap-3 text-xs text-[#5F5E5B]">
+              <div className="h-px flex-1 bg-[#EAEAEA]" />
+              <span>{m.app.loginDivider}</span>
+              <div className="h-px flex-1 bg-[#EAEAEA]" />
+            </div>
+
+            <form onSubmit={handleTenantLogin} className="space-y-4" noValidate>
+              <div>
+                <label
+                  htmlFor="tenant-slug-input"
+                  className="mb-1.5 block text-xs font-medium text-[#111111]"
+                >
+                  {m.app.loginTenantLabel}
+                </label>
+                <input
+                  id="tenant-slug-input"
+                  name="tenantSlug"
+                  data-testid="tenant-slug-input"
+                  type="text"
+                  autoComplete="organization"
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  aria-invalid={tenantSlugError ? "true" : undefined}
+                  aria-describedby={tenantSlugError ? "tenant-slug-error" : undefined}
+                  value={tenantSlugInput}
+                  onChange={(e) => {
+                    setTenantSlugInput(e.target.value);
+                    if (tenantSlugError) {
+                      setTenantSlugError(null);
+                    }
+                  }}
+                  placeholder={m.app.loginTenantPlaceholder}
+                  className="wm-input font-mono"
+                />
+                {tenantSlugError && (
+                  <p
+                    id="tenant-slug-error"
+                    role="alert"
+                    className="mt-1.5 text-xs text-[#8F2624]"
+                  >
+                    {tenantSlugError}
+                  </p>
+                )}
+              </div>
+              <button
+                type="submit"
+                data-testid="login-tenant-btn"
+                className="wm-btn-secondary w-full py-2.5"
+              >
+                <BuildingIcon className="h-4 w-4 text-[#5F5E5B]" />
+                {m.app.loginTenantButton}
+              </button>
+            </form>
           </section>
         </main>
       </div>
