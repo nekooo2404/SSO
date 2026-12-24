@@ -16,9 +16,9 @@ export function LoginResetPassword({ kcContext }: { kcContext: any }) {
       subtitle={t.resetSubtitle}
       hideGlobalAlert={hasBackendError}
     >
-      <div className="mb-4 rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 text-xs text-sky-900 space-y-1.5">
+      <div className="mb-5 rounded-lg border border-sky-500/30 bg-sky-500/10 px-4 py-3 text-xs leading-relaxed text-sky-200 space-y-1.5">
         <p className="m-0">{t.resetNeutralNotice}</p>
-        <p className="m-0 text-slate-600">{t.resetAdNotice}</p>
+        <p className="m-0 text-[#9fb0c9]">{t.resetAdNotice}</p>
       </div>
 
       <form
@@ -29,7 +29,7 @@ export function LoginResetPassword({ kcContext }: { kcContext: any }) {
         className="space-y-4"
       >
         <div>
-          <label htmlFor="username" className="block text-sm font-medium text-slate-700 mb-1">
+          <label htmlFor="username" className="block text-sm font-medium text-[#dbe4f3] mb-1.5">
             {t.usernameLabel}
           </label>
           <input
@@ -40,21 +40,20 @@ export function LoginResetPassword({ kcContext }: { kcContext: any }) {
             autoFocus
             required
             placeholder={t.usernamePlaceholder}
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#0f4c81] focus:outline-none focus:ring-2 focus:ring-[#0f4c81]/20"
+            className="sso-input"
           />
         </div>
 
-        <button
-          type="submit"
-          disabled={submitting}
-          className="w-full rounded-lg bg-[#0f4c81] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#0a3860] disabled:opacity-60 cursor-pointer"
-        >
+        <button type="submit" disabled={submitting} className="sso-btn-primary">
           {t.resetSubmitButton}
         </button>
 
         {kcContext.url?.loginUrl && (
-          <div className="text-center pt-1">
-            <a href={kcContext.url.loginUrl} className="text-sm text-[#0f4c81] hover:underline">
+          <div className="pt-2 text-center">
+            <a
+              href={kcContext.url.loginUrl}
+              className="text-sm font-medium text-[#60a5fa] hover:text-[#93c5fd] hover:underline no-underline"
+            >
               {t.backToLogin}
             </a>
           </div>

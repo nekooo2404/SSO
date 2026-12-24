@@ -15,6 +15,9 @@ const messages = {
   doLogout: "Đăng xuất",
   pageExpiredTitle: "Phiên trang đã hết hạn",
   pageExpiredMsg1: "Quá trình đăng nhập đã hết thời gian chờ.",
+  configureTotpMessage: "Bạn cần thiết lập ứng dụng xác thực (Mobile Authenticator) để kích hoạt tài khoản.",
+  invalidTotpMessage: "Mã xác thực OTP không hợp lệ. Vui lòng kiểm tra và nhập lại.",
+  updatePasswordMessage: "Bạn cần thay đổi mật khẩu để tiếp tục đăng nhập.",
   emailSentMessage:
     "Nếu tài khoản hợp lệ, hướng dẫn đặt lại mật khẩu sẽ được gửi qua email đã xác minh trong vài phút."
 };

@@ -2,6 +2,7 @@ import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { RefreshCw, RotateCw, Search } from "lucide-react";
 import { apiClient } from "../api/client";
 import type { AuditLogResponse, OutboxEventResponse } from "../api/types";
+import { statusPillClass } from "../components/statusStyles";
 import { messages, type Locale } from "../i18n/messages";
 
 interface AuditDlqPageProps {
@@ -69,26 +70,31 @@ export function AuditDlqPage({ locale }: AuditDlqPageProps) {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-semibold text-slate-900">{m.auditDlq.title}</h2>
-          <p className="text-sm text-slate-600">{m.auditDlq.subtitle}</p>
+          <h2 className="text-xl font-semibold tracking-tight text-[#eef2f8]">
+            {m.auditDlq.title}
+          </h2>
+          <p className="mt-0.5 text-sm text-[#9fb0c9]">{m.auditDlq.subtitle}</p>
         </div>
         <button
           type="button"
           onClick={() => void loadAll(operationId, correlationId, statusFilter)}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+          className="obs-btn-secondary"
         >
-          <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+          <RefreshCw className={`h-4 w-4 text-[#9fb0c9] ${loading ? "animate-spin" : ""}`} />
           {m.common.refresh}
         </button>
       </div>
 
       {error && (
-        <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+        <div
+          role="alert"
+          className="rounded-lg border border-rose-500/35 bg-rose-500/12 px-4 py-3 text-sm text-rose-200"
+        >
           {error}
         </div>
       )}
       {feedback && (
-        <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+        <div className="rounded-lg border border-emerald-500/35 bg-emerald-500/12 px-4 py-3 text-sm text-emerald-200">
           {feedback}
         </div>
       )}
@@ -96,10 +102,10 @@ export function AuditDlqPage({ locale }: AuditDlqPageProps) {
       {/* Outbox & Per-App Delivery ACK Section */}
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-base font-semibold text-slate-900">{m.auditDlq.outboxTab}</h3>
+          <h3 className="text-base font-semibold text-[#eef2f8]">{m.auditDlq.outboxTab}</h3>
           <div className="flex items-center gap-2 text-sm">
-            <label className="text-xs font-medium text-slate-600">
-              {m.auditDlq.statusFilter}:
+            <label className="flex items-center gap-2 text-xs font-medium text-[#9fb0c9]">
+              <span>{m.auditDlq.statusFilter}:</span>
               <select
                 value={statusFilter}
                 onChange={(e) => {
@@ -107,7 +113,7 @@ export function AuditDlqPage({ locale }: AuditDlqPageProps) {
                   setStatusFilter(val);
                   void loadAll(operationId, correlationId, val);
                 }}
-                className="ml-2 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs"
+                className="obs-input w-auto py-1 px-2.5 text-xs"
               >
                 <option value="">{m.auditDlq.allStatuses}</option>
                 <option value="PENDING">PENDING</option>
@@ -118,10 +124,10 @@ export function AuditDlqPage({ locale }: AuditDlqPageProps) {
           </div>
         </div>
 
-        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
+        <div className="overflow-hidden rounded-xl border border-[#1e2b42] bg-[#131b2b]">
           <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-slate-200 text-sm">
-              <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+            <table className="min-w-full divide-y divide-[#1e2b42] text-sm">
+              <thead className="bg-[#0e1420] text-left text-xs font-medium text-[#9fb0c9]">
                 <tr>
                   <th className="px-4 py-3">{m.auditDlq.eventId}</th>
                   <th className="px-4 py-3">{m.auditDlq.eventType}</th>
@@ -131,52 +137,50 @@ export function AuditDlqPage({ locale }: AuditDlqPageProps) {
                   <th className="px-4 py-3 text-right">{m.common.actions}</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-[#1e2b42]/70">
                 {outboxEvents.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="px-4 py-6 text-center text-slate-500">
+                    <td colSpan={6} className="px-4 py-6 text-center text-[#9fb0c9]">
                       {loading ? m.common.loading : m.common.noData}
                     </td>
                   </tr>
                 ) : (
                   outboxEvents.map((ev) => (
-                    <tr key={ev.id} className="hover:bg-slate-50/70">
-                      <td className="px-4 py-3 font-mono text-xs font-semibold text-[#0f4c81]">
+                    <tr key={ev.id} className="hover:bg-[#192438]/60 transition-colors">
+                      <td className="px-4 py-3 font-mono text-xs font-semibold text-[#60a5fa]">
                         {ev.eventId}
-                        <div className="font-normal text-slate-500">{ev.tenantSlug}</div>
+                        <div className="font-normal text-[#9fb0c9]">{ev.tenantSlug}</div>
                       </td>
-                      <td className="px-4 py-3 font-mono text-xs text-slate-800">
+                      <td className="px-4 py-3 font-mono text-xs text-[#dbe4f3] tabular-nums">
                         {ev.eventType} (v{ev.eventVersion})
                       </td>
                       <td className="px-4 py-3">
                         <span
                           className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${
                             ev.status === "FAILED"
-                              ? "bg-rose-100 text-rose-800"
+                              ? "border border-rose-500/30 bg-rose-500/15 text-rose-300"
                               : ev.status === "PUBLISHED"
-                                ? "bg-emerald-100 text-emerald-800"
-                                : "bg-amber-100 text-amber-800"
+                                ? "border border-emerald-500/30 bg-emerald-500/15 text-emerald-300"
+                                : "border border-amber-500/30 bg-amber-500/15 text-amber-300"
                           }`}
                         >
                           {ev.status}
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-xs text-slate-700">{ev.attempts}</td>
+                      <td className="px-4 py-3 text-xs text-[#dbe4f3] tabular-nums">
+                        {ev.attempts}
+                      </td>
                       <td className="px-4 py-3 text-xs">
                         {ev.deliveries.length === 0 ? (
-                          <span className="text-slate-400">—</span>
+                          <span className="text-[#7f93b0]">—</span>
                         ) : (
                           <div className="flex flex-wrap gap-1.5">
                             {ev.deliveries.map((d) => (
                               <span
                                 key={d.id}
-                                className={`rounded px-2 py-0.5 font-mono text-[11px] font-medium ${
-                                  d.status === "ACKED"
-                                    ? "bg-emerald-50 text-emerald-800"
-                                    : d.status === "DLQ" || d.status === "FAILED"
-                                      ? "bg-rose-50 text-rose-800"
-                                      : "bg-slate-100 text-slate-700"
-                                }`}
+                                className={`rounded px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums ${statusPillClass(
+                                  d.status
+                                )}`}
                               >
                                 {d.applicationId.slice(0, 8)}:{d.status} ({d.attempts})
                               </span>
@@ -190,7 +194,7 @@ export function AuditDlqPage({ locale }: AuditDlqPageProps) {
                             type="button"
                             data-testid={`retry-outbox-btn-${ev.eventId}`}
                             onClick={() => void handleRetry(ev.eventId)}
-                            className="inline-flex items-center gap-1 rounded-md bg-[#0f4c81] px-2.5 py-1 text-xs font-medium text-white hover:bg-[#0a3860]"
+                            className="inline-flex items-center gap-1 rounded-md bg-[#2563eb] px-2.5 py-1 text-xs font-medium text-white hover:bg-[#1d4ed8] transition-colors cursor-pointer"
                           >
                             <RotateCw className="h-3.5 w-3.5" />
                             {m.auditDlq.retryButton}
@@ -209,36 +213,33 @@ export function AuditDlqPage({ locale }: AuditDlqPageProps) {
       {/* Audit Logs Section */}
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h3 className="text-base font-semibold text-slate-900">{m.auditDlq.auditTab}</h3>
+          <h3 className="text-base font-semibold text-[#eef2f8]">{m.auditDlq.auditTab}</h3>
           <form onSubmit={handleSearch} className="flex flex-wrap items-center gap-2">
             <input
               type="text"
               value={operationId}
               onChange={(e) => setOperationId(e.target.value)}
               placeholder={m.auditDlq.operationIdPlaceholder}
-              className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
+              className="obs-input w-48 py-1.5 text-xs font-mono"
             />
             <input
               type="text"
               value={correlationId}
               onChange={(e) => setCorrelationId(e.target.value)}
               placeholder={m.auditDlq.correlationIdPlaceholder}
-              className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
+              className="obs-input w-48 py-1.5 text-xs font-mono"
             />
-            <button
-              type="submit"
-              className="inline-flex items-center gap-1 rounded-lg bg-[#0f4c81] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#0a3860]"
-            >
+            <button type="submit" className="obs-btn-primary py-1.5 px-3 text-xs">
               <Search className="h-3.5 w-3.5" />
               {m.auditDlq.searchButton}
             </button>
           </form>
         </div>
 
-        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
+        <div className="overflow-hidden rounded-xl border border-[#1e2b42] bg-[#131b2b]">
           <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-slate-200 text-sm">
-              <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+            <table className="min-w-full divide-y divide-[#1e2b42] text-sm">
+              <thead className="bg-[#0e1420] text-left text-xs font-medium text-[#9fb0c9]">
                 <tr>
                   <th className="px-4 py-3">{m.auditDlq.timestamp}</th>
                   <th className="px-4 py-3">{m.auditDlq.actor}</th>
@@ -248,28 +249,34 @@ export function AuditDlqPage({ locale }: AuditDlqPageProps) {
                   <th className="px-4 py-3">Correlation / Operation</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 text-xs">
+              <tbody className="divide-y divide-[#1e2b42]/70 text-xs">
                 {auditLogs.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="px-4 py-6 text-center text-slate-500">
+                    <td colSpan={6} className="px-4 py-6 text-center text-[#9fb0c9]">
                       {loading ? m.common.loading : m.common.noData}
                     </td>
                   </tr>
                 ) : (
                   auditLogs.map((log) => (
-                    <tr key={log.id} className="hover:bg-slate-50/70">
-                      <td className="px-4 py-3 font-mono text-slate-600">{log.createdAt}</td>
-                      <td className="px-4 py-3 font-mono text-slate-800">{log.actorSub}</td>
-                      <td className="px-4 py-3 font-semibold text-slate-900">{log.action}</td>
-                      <td className="px-4 py-3 font-mono text-slate-700">
+                    <tr key={log.id} className="hover:bg-[#192438]/60 transition-colors">
+                      <td className="px-4 py-3 font-mono text-[#9fb0c9] tabular-nums">
+                        {log.createdAt}
+                      </td>
+                      <td className="px-4 py-3 font-mono text-[#dbe4f3]">{log.actorSub}</td>
+                      <td className="px-4 py-3 font-semibold text-[#eef2f8]">{log.action}</td>
+                      <td className="px-4 py-3 font-mono text-[#dbe4f3]">
                         {log.targetType ?? "—"} {log.targetId ? `(${log.targetId})` : ""}
                       </td>
                       <td className="px-4 py-3">
-                        <span className="rounded-full bg-slate-100 px-2 py-0.5 font-semibold text-slate-800">
+                        <span
+                          className={`inline-flex rounded-full px-2.5 py-0.5 font-semibold ${statusPillClass(
+                            log.outcome
+                          )}`}
+                        >
                           {log.outcome}
                         </span>
                       </td>
-                      <td className="px-4 py-3 font-mono text-[11px] text-slate-500">
+                      <td className="px-4 py-3 font-mono text-[11px] text-[#9fb0c9]">
                         <div>corr: {log.correlationId ?? "—"}</div>
                         <div>op: {log.operationId ?? "—"}</div>
                       </td>

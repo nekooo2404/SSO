@@ -3,12 +3,19 @@ export type SupportedLang = "vi" | "en";
 const messages = {
   vi: {
     brandSubtitle: "Cổng Xác thực Tập trung Doanh nghiệp",
+    realmLabel: "Miền xác thực",
+    securityPostureTitle: "Tiêu chuẩn bảo mật phiên",
+    postureOidc: "OIDC + PKCE (S256) chống đánh cắp mã xác thực",
+    postureMfa: "Xác thực đa yếu tố bắt buộc (TOTP / Passkey)",
+    postureZeroTrust: "Phiên tập trung • Phân quyền độc lập theo ứng dụng",
     signInTitle: "Đăng nhập hệ thống",
     signInSubtitle: "Sử dụng tài khoản doanh nghiệp để truy cập các ứng dụng được cấp quyền.",
     usernameLabel: "Tên đăng nhập hoặc Email công việc",
     usernamePlaceholder: "ten.nhanvien@company.vn",
     passwordLabel: "Mật khẩu",
     passwordPlaceholder: "Nhập mật khẩu",
+    showPassword: "Hiện mật khẩu",
+    hidePassword: "Ẩn mật khẩu",
     forgotPassword: "Quên mật khẩu?",
     signInButton: "Đăng nhập",
     signingIn: "Đang xác thực...",
@@ -22,9 +29,11 @@ const messages = {
     totpSetupTitle: "Thiết lập xác thực đa yếu tố (Bắt buộc)",
     totpSetupSubtitle:
       "Chính sách bảo mật yêu cầu tất cả người dùng thiết lập ứng dụng xác thực (TOTP) ngay từ lần đăng nhập đầu tiên.",
-    totpStep1: "1. Mở ứng dụng Authenticator và quét mã QR bên dưới:",
-    totpManualKey: "Hoặc nhập mã bí mật thủ công:",
-    totpStep2: "2. Nhập mã 6 chữ số hiển thị trên ứng dụng để hoàn tất:",
+    totpStep1: "Mở ứng dụng Authenticator và quét mã QR bên dưới:",
+    totpManualKey: "Hoặc nhập mã bí mật thủ công",
+    copyKey: "Sao chép",
+    copiedKey: "Đã sao chép",
+    totpStep2: "Nhập mã 6 chữ số hiển thị trên ứng dụng để hoàn tất:",
     totpDeviceNameLabel: "Tên thiết bị (tùy chọn)",
     totpDeviceNamePlaceholder: "Ví dụ: Điện thoại công việc",
     totpSubmitButton: "Hoàn tất thiết lập MFA",
@@ -58,12 +67,19 @@ const messages = {
   },
   en: {
     brandSubtitle: "Enterprise Single Sign-On Portal",
+    realmLabel: "Identity Realm",
+    securityPostureTitle: "Session Security Controls",
+    postureOidc: "OIDC + PKCE (S256) authorization code protection",
+    postureMfa: "Mandatory Multi-Factor Authentication (TOTP / Passkey)",
+    postureZeroTrust: "Centralized auth • App-enforced business authorization",
     signInTitle: "Sign in to your account",
     signInSubtitle: "Use your corporate identity to access authorized applications.",
     usernameLabel: "Username or Work Email",
     usernamePlaceholder: "employee@company.vn",
     passwordLabel: "Password",
     passwordPlaceholder: "Enter password",
+    showPassword: "Show password",
+    hidePassword: "Hide password",
     forgotPassword: "Forgot password?",
     signInButton: "Sign in",
     signingIn: "Authenticating...",
@@ -77,9 +93,11 @@ const messages = {
     totpSetupTitle: "Set Up Multi-Factor Authentication (Mandatory)",
     totpSetupSubtitle:
       "Security policy requires all users to enroll an authenticator app (TOTP) on first login.",
-    totpStep1: "1. Open your Authenticator app and scan the QR code below:",
-    totpManualKey: "Or enter the setup key manually:",
-    totpStep2: "2. Enter the 6-digit verification code from your app:",
+    totpStep1: "Open your Authenticator app and scan the QR code below:",
+    totpManualKey: "Or enter the setup key manually",
+    copyKey: "Copy",
+    copiedKey: "Copied",
+    totpStep2: "Enter the 6-digit verification code from your app:",
     totpDeviceNameLabel: "Device Name (optional)",
     totpDeviceNamePlaceholder: "e.g., Work Phone",
     totpSubmitButton: "Complete MFA Setup",
@@ -113,6 +131,29 @@ const messages = {
   }
 } as const;
 
+const VI_KEYCLOAK_SYSTEM_MESSAGES: Array<[RegExp, string]> = [
+  [
+    /you need to set up mobile authenticator to activate your account/i,
+    "Bạn cần thiết lập ứng dụng xác thực (Mobile Authenticator) để kích hoạt tài khoản."
+  ],
+  [
+    /invalid authenticator code/i,
+    "Mã xác thực OTP không hợp lệ. Vui lòng kiểm tra và nhập lại."
+  ],
+  [
+    /you need to change your password to activate your account/i,
+    "Bạn cần đổi mật khẩu để kích hoạt tài khoản."
+  ],
+  [
+    /account is disabled/i,
+    "Tài khoản đang bị vô hiệu hóa. Vui lòng liên hệ quản trị hệ thống."
+  ],
+  [
+    /your login attempt timed out/i,
+    "Phiên đăng nhập đã hết thời gian chờ. Vui lòng thử lại từ đầu."
+  ]
+];
+
 export type ThemeMessages = (typeof messages)[SupportedLang];
 
 export function resolveLang(currentLanguageTag?: string): SupportedLang {
@@ -124,4 +165,16 @@ export function resolveLang(currentLanguageTag?: string): SupportedLang {
 
 export function getMessages(currentLanguageTag?: string): ThemeMessages {
   return messages[resolveLang(currentLanguageTag)];
+}
+
+export function localizeKeycloakMessage(summary: string, lang: SupportedLang): string {
+  if (lang !== "vi" || !summary) {
+    return summary;
+  }
+  for (const [pattern, localized] of VI_KEYCLOAK_SYSTEM_MESSAGES) {
+    if (pattern.test(summary)) {
+      return localized;
+    }
+  }
+  return summary;
 }

@@ -1,14 +1,146 @@
 @import "tailwindcss";
 
 :root {
-  --brand-primary: #0f4c81;
-  --brand-primary-hover: #0a3860;
-  --brand-surface: #f4f7fb;
+  color-scheme: dark;
+  --surface-canvas: #090d16;
+  --surface-shell: #0e1420;
+  --surface-card: #131b2b;
+  --surface-inset: #0b101b;
+  --surface-hover: #192438;
+  --border-subtle: #1e2b42;
+  --border-strong: #2d4061;
+  --text-primary: #eef2f8;
+  --text-secondary: #9fb0c9;
+  --text-muted: #7f93b0;
+  --accent-primary: #2563eb;
+  --accent-primary-hover: #1d4ed8;
+  --accent-link: #60a5fa;
 }
 
+* {
+  box-sizing: border-box;
+}
+
+html,
 body {
   margin: 0;
-  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  background-color: var(--brand-surface);
-  color: #0f172a;
+  min-height: 100%;
+  background-color: var(--surface-canvas);
+  color: var(--text-primary);
+  font-family: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", ui-sans-serif, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  scrollbar-color: var(--border-strong) var(--surface-canvas);
+  scrollbar-width: thin;
+}
+
+::selection {
+  background-color: rgba(59, 130, 246, 0.35);
+  color: #f8fafc;
+}
+
+input,
+textarea,
+select {
+  caret-color: var(--accent-link);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent-link);
+  outline-offset: 2px;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.sso-input {
+  width: 100%;
+  border-radius: 0.5rem;
+  border: 1px solid var(--border-strong);
+  background-color: var(--surface-inset);
+  padding: 0.625rem 0.875rem;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  color: var(--text-primary);
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+.sso-input::placeholder {
+  color: var(--text-muted);
+}
+
+.sso-input:hover:not(:disabled) {
+  border-color: #3d547c;
+}
+
+.sso-input:focus {
+  border-color: var(--accent-link);
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.2);
+}
+
+.sso-btn-primary {
+  display: inline-flex;
+  width: 100%;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border-radius: 0.5rem;
+  border: 1px solid #3b82f6;
+  background-color: var(--accent-primary);
+  padding: 0.65rem 1rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: #ffffff;
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease, transform 120ms ease;
+}
+
+.sso-btn-primary:hover:not(:disabled) {
+  background-color: var(--accent-primary-hover);
+}
+
+.sso-btn-primary:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.sso-btn-primary:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.sso-btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--border-strong);
+  background-color: var(--surface-shell);
+  padding: 0.45rem 0.75rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.sso-btn-secondary:hover:not(:disabled) {
+  background-color: var(--surface-hover);
+  border-color: #415a85;
+}
+
+.sso-btn-secondary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
 }

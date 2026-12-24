@@ -2,9 +2,46 @@ import { useState } from "react";
 import { Template } from "../Template";
 import { getMessages } from "../i18n";
 
+function EyeIcon({ open }: { open: boolean }) {
+  return open ? (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
+      <circle cx="12" cy="12" r="3" />
+    </svg>
+  ) : (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M9.88 9.88a3 3 0 1 0 4.24 4.24" />
+      <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c6.5 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68" />
+      <path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3.5 7 10 7a9.74 9.74 0 0 0 5.39-1.61" />
+      <line x1="2" x2="22" y1="2" y2="22" />
+    </svg>
+  );
+}
+
 export function Login({ kcContext }: { kcContext: any }) {
   const t = getMessages(kcContext.locale?.currentLanguageTag);
   const [submitting, setSubmitting] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
 
   // Proposal v2.3 H11 Step 03: never leak whether an account exists on auth error
   const hasAuthError =
@@ -21,7 +58,7 @@ export function Login({ kcContext }: { kcContext: any }) {
       {hasAuthError && (
         <div
           role="alert"
-          className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
+          className="mb-5 rounded-lg border border-rose-500/35 bg-rose-500/12 px-4 py-3 text-sm text-rose-200"
         >
           {t.genericAuthError}
         </div>
@@ -36,7 +73,7 @@ export function Login({ kcContext }: { kcContext: any }) {
       >
         {!kcContext.usernameHidden && (
           <div>
-            <label htmlFor="username" className="block text-sm font-medium text-slate-700 mb-1">
+            <label htmlFor="username" className="block text-sm font-medium text-[#dbe4f3] mb-1.5">
               {t.usernameLabel}
             </label>
             <input
@@ -48,34 +85,45 @@ export function Login({ kcContext }: { kcContext: any }) {
               autoComplete="username"
               required
               placeholder={t.usernamePlaceholder}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#0f4c81] focus:outline-none focus:ring-2 focus:ring-[#0f4c81]/20"
+              className="sso-input"
             />
           </div>
         )}
 
         <div>
-          <div className="flex items-center justify-between mb-1">
-            <label htmlFor="password" className="block text-sm font-medium text-slate-700">
+          <div className="flex items-center justify-between gap-2 mb-1.5">
+            <label htmlFor="password" className="block text-sm font-medium text-[#dbe4f3]">
               {t.passwordLabel}
             </label>
             {kcContext.realm?.resetPasswordAllowed && kcContext.url?.loginResetCredentialsUrl && (
               <a
                 href={kcContext.url.loginResetCredentialsUrl}
-                className="text-xs font-medium text-[#0f4c81] hover:underline"
+                className="text-xs font-medium text-[#60a5fa] hover:text-[#93c5fd] hover:underline no-underline"
               >
                 {t.forgotPassword}
               </a>
             )}
           </div>
-          <input
-            id="password"
-            name="password"
-            type="password"
-            autoComplete="current-password"
-            required
-            placeholder={t.passwordPlaceholder}
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#0f4c81] focus:outline-none focus:ring-2 focus:ring-[#0f4c81]/20"
-          />
+          <div className="relative">
+            <input
+              id="password"
+              name="password"
+              type={showPassword ? "text" : "password"}
+              autoComplete="current-password"
+              required
+              placeholder={t.passwordPlaceholder}
+              className="sso-input pr-10"
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword((prev) => !prev)}
+              aria-label={showPassword ? t.hidePassword : t.showPassword}
+              aria-pressed={showPassword}
+              className="absolute inset-y-0 right-0 flex items-center px-3 text-[#9fb0c9] hover:text-[#eef2f8] bg-transparent border-0 cursor-pointer"
+            >
+              <EyeIcon open={showPassword} />
+            </button>
+          </div>
         </div>
 
         <input
@@ -85,15 +133,11 @@ export function Login({ kcContext }: { kcContext: any }) {
           value={kcContext.auth?.selectedCredential ?? ""}
         />
 
-        <button
-          id="kc-login"
-          name="login"
-          type="submit"
-          disabled={submitting}
-          className="w-full rounded-lg bg-[#0f4c81] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#0a3860] disabled:opacity-60 cursor-pointer"
-        >
-          {submitting ? t.signingIn : t.signInButton}
-        </button>
+        <div className="pt-1">
+          <button id="kc-login" name="login" type="submit" disabled={submitting} className="sso-btn-primary">
+            {submitting ? t.signingIn : t.signInButton}
+          </button>
+        </div>
       </form>
     </Template>
   );

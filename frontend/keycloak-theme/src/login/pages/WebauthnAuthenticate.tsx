@@ -80,8 +80,23 @@ export function WebauthnAuthenticate({ kcContext }: { kcContext: any }) {
           id="authenticateWebAuthnButton"
           type="button"
           onClick={handleAuthenticate}
-          className="w-full rounded-lg bg-[#0f4c81] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#0a3860] cursor-pointer"
+          className="sso-btn-primary"
         >
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.75"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <circle cx="7.5" cy="15.5" r="5.5" />
+            <path d="m21 2-9.6 9.6" />
+            <path d="m15.5 7.5 3 3L22 7l-3-3" />
+          </svg>
           {t.webauthnAuthButton}
         </button>
       </form>
@@ -91,13 +106,13 @@ export function WebauthnAuthenticate({ kcContext }: { kcContext: any }) {
           id="kc-select-try-another-way-form"
           action={kcContext.url.loginAction}
           method="post"
-          className="mt-4 text-center"
+          className="mt-5 border-t border-[#1e2b42] pt-4 text-center"
         >
           <input type="hidden" name="tryAnotherWay" value="on" />
           <button
             id="try-another-way"
             type="submit"
-            className="text-sm font-medium text-[#0f4c81] hover:underline bg-transparent border-0 cursor-pointer"
+            className="text-sm font-medium text-[#60a5fa] hover:text-[#93c5fd] hover:underline bg-transparent border-0 cursor-pointer"
           >
             {t.tryAnotherWay}
           </button>

@@ -124,7 +124,7 @@ export function WebauthnRegister({ kcContext }: { kcContext: any }) {
         <input type="hidden" id="error" name="error" />
 
         <div>
-          <label htmlFor="passkey-label" className="block text-sm font-medium text-slate-700 mb-1">
+          <label htmlFor="passkey-label" className="block text-sm font-medium text-[#dbe4f3] mb-1.5">
             {t.totpDeviceNameLabel}
           </label>
           <input
@@ -133,7 +133,7 @@ export function WebauthnRegister({ kcContext }: { kcContext: any }) {
             value={label}
             onChange={(e) => setLabel(e.target.value)}
             placeholder={t.totpDeviceNamePlaceholder}
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#0f4c81] focus:outline-none focus:ring-2 focus:ring-[#0f4c81]/20"
+            className="sso-input"
           />
         </div>
 
@@ -141,7 +141,7 @@ export function WebauthnRegister({ kcContext }: { kcContext: any }) {
           id="registerWebAuthn"
           type="button"
           onClick={handleRegister}
-          className="w-full rounded-lg bg-[#0f4c81] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#0a3860] cursor-pointer"
+          className="sso-btn-primary"
         >
           {t.webauthnRegButton}
         </button>

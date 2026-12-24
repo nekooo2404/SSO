@@ -104,6 +104,10 @@ describe("Enterprise SSO Keycloakify Login Pages (Proposal v2.3 H02, H11, H12)",
       url: {
         loginAction: "https://login.sso.local/realms/cty-b/login-actions/required-action?code=totp"
       },
+      message: {
+        type: "warning",
+        summary: "You need to set up Mobile Authenticator to activate your account."
+      },
       totp: {
         totpSecretQrCode: "AAAA",
         totpSecretEncoded: "JBSWY3DPEHPK3PXP",
@@ -120,6 +124,9 @@ describe("Enterprise SSO Keycloakify Login Pages (Proposal v2.3 H02, H11, H12)",
     const cfgForm = cfgContainer.querySelector("form#kc-totp-settings-form");
     expect(cfgForm?.getAttribute("action")).toBe(configCtx.url.loginAction);
     expect(screen.getByText("JBSWY3DPEHPK3PXP")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      /Bạn cần thiết lập ứng dụng xác thực \(Mobile Authenticator\) để kích hoạt tài khoản/i
+    );
     unmount();
 
     const otpCtx: any = {

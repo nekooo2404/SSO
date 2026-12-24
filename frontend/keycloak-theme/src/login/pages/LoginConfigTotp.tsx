@@ -5,47 +5,86 @@ import { getMessages } from "../i18n";
 export function LoginConfigTotp({ kcContext }: { kcContext: any }) {
   const t = getMessages(kcContext.locale?.currentLanguageTag);
   const [submitting, setSubmitting] = useState(false);
+  const [copied, setCopied] = useState(false);
   const totp = kcContext.totp;
+
+  async function handleCopyKey() {
+    if (!totp?.totpSecretEncoded) return;
+    try {
+      await navigator.clipboard?.writeText(String(totp.totpSecretEncoded));
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setCopied(false);
+    }
+  }
 
   return (
     <Template kcContext={kcContext} title={t.totpSetupTitle} subtitle={t.totpSetupSubtitle}>
-      <div className="space-y-4">
-        <p className="text-sm text-slate-700 font-medium">{t.totpStep1}</p>
-
-        {totp?.totpSecretQrCode && (
-          <div className="flex justify-center p-4 bg-white border border-slate-200 rounded-lg">
-            <img
-              id="kc-totp-secret-qr-code"
-              src={`data:image/png;base64,${totp.totpSecretQrCode}`}
-              alt="TOTP QR Code"
-              className="w-44 h-44"
-            />
+      <div className="space-y-5">
+        <div className="space-y-3">
+          <div className="flex items-start gap-2.5 text-sm font-medium text-[#dbe4f3]">
+            <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded border border-[#2d4061] bg-[#0b101b] font-mono text-[11px] font-semibold text-[#60a5fa] tabular-nums">
+              01
+            </span>
+            <span>{t.totpStep1}</span>
           </div>
-        )}
 
-        {totp?.totpSecretEncoded && (
-          <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 text-xs">
-            <div className="text-slate-600 mb-1">{t.totpManualKey}</div>
-            <code
-              id="kc-totp-secret-key"
-              className="block font-mono text-sm font-semibold text-slate-900 break-all select-all"
-            >
-              {totp.totpSecretEncoded}
-            </code>
-          </div>
-        )}
+          {totp?.totpSecretQrCode && (
+            <div className="flex justify-center py-2">
+              {/* High-contrast pure white quiet zone ensures reliable mobile camera QR scanning */}
+              <div className="rounded-xl bg-white p-3.5 shadow-sm ring-1 ring-[#2d4061]">
+                <img
+                  id="kc-totp-secret-qr-code"
+                  src={`data:image/png;base64,${totp.totpSecretQrCode}`}
+                  alt="TOTP QR Code"
+                  className="block h-44 w-44"
+                />
+              </div>
+            </div>
+          )}
+
+          {totp?.totpSecretEncoded && (
+            <div className="rounded-lg border border-[#1e2b42] bg-[#0b101b] p-3">
+              <div className="flex items-center justify-between gap-2 mb-1.5">
+                <span className="text-xs text-[#9fb0c9]">{t.totpManualKey}</span>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyKey()}
+                  className="sso-btn-secondary py-1 px-2.5 text-[11px]"
+                >
+                  {copied ? t.copiedKey : t.copyKey}
+                </button>
+              </div>
+              <code
+                id="kc-totp-secret-key"
+                className="block font-mono text-sm font-semibold tracking-wider text-[#eef2f8] break-all select-all tabular-nums"
+              >
+                {totp.totpSecretEncoded}
+              </code>
+              <span className="sr-only" aria-live="polite">
+                {copied ? t.copiedKey : ""}
+              </span>
+            </div>
+          )}
+        </div>
 
         <form
           id="kc-totp-settings-form"
           action={kcContext.url.loginAction}
           method="post"
           onSubmit={() => setSubmitting(true)}
-          className="space-y-4 pt-2"
+          className="space-y-4 border-t border-[#1e2b42] pt-5"
         >
-          <p className="text-sm text-slate-700 font-medium">{t.totpStep2}</p>
+          <div className="flex items-start gap-2.5 text-sm font-medium text-[#dbe4f3]">
+            <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded border border-[#2d4061] bg-[#0b101b] font-mono text-[11px] font-semibold text-[#60a5fa] tabular-nums">
+              02
+            </span>
+            <span>{t.totpStep2}</span>
+          </div>
 
           <div>
-            <label htmlFor="totp" className="block text-sm font-medium text-slate-700 mb-1">
+            <label htmlFor="totp" className="block text-sm font-medium text-[#dbe4f3] mb-1.5">
               {t.otpLabel}
             </label>
             <input
@@ -56,12 +95,12 @@ export function LoginConfigTotp({ kcContext }: { kcContext: any }) {
               autoComplete="one-time-code"
               required
               placeholder={t.otpPlaceholder}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-center text-lg tracking-widest font-mono focus:border-[#0f4c81] focus:outline-none focus:ring-2 focus:ring-[#0f4c81]/20"
+              className="sso-input text-center text-lg tracking-[0.35em] font-mono tabular-nums"
             />
           </div>
 
           <div>
-            <label htmlFor="userLabel" className="block text-sm font-medium text-slate-700 mb-1">
+            <label htmlFor="userLabel" className="block text-sm font-medium text-[#dbe4f3] mb-1.5">
               {t.totpDeviceNameLabel}
             </label>
             <input
@@ -69,7 +108,7 @@ export function LoginConfigTotp({ kcContext }: { kcContext: any }) {
               name="userLabel"
               type="text"
               placeholder={t.totpDeviceNamePlaceholder}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#0f4c81] focus:outline-none focus:ring-2 focus:ring-[#0f4c81]/20"
+              className="sso-input"
             />
           </div>
 
@@ -77,12 +116,7 @@ export function LoginConfigTotp({ kcContext }: { kcContext: any }) {
           {kcContext.mode && <input type="hidden" id="mode" name="mode" value={kcContext.mode} />}
           <input type="hidden" id="logout-sessions" name="logout-sessions" value="on" />
 
-          <button
-            id="saveTOTPBtn"
-            type="submit"
-            disabled={submitting}
-            className="w-full rounded-lg bg-[#0f4c81] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#0a3860] disabled:opacity-60 cursor-pointer"
-          >
+          <button id="saveTOTPBtn" type="submit" disabled={submitting} className="sso-btn-primary">
             {t.totpSubmitButton}
           </button>
         </form>

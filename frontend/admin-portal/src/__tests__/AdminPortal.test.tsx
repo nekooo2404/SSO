@@ -588,8 +588,8 @@ describe("Custom Admin Portal", () => {
 
     const row = screen.getByText("evt-pub-01").closest("tr")!;
     const badge = within(row).getByText("PUBLISHED");
-    expect(badge.className).toContain("bg-emerald-100");
-    expect(badge.className).toContain("text-emerald-800");
+    expect(badge.className).toContain("bg-emerald-500/15");
+    expect(badge.className).toContain("text-emerald-300");
   });
 
   it("UsersPage initializes lastName as empty string when editing a LOCAL user with single-word fullName", async () => {
