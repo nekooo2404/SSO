@@ -1,7 +1,13 @@
-import { type FormEvent, useCallback, useEffect, useState } from "react";
-import { Building2, Edit3, Plus, RefreshCw, ShieldAlert, Trash2 } from "lucide-react";
+import { type FormEvent, useCallback, useEffect, useId, useState } from "react";
 import { apiClient } from "../api/client";
 import type { IsolationMode, TenantResponse } from "../api/types";
+import { ConfirmDialog } from "../components/ConfirmDialog";
+import {
+  AlertMarkIcon,
+  BuildingIcon,
+  PlusMarkIcon,
+  RefreshArrowsIcon
+} from "../components/Icons";
 import { statusPillClass } from "../components/statusStyles";
 import { messages, type Locale } from "../i18n/messages";
 
@@ -9,12 +15,22 @@ interface TenantsPageProps {
   locale: Locale;
 }
 
+interface PendingConfirm {
+  title: string;
+  description: string;
+  confirmLabel: string;
+  onConfirm: () => Promise<void>;
+}
+
 export function TenantsPage({ locale }: TenantsPageProps) {
   const m = messages[locale];
+  const headingId = useId();
   const [tenants, setTenants] = useState<TenantResponse[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [confirmState, setConfirmState] = useState<PendingConfirm | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
 
   const [showCreate, setShowCreate] = useState(false);
   const [slug, setSlug] = useState("");
@@ -93,7 +109,7 @@ export function TenantsPage({ locale }: TenantsPageProps) {
     }
   }
 
-  async function handleDecommission(tenant: TenantResponse) {
+  async function executeDecommission(tenant: TenantResponse) {
     setError(null);
     setFeedback(null);
     try {
@@ -105,7 +121,7 @@ export function TenantsPage({ locale }: TenantsPageProps) {
     }
   }
 
-  async function handleFinalizeDecommission(tenant: TenantResponse) {
+  async function executeFinalizeDecommission(tenant: TenantResponse) {
     setError(null);
     setFeedback(null);
     try {
@@ -117,24 +133,38 @@ export function TenantsPage({ locale }: TenantsPageProps) {
     }
   }
 
+  async function handleConfirmAccept() {
+    if (!confirmState) return;
+    setConfirmBusy(true);
+    try {
+      await confirmState.onConfirm();
+    } finally {
+      setConfirmBusy(false);
+      setConfirmState(null);
+    }
+  }
+
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="wm-enter space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#EAEAEA] pb-5">
         <div>
-          <h2 className="text-xl font-semibold tracking-tight text-[#eef2f8]">{m.tenants.title}</h2>
-          <p className="mt-0.5 text-sm text-[#9fb0c9]">{m.tenants.subtitle}</p>
+          <h1 id={headingId} className="font-editorial m-0 text-3xl font-semibold text-[#111111]">
+            {m.tenants.title}
+          </h1>
+          <p className="mt-1.5 text-sm text-[#5F5E5B]">{m.tenants.subtitle}</p>
         </div>
         <div className="flex items-center gap-2">
-          <button type="button" onClick={() => void load()} className="obs-btn-secondary">
-            <RefreshCw className={`h-4 w-4 text-[#9fb0c9] ${loading ? "animate-spin" : ""}`} />
+          <button type="button" onClick={() => void load()} className="wm-btn-secondary">
+            <RefreshArrowsIcon className={`h-4 w-4 text-[#5F5E5B] ${loading ? "animate-spin" : ""}`} />
             {m.common.refresh}
           </button>
           <button
             type="button"
+            aria-expanded={showCreate}
             onClick={() => setShowCreate((prev) => !prev)}
-            className="obs-btn-primary"
+            className="wm-btn-primary"
           >
-            <Plus className="h-4 w-4" />
+            <PlusMarkIcon className="h-4 w-4" />
             {m.tenants.createButton}
           </button>
         </div>
@@ -143,82 +173,97 @@ export function TenantsPage({ locale }: TenantsPageProps) {
       {error && (
         <div
           role="alert"
-          className="rounded-lg border border-rose-500/35 bg-rose-500/12 px-4 py-3 text-sm text-rose-200"
+          className="rounded-md border border-[#F5CFD1] bg-[#FDEBEC] px-4 py-3 text-sm text-[#8F2624]"
         >
           {error}
         </div>
       )}
       {feedback && (
-        <div className="rounded-lg border border-emerald-500/35 bg-emerald-500/12 px-4 py-3 text-sm text-emerald-200">
+        <div
+          role="status"
+          className="rounded-md border border-[#D2E3CF] bg-[#EDF3EC] px-4 py-3 text-sm text-[#27512B]"
+        >
           {feedback}
         </div>
       )}
 
       {showCreate && (
-        <form
-          onSubmit={(e) => void handleCreate(e)}
-          className="rounded-xl border border-[#2d4061] bg-[#131b2b] p-5 space-y-4"
-        >
-          <h3 className="text-base font-semibold text-[#eef2f8]">{m.tenants.createTitle}</h3>
+        <form onSubmit={(e) => void handleCreate(e)} className="wm-card p-6 space-y-5">
+          <h2 className="m-0 text-base font-semibold text-[#111111]">{m.tenants.createTitle}</h2>
           <div className="grid gap-4 md:grid-cols-2">
             <label className="block text-sm">
-              <span className="font-medium text-[#dbe4f3]">{m.tenants.slug}</span>
+              <span className="font-medium text-[#111111]">{m.tenants.slug}</span>
               <input
                 required
+                name="slug"
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
                 value={slug}
                 onChange={(e) => setSlug(e.target.value)}
-                placeholder="acme-vn"
-                className="obs-input mt-1.5 font-mono"
+                placeholder="cty-moi"
+                className="wm-input mt-1.5 font-mono"
               />
             </label>
             <label className="block text-sm">
-              <span className="font-medium text-[#dbe4f3]">{m.tenants.displayName}</span>
+              <span className="font-medium text-[#111111]">{m.tenants.displayName}</span>
               <input
                 required
+                name="displayName"
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
-                placeholder="ACME Vietnam"
-                className="obs-input mt-1.5"
+                placeholder="Công ty Thành viên B"
+                className="wm-input mt-1.5"
               />
             </label>
             <label className="block text-sm">
-              <span className="font-medium text-[#dbe4f3]">{m.tenants.isolationMode}</span>
+              <span className="font-medium text-[#111111]">{m.tenants.isolationMode}</span>
               <select
+                name="isolationMode"
                 value={isolationMode}
                 onChange={(e) => setIsolationMode(e.target.value as IsolationMode)}
-                className="obs-input mt-1.5"
+                className="wm-input mt-1.5 font-mono"
               >
                 <option value="LOGICAL_REALM">LOGICAL_REALM</option>
                 <option value="PHYSICAL_INSTANCE">PHYSICAL_INSTANCE</option>
               </select>
             </label>
             <label className="block text-sm">
-              <span className="font-medium text-[#dbe4f3]">{m.tenants.initialAdminUsername}</span>
+              <span className="font-medium text-[#111111]">{m.tenants.initialAdminUsername}</span>
               <input
                 required
+                name="initialAdminUsername"
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
                 value={initialAdminUsername}
                 onChange={(e) => setInitialAdminUsername(e.target.value)}
                 placeholder="tenant-admin"
-                className="obs-input mt-1.5 font-mono"
+                className="wm-input mt-1.5 font-mono"
               />
             </label>
             <label className="block text-sm md:col-span-2">
-              <span className="font-medium text-[#dbe4f3]">{m.tenants.initialAdminEmail}</span>
+              <span className="font-medium text-[#111111]">{m.tenants.initialAdminEmail}</span>
               <input
                 required
+                name="initialAdminEmail"
                 type="email"
+                autoComplete="email"
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
                 value={initialAdminEmail}
                 onChange={(e) => setInitialAdminEmail(e.target.value)}
-                placeholder="admin@acme.vn"
-                className="obs-input mt-1.5"
+                placeholder="admin@company.vn"
+                className="wm-input mt-1.5"
               />
             </label>
           </div>
-          <div className="flex justify-end gap-2 border-t border-[#1e2b42] pt-4">
-            <button type="button" onClick={() => setShowCreate(false)} className="obs-btn-secondary">
+          <div className="flex justify-end gap-2 border-t border-[#EAEAEA] pt-4">
+            <button type="button" onClick={() => setShowCreate(false)} className="wm-btn-secondary">
               {m.common.cancel}
             </button>
-            <button type="submit" className="obs-btn-primary">
+            <button type="submit" className="wm-btn-primary">
               {m.common.submit}
             </button>
           </div>
@@ -226,140 +271,156 @@ export function TenantsPage({ locale }: TenantsPageProps) {
       )}
 
       {editing && (
-        <form
-          onSubmit={(e) => void handleSaveEdit(e)}
-          className="rounded-xl border border-[#3b82f6]/40 bg-[#131b2b] p-5 space-y-4"
-        >
-          <div className="flex items-center justify-between">
-            <h3 className="text-base font-semibold text-[#eef2f8] tabular-nums">
-              {m.tenants.editButton}: {editing.slug} (v{editing.version})
-            </h3>
-          </div>
+        <form onSubmit={(e) => void handleSaveEdit(e)} className="wm-card border-[#111111] p-6 space-y-5">
+          <h2 className="m-0 text-base font-semibold text-[#111111] tabular-nums">
+            {m.tenants.editButton}: <span className="font-mono">{editing.slug}</span> (v{editing.version})
+          </h2>
           <div className="grid gap-4 md:grid-cols-2">
             <label className="block text-sm">
-              <span className="font-medium text-[#dbe4f3]">{m.tenants.displayName}</span>
+              <span className="font-medium text-[#111111]">{m.tenants.displayName}</span>
               <input
                 required
+                name="editDisplayName"
                 value={editDisplayName}
                 onChange={(e) => setEditDisplayName(e.target.value)}
-                className="obs-input mt-1.5"
+                className="wm-input mt-1.5"
               />
             </label>
-            <label className="flex items-center gap-2.5 pt-6 text-sm font-medium text-[#dbe4f3] cursor-pointer">
+            <label className="flex items-center gap-2.5 pt-6 text-sm font-medium text-[#111111] cursor-pointer">
               <input
                 type="checkbox"
                 checked={editLegalHold}
                 onChange={(e) => setEditLegalHold(e.target.checked)}
-                className="h-4 w-4 rounded border-[#2d4061] bg-[#0b101b] accent-[#3b82f6]"
+                className="h-4 w-4 rounded border-[#D4D3CE]"
               />
               {m.common.legalHold}
             </label>
           </div>
-          <div className="flex justify-end gap-2 border-t border-[#1e2b42] pt-4">
-            <button type="button" onClick={() => setEditing(null)} className="obs-btn-secondary">
+          <div className="flex justify-end gap-2 border-t border-[#EAEAEA] pt-4">
+            <button type="button" onClick={() => setEditing(null)} className="wm-btn-secondary">
               {m.common.cancel}
             </button>
-            <button type="submit" className="obs-btn-primary">
+            <button type="submit" className="wm-btn-primary">
               {m.common.save}
             </button>
           </div>
         </form>
       )}
 
-      <div className="overflow-hidden rounded-xl border border-[#1e2b42] bg-[#131b2b]">
-        <div className="overflow-x-auto">
-          <table className="min-w-full divide-y divide-[#1e2b42] text-sm">
-            <thead className="bg-[#0e1420] text-left text-xs font-medium text-[#9fb0c9]">
+      <div tabIndex={0} role="region" aria-labelledby={headingId} className="wm-table-region">
+        <table className="min-w-full divide-y divide-[#EAEAEA] text-sm">
+          <thead className="text-left text-xs font-medium text-[#5F5E5B]">
+            <tr>
+              <th scope="col" className="px-4 py-3">{m.tenants.slug}</th>
+              <th scope="col" className="px-4 py-3">{m.tenants.displayName}</th>
+              <th scope="col" className="px-4 py-3">{m.tenants.isolationMode}</th>
+              <th scope="col" className="px-4 py-3">{m.common.status}</th>
+              <th scope="col" className="px-4 py-3">{m.common.legalHold}</th>
+              <th scope="col" className="px-4 py-3">{m.common.version}</th>
+              <th scope="col" className="px-4 py-3 text-right">{m.common.actions}</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[#EAEAEA]">
+            {tenants.length === 0 ? (
               <tr>
-                <th className="px-4 py-3">{m.tenants.slug}</th>
-                <th className="px-4 py-3">{m.tenants.displayName}</th>
-                <th className="px-4 py-3">{m.tenants.isolationMode}</th>
-                <th className="px-4 py-3">{m.common.status}</th>
-                <th className="px-4 py-3">{m.common.legalHold}</th>
-                <th className="px-4 py-3">{m.common.version}</th>
-                <th className="px-4 py-3 text-right">{m.common.actions}</th>
+                <td colSpan={7} className="px-4 py-10 text-center text-[#5F5E5B]">
+                  {loading ? m.common.loading : m.common.noData}
+                </td>
               </tr>
-            </thead>
-            <tbody className="divide-y divide-[#1e2b42]/70">
-              {tenants.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="px-4 py-8 text-center text-[#9fb0c9]">
-                    {loading ? m.common.loading : m.common.noData}
+            ) : (
+              tenants.map((tenant) => (
+                <tr key={tenant.id} className="hover:bg-[#FBFBFA] transition-colors">
+                  <th
+                    scope="row"
+                    className="px-4 py-3.5 text-left font-mono text-xs font-semibold text-[#111111]"
+                  >
+                    <div className="flex items-center gap-2">
+                      <BuildingIcon className="h-3.5 w-3.5 shrink-0 text-[#5F5E5B]" />
+                      {tenant.slug}
+                    </div>
+                  </th>
+                  <td className="px-4 py-3.5 font-medium text-[#111111]">{tenant.displayName}</td>
+                  <td className="px-4 py-3.5 font-mono text-xs text-[#5F5E5B]">
+                    {tenant.isolationMode}
                   </td>
-                </tr>
-              ) : (
-                tenants.map((tenant) => (
-                  <tr key={tenant.id} className="hover:bg-[#192438]/60 transition-colors">
-                    <td className="px-4 py-3 font-mono text-xs font-semibold text-[#60a5fa]">
-                      <div className="flex items-center gap-2">
-                        <Building2 className="h-4 w-4 shrink-0 text-[#7f93b0]" />
-                        {tenant.slug}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 font-medium text-[#eef2f8]">{tenant.displayName}</td>
-                    <td className="px-4 py-3 font-mono text-xs text-[#9fb0c9]">
-                      {tenant.isolationMode}
-                    </td>
-                    <td className="px-4 py-3">
-                      <span
-                        className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${statusPillClass(
-                          tenant.status
-                        )}`}
-                      >
-                        {tenant.status}
+                  <td className="px-4 py-3.5">
+                    <span className={`wm-pill ${statusPillClass(tenant.status)}`}>
+                      {tenant.status}
+                    </span>
+                  </td>
+                  <td className="px-4 py-3.5">
+                    {tenant.legalHold ? (
+                      <span className="wm-pill border border-[#EFE0B2] bg-[#FBF3DB] text-[#7A5100]">
+                        <AlertMarkIcon className="h-3 w-3" />
+                        {m.common.yes}
                       </span>
-                    </td>
-                    <td className="px-4 py-3">
-                      {tenant.legalHold ? (
-                        <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/15 px-2.5 py-0.5 text-xs font-semibold text-amber-300">
-                          <ShieldAlert className="h-3.5 w-3.5" />
-                          {m.common.yes}
-                        </span>
-                      ) : (
-                        <span className="text-xs text-[#7f93b0]">{m.common.no}</span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 font-mono text-xs text-[#9fb0c9] tabular-nums">
-                      v{tenant.version}
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      <div className="inline-flex flex-wrap justify-end gap-1.5">
+                    ) : (
+                      <span className="text-xs text-[#5F5E5B]">{m.common.no}</span>
+                    )}
+                  </td>
+                  <td className="px-4 py-3.5 font-mono text-xs text-[#5F5E5B] tabular-nums">
+                    v{tenant.version}
+                  </td>
+                  <td className="px-4 py-3.5 text-right">
+                    <div className="inline-flex flex-wrap justify-end gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => startEdit(tenant)}
+                        className="wm-btn-secondary py-1 px-2.5 text-xs"
+                      >
+                        {m.tenants.editButton}
+                      </button>
+                      {tenant.status === "ACTIVE" && (
                         <button
                           type="button"
-                          onClick={() => startEdit(tenant)}
-                          className="inline-flex items-center gap-1 rounded-md border border-[#2d4061] bg-[#0e1420] px-2.5 py-1 text-xs font-medium text-[#dbe4f3] hover:bg-[#192438] transition-colors cursor-pointer"
+                          onClick={() =>
+                            setConfirmState({
+                              title: m.tenants.confirmDecommissionTitle,
+                              description: m.tenants.confirmDecommissionBody(tenant.slug),
+                              confirmLabel: m.tenants.decommissionButton,
+                              onConfirm: () => executeDecommission(tenant)
+                            })
+                          }
+                          className="wm-btn-danger py-1 px-2.5 text-xs"
                         >
-                          <Edit3 className="h-3.5 w-3.5" />
-                          {m.tenants.editButton}
+                          {m.tenants.decommissionButton}
                         </button>
-                        {tenant.status === "ACTIVE" && (
-                          <button
-                            type="button"
-                            onClick={() => void handleDecommission(tenant)}
-                            className="inline-flex items-center gap-1 rounded-md border border-rose-500/35 bg-rose-500/12 px-2.5 py-1 text-xs font-medium text-rose-300 hover:bg-rose-500/20 transition-colors cursor-pointer"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                            {m.tenants.decommissionButton}
-                          </button>
-                        )}
-                        {tenant.status === "DECOMMISSIONING" && (
-                          <button
-                            type="button"
-                            onClick={() => void handleFinalizeDecommission(tenant)}
-                            className="inline-flex items-center gap-1 rounded-md bg-rose-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-rose-500 transition-colors cursor-pointer"
-                          >
-                            {m.tenants.finalizeDecommissionButton}
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+                      )}
+                      {tenant.status === "DECOMMISSIONING" && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setConfirmState({
+                              title: m.tenants.confirmFinalizeTitle,
+                              description: m.tenants.confirmFinalizeBody(tenant.slug),
+                              confirmLabel: m.tenants.finalizeDecommissionButton,
+                              onConfirm: () => executeFinalizeDecommission(tenant)
+                            })
+                          }
+                          className="wm-btn-danger-solid py-1 px-2.5 text-xs"
+                        >
+                          {m.tenants.finalizeDecommissionButton}
+                        </button>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
       </div>
+
+      <ConfirmDialog
+        open={confirmState !== null}
+        title={confirmState?.title ?? ""}
+        description={confirmState?.description ?? ""}
+        confirmLabel={confirmState?.confirmLabel ?? m.common.confirm}
+        cancelLabel={m.common.cancel}
+        busy={confirmBusy}
+        onConfirm={() => void handleConfirmAccept()}
+        onCancel={() => setConfirmState(null)}
+      />
     </div>
   );
 }

@@ -10,7 +10,7 @@ function EyeIcon({ open }: { open: boolean }) {
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.75"
+      strokeWidth="1.85"
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
@@ -25,7 +25,7 @@ function EyeIcon({ open }: { open: boolean }) {
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.75"
+      strokeWidth="1.85"
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
@@ -58,7 +58,7 @@ export function Login({ kcContext }: { kcContext: any }) {
       {hasAuthError && (
         <div
           role="alert"
-          className="mb-5 rounded-lg border border-rose-500/35 bg-rose-500/12 px-4 py-3 text-sm text-rose-200"
+          className="mb-5 rounded-md border border-[#F5CFD1] bg-[#FDEBEC] px-4 py-3 text-sm text-[#8F2624]"
         >
           {t.genericAuthError}
         </div>
@@ -73,7 +73,7 @@ export function Login({ kcContext }: { kcContext: any }) {
       >
         {!kcContext.usernameHidden && (
           <div>
-            <label htmlFor="username" className="block text-sm font-medium text-[#dbe4f3] mb-1.5">
+            <label htmlFor="username" className="block text-sm font-medium text-[#111111] mb-1.5">
               {t.usernameLabel}
             </label>
             <input
@@ -83,6 +83,10 @@ export function Login({ kcContext }: { kcContext: any }) {
               defaultValue={kcContext.login?.username ?? ""}
               autoFocus
               autoComplete="username"
+              autoCorrect="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              enterKeyHint="next"
               required
               placeholder={t.usernamePlaceholder}
               className="sso-input"
@@ -92,13 +96,13 @@ export function Login({ kcContext }: { kcContext: any }) {
 
         <div>
           <div className="flex items-center justify-between gap-2 mb-1.5">
-            <label htmlFor="password" className="block text-sm font-medium text-[#dbe4f3]">
+            <label htmlFor="password" className="block text-sm font-medium text-[#111111]">
               {t.passwordLabel}
             </label>
             {kcContext.realm?.resetPasswordAllowed && kcContext.url?.loginResetCredentialsUrl && (
               <a
                 href={kcContext.url.loginResetCredentialsUrl}
-                className="text-xs font-medium text-[#60a5fa] hover:text-[#93c5fd] hover:underline no-underline"
+                className="text-xs font-medium text-[#5F5E5B] hover:text-[#111111] underline underline-offset-2"
               >
                 {t.forgotPassword}
               </a>
@@ -110,6 +114,7 @@ export function Login({ kcContext }: { kcContext: any }) {
               name="password"
               type={showPassword ? "text" : "password"}
               autoComplete="current-password"
+              enterKeyHint="done"
               required
               placeholder={t.passwordPlaceholder}
               className="sso-input pr-10"
@@ -119,7 +124,7 @@ export function Login({ kcContext }: { kcContext: any }) {
               onClick={() => setShowPassword((prev) => !prev)}
               aria-label={showPassword ? t.hidePassword : t.showPassword}
               aria-pressed={showPassword}
-              className="absolute inset-y-0 right-0 flex items-center px-3 text-[#9fb0c9] hover:text-[#eef2f8] bg-transparent border-0 cursor-pointer"
+              className="absolute inset-y-0 right-0 flex items-center px-3 text-[#5F5E5B] hover:text-[#111111] bg-transparent border-0 cursor-pointer"
             >
               <EyeIcon open={showPassword} />
             </button>
@@ -134,7 +139,13 @@ export function Login({ kcContext }: { kcContext: any }) {
         />
 
         <div className="pt-1">
-          <button id="kc-login" name="login" type="submit" disabled={submitting} className="sso-btn-primary">
+          <button
+            id="kc-login"
+            name="login"
+            type="submit"
+            disabled={submitting}
+            className="sso-btn-primary"
+          >
             {submitting ? t.signingIn : t.signInButton}
           </button>
         </div>

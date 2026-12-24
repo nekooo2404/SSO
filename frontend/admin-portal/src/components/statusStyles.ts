@@ -10,7 +10,7 @@ export function statusPillClass(status: string): string {
     normalized === "SUCCESS" ||
     normalized === "PROCESSED"
   ) {
-    return "border border-emerald-500/30 bg-emerald-500/15 text-emerald-300";
+    return "border border-[#D2E3CF] bg-[#EDF3EC] text-[#27512B]";
   }
   if (
     normalized === "FAILED" ||
@@ -22,7 +22,7 @@ export function statusPillClass(status: string): string {
     normalized === "DETACHED" ||
     normalized === "DECOMMISSIONED"
   ) {
-    return "border border-rose-500/30 bg-rose-500/15 text-rose-300";
+    return "border border-[#F5CFD1] bg-[#FDEBEC] text-[#8F2624]";
   }
   if (
     normalized === "PENDING" ||
@@ -32,10 +32,10 @@ export function statusPillClass(status: string): string {
     normalized === "PILOT" ||
     normalized === "DISABLED"
   ) {
-    return "border border-amber-500/30 bg-amber-500/15 text-amber-300";
+    return "border border-[#EFE0B2] bg-[#FBF3DB] text-[#7A5100]";
   }
   if (normalized === "REGISTERED" || normalized === "RETRIED") {
-    return "border border-sky-500/30 bg-sky-500/15 text-sky-300";
+    return "border border-[#C2E2F7] bg-[#E1F3FE] text-[#185882]";
   }
-  return "border border-[#2d4061] bg-[#192438] text-[#dbe4f3]";
+  return "border border-[#E3E2DD] bg-[#F2F1ED] text-[#37352F]";
 }

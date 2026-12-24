@@ -3,21 +3,22 @@ import { getMessages } from "../i18n";
 
 export function ErrorPage({ kcContext }: { kcContext: any }) {
   const t = getMessages(kcContext.locale?.currentLanguageTag);
+  const backHref = kcContext.url?.loginUrl || kcContext.client?.baseUrl;
 
   return (
     <Template kcContext={kcContext} title={t.errorTitle} hideGlobalAlert>
       <div
         role="alert"
-        className="mb-5 rounded-lg border border-rose-500/35 bg-rose-500/12 px-4 py-3.5 text-sm text-rose-200 space-y-2"
+        className="mb-5 rounded-md border border-[#F5CFD1] bg-[#FDEBEC] px-4 py-3.5 text-sm text-[#8F2624] space-y-2"
       >
         <p className="m-0 font-medium">{t.errorDefaultBody}</p>
-        <p className="m-0 text-xs text-rose-300/90">{t.errorSupportHint}</p>
+        <p className="m-0 text-xs text-[#8F2624]/90">{t.errorSupportHint}</p>
       </div>
 
-      {!kcContext.skipLink && kcContext.client?.baseUrl && (
+      {!kcContext.skipLink && backHref && (
         <a
           id="backToApplication"
-          href={kcContext.client.baseUrl}
+          href={backHref}
           className="sso-btn-primary no-underline"
         >
           {t.backToLogin}

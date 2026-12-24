@@ -174,6 +174,10 @@ describe("Enterprise SSO Keycloakify Login Pages (Proposal v2.3 H02, H11, H12)",
     expect(container.querySelector("form#kc-select-try-another-way-form")).not.toBeNull();
     unmount();
 
+    const { base64UrlToBytes } = await import("../pages/WebauthnAuthenticate");
+    // Unpadded base64url string (length % 4 !== 0) must decode without throwing
+    expect(Array.from(base64UrlToBytes("SGVsbG8"))).toEqual([72, 101, 108, 108, 111]);
+
     const { buildWebauthnCreationOptions } = await import("../pages/WebauthnRegister");
     const opts = buildWebauthnCreationOptions({
       challenge: "AAAA",

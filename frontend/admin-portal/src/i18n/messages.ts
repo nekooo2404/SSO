@@ -24,6 +24,14 @@ export interface Messages {
     loginTenantInvalid: string;
     loginAuthError: string;
     loginSecurityNote: string;
+    loginPostureTitle: string;
+    loginPostureOidc: string;
+    loginPostureSod: string;
+    loginPostureMfa: string;
+    navCoreGroup: string;
+    navDirectoryGroup: string;
+    navGovernanceGroup: string;
+    toggleNavigation: string;
   };
   nav: {
     dashboard: string;
@@ -41,6 +49,7 @@ export interface Messages {
     cancel: string;
     close: string;
     submit: string;
+    confirm: string;
     copy: string;
     copied: string;
     status: string;
@@ -48,6 +57,7 @@ export interface Messages {
     version: string;
     tenant: string;
     allTenants: string;
+    filterByTenant: string;
     noData: string;
     legalHold: string;
     yes: string;
@@ -56,6 +66,10 @@ export interface Messages {
   dashboard: {
     title: string;
     subtitle: string;
+    attentionHeading: string;
+    attentionClear: string;
+    openApprovalsAction: string;
+    openAuditAction: string;
     tenantsCard: string;
     activeLabel: string;
     appsCard: string;
@@ -79,6 +93,10 @@ export interface Messages {
     editButton: string;
     decommissionButton: string;
     finalizeDecommissionButton: string;
+    confirmDecommissionTitle: string;
+    confirmDecommissionBody: (slug: string) => string;
+    confirmFinalizeTitle: string;
+    confirmFinalizeBody: (slug: string) => string;
     approvalCreated: string;
     updatedSuccess: string;
     decommissionRequested: string;
@@ -122,6 +140,14 @@ export interface Messages {
     offboardButton: string;
     finalizeOffboardButton: string;
     probeLabel: string;
+    confirmCutoverTitle: string;
+    confirmCutoverBody: (appName: string) => string;
+    confirmRollbackTitle: string;
+    confirmRollbackBody: (appName: string) => string;
+    confirmOffboardTitle: string;
+    confirmOffboardBody: (appName: string) => string;
+    confirmFinalizeOffboardTitle: string;
+    confirmFinalizeOffboardBody: (appName: string) => string;
   };
   users: {
     title: string;
@@ -147,6 +173,14 @@ export interface Messages {
     sessionsRevoked: string;
     mfaReset: string;
     deleteRequested: string;
+    confirmRevokeTitle: string;
+    confirmRevokeBody: (code: string) => string;
+    confirmResetMfaTitle: string;
+    confirmResetMfaBody: (code: string) => string;
+    confirmDeleteTitle: string;
+    confirmDeleteBody: (code: string) => string;
+    confirmFinalizeDeleteTitle: string;
+    confirmFinalizeDeleteBody: (code: string) => string;
   };
   approvals: {
     title: string;
@@ -158,6 +192,7 @@ export interface Messages {
     approver: string;
     operationId: string;
     payloadPreview: string;
+    reasonLabel: string;
     reasonPlaceholder: string;
     approveButton: string;
     rejectButton: string;
@@ -170,6 +205,8 @@ export interface Messages {
     subtitle: string;
     auditTab: string;
     outboxTab: string;
+    operationIdLabel: string;
+    correlationIdLabel: string;
     operationIdPlaceholder: string;
     correlationIdPlaceholder: string;
     searchButton: string;
@@ -231,7 +268,16 @@ export const messages: Record<Locale, Messages> = {
       loginTenantButton: "Đăng nhập Tenant Admin",
       loginTenantInvalid: "Mã đơn vị chỉ gồm chữ thường, số và dấu gạch ngang (2-49 ký tự).",
       loginAuthError: "Đăng nhập OIDC không thành công. Vui lòng thử lại hoặc liên hệ quản trị viên.",
-      loginSecurityNote: "Không lưu token trong trình duyệt. Phiên làm việc sử dụng HttpOnly cookie và bảo vệ CSRF."
+      loginSecurityNote:
+        "Không lưu token trong trình duyệt. Phiên làm việc sử dụng HttpOnly cookie và bảo vệ CSRF.",
+      loginPostureTitle: "Kiểm soát bảo mật phiên",
+      loginPostureOidc: "OIDC + PKCE (S256) · Phiên BFF quản lý phía máy chủ",
+      loginPostureSod: "Phê duyệt 4 mắt (Maker-Checker) tách biệt nhiệm vụ",
+      loginPostureMfa: "Bắt buộc Step-Up MFA & Nhật ký kiểm toán bất biến",
+      navCoreGroup: "Vận hành",
+      navDirectoryGroup: "Danh mục",
+      navGovernanceGroup: "Kiểm soát",
+      toggleNavigation: "Bật/tắt menu điều hướng"
     },
     nav: {
       dashboard: "Tổng quan",
@@ -249,6 +295,7 @@ export const messages: Record<Locale, Messages> = {
       cancel: "Hủy",
       close: "Đóng",
       submit: "Gửi yêu cầu",
+      confirm: "Xác nhận",
       copy: "Sao chép",
       copied: "Đã sao chép",
       status: "Trạng thái",
@@ -256,6 +303,7 @@ export const messages: Record<Locale, Messages> = {
       version: "Phiên bản",
       tenant: "Đơn vị",
       allTenants: "Tất cả đơn vị",
+      filterByTenant: "Lọc theo đơn vị",
       noData: "Chưa có dữ liệu.",
       legalHold: "Giữ pháp lý",
       yes: "Có",
@@ -264,6 +312,10 @@ export const messages: Record<Locale, Messages> = {
     dashboard: {
       title: "Tổng quan hệ thống",
       subtitle: "Giám sát nhanh trạng thái đơn vị, ứng dụng, phê duyệt và hàng đợi sự kiện.",
+      attentionHeading: "Cần xử lý ngay",
+      attentionClear: "Không có yêu cầu chờ duyệt hay sự kiện lỗi trong hàng đợi.",
+      openApprovalsAction: "Mở hàng đợi phê duyệt",
+      openAuditAction: "Xem Outbox & DLQ",
       tenantsCard: "Đơn vị (Tenants)",
       activeLabel: "Đang hoạt động",
       appsCard: "Ứng dụng tích hợp",
@@ -287,6 +339,12 @@ export const messages: Record<Locale, Messages> = {
       editButton: "Chỉnh sửa",
       decommissionButton: "Yêu cầu giải thể",
       finalizeDecommissionButton: "Hoàn tất giải thể",
+      confirmDecommissionTitle: "Xác nhận yêu cầu giải thể đơn vị",
+      confirmDecommissionBody: (slug) =>
+        `Gửi yêu cầu phê duyệt 4 mắt để giải thể đơn vị "${slug}"? Sau khi được duyệt, đăng nhập trên realm này sẽ bị khóa.`,
+      confirmFinalizeTitle: "Xác nhận hoàn tất giải thể đơn vị",
+      confirmFinalizeBody: (slug) =>
+        `Hoàn tất giải thể và xóa vĩnh viễn realm cùng secret Vault của đơn vị "${slug}"? Thao tác này không thể hoàn tác.`,
       approvalCreated: "Đã tạo yêu cầu phê duyệt đơn vị",
       updatedSuccess: "Đã cập nhật đơn vị thành công",
       decommissionRequested: "Đã gửi yêu cầu giải thể đơn vị",
@@ -330,12 +388,26 @@ export const messages: Record<Locale, Messages> = {
       rollbackButton: "Hoàn tác (Rollback)",
       offboardButton: "Yêu cầu gỡ bỏ",
       finalizeOffboardButton: "Hoàn tất gỡ bỏ",
-      probeLabel: "Probe"
+      probeLabel: "Probe",
+      confirmCutoverTitle: "Xác nhận cắt chuyển IP/CIDR",
+      confirmCutoverBody: (appName) =>
+        `Chuyển cấu hình STAGED thành ACTIVE cho ứng dụng "${appName}" và ngừng dải IP cũ?`,
+      confirmRollbackTitle: "Xác nhận hoàn tác IP/CIDR",
+      confirmRollbackBody: (appName) =>
+        `Hủy cấu hình IP/CIDR STAGED của ứng dụng "${appName}" và giữ nguyên cấu hình ACTIVE hiện tại?`,
+      confirmOffboardTitle: "Xác nhận yêu cầu gỡ bỏ ứng dụng",
+      confirmOffboardBody: (appName) =>
+        `Gửi yêu cầu phê duyệt 4 mắt để gỡ tích hợp SSO của ứng dụng "${appName}"?`,
+      confirmFinalizeOffboardTitle: "Xác nhận hoàn tất gỡ bỏ ứng dụng",
+      confirmFinalizeOffboardBody: (appName) =>
+        `Xóa OIDC client và secret của ứng dụng "${appName}" khỏi hệ thống SSO? Dữ liệu nghiệp vụ cục bộ của ứng dụng không bị ảnh hưởng.`
     },
     users: {
       title: "Quản lý Người dùng",
-      subtitle: "HRM là nguồn định danh gốc (chỉ đọc hồ sơ); chỉ tài khoản ngoại lệ LOCAL được chỉnh sửa trực tiếp.",
-      hrmNotice: "Tài khoản nguồn HRM đồng bộ tự động (chỉ đọc email/họ tên). Quản trị viên vẫn có thể thu hồi phiên, đặt lại MFA, bật giữ pháp lý hoặc yêu cầu xóa.",
+      subtitle:
+        "HRM là nguồn định danh gốc (chỉ đọc hồ sơ); chỉ tài khoản ngoại lệ LOCAL được chỉnh sửa trực tiếp.",
+      hrmNotice:
+        "Tài khoản nguồn HRM đồng bộ tự động (chỉ đọc email/họ tên). Quản trị viên vẫn có thể thu hồi phiên, đặt lại MFA, bật giữ pháp lý hoặc yêu cầu xóa.",
       createLocalButton: "Tạo tài khoản LOCAL",
       createLocalTitle: "Tạo tài khoản ngoại lệ LOCAL",
       employeeCode: "Mã nhân sự",
@@ -355,7 +427,19 @@ export const messages: Record<Locale, Messages> = {
       finalizeDelete: "Hoàn tất xóa",
       sessionsRevoked: "Đã thu hồi toàn bộ phiên đăng nhập",
       mfaReset: "Đã đặt lại MFA cho người dùng",
-      deleteRequested: "Đã tạo yêu cầu phê duyệt xóa người dùng"
+      deleteRequested: "Đã tạo yêu cầu phê duyệt xóa người dùng",
+      confirmRevokeTitle: "Xác nhận thu hồi toàn bộ phiên",
+      confirmRevokeBody: (code) =>
+        `Thu hồi ngay lập tức mọi phiên SSO đang hoạt động của tài khoản "${code}" và phát sự kiện SESSION_REVOKED?`,
+      confirmResetMfaTitle: "Xác nhận đặt lại MFA",
+      confirmResetMfaBody: (code) =>
+        `Đặt lại MFA và thu hồi phiên hiện tại của tài khoản "${code}"? Người dùng sẽ cần thiết lập lại ứng dụng xác thực.`,
+      confirmDeleteTitle: "Xác nhận yêu cầu xóa tài khoản",
+      confirmDeleteBody: (code) =>
+        `Gửi yêu cầu phê duyệt 4 mắt để xóa tài khoản "${code}" khỏi SSO?`,
+      confirmFinalizeDeleteTitle: "Xác nhận hoàn tất xóa tài khoản",
+      confirmFinalizeDeleteBody: (code) =>
+        `Xóa vĩnh viễn tài khoản "${code}" trên Keycloak và ẩn danh thông tin cá nhân trong Management DB?`
     },
     approvals: {
       title: "Hàng đợi Phê duyệt (Maker-Checker)",
@@ -367,6 +451,7 @@ export const messages: Record<Locale, Messages> = {
       approver: "Người phê duyệt",
       operationId: "Mã thao tác",
       payloadPreview: "Nội dung thay đổi (JSON)",
+      reasonLabel: "Lý do phê duyệt / từ chối",
       reasonPlaceholder: "Nhập lý do phê duyệt / từ chối...",
       approveButton: "Duyệt",
       rejectButton: "Từ chối",
@@ -379,6 +464,8 @@ export const messages: Record<Locale, Messages> = {
       subtitle: "Truy vết theo operationId/correlationId và quản lý trạng thái gửi sự kiện tới ứng dụng.",
       auditTab: "Nhật ký kiểm toán",
       outboxTab: "Outbox & DLQ",
+      operationIdLabel: "Mã thao tác (Operation ID)",
+      correlationIdLabel: "Mã truy vết (Correlation ID)",
       operationIdPlaceholder: "Lọc theo Operation ID...",
       correlationIdPlaceholder: "Lọc theo Correlation ID...",
       searchButton: "Tìm kiếm",
@@ -399,7 +486,8 @@ export const messages: Record<Locale, Messages> = {
     hrmSimulator: {
       title: "Mô phỏng Sự kiện HRM (Dev Only)",
       subtitle: "Gửi sự kiện vòng đời nhân sự vào Management API để kiểm thử đồng bộ định danh và Outbox.",
-      devWarning: "Chỉ khả dụng trong profile phát triển (dev). Môi trường production chỉ nhận sự kiện ký HMAC trực tiếp từ HRM.",
+      devWarning:
+        "Chỉ khả dụng trong profile phát triển (dev). Môi trường production chỉ nhận sự kiện ký HMAC trực tiếp từ HRM.",
       tenantSlug: "Tenant Slug",
       employeeCode: "Mã nhân sự (Employee Code)",
       eventType: "Loại sự kiện HRM",
@@ -430,7 +518,8 @@ export const messages: Record<Locale, Messages> = {
       dismiss: "Dismiss",
       logout: "Logout",
       loginTitle: "Sign in to SSO Admin Portal",
-      loginSubtitle: "Authenticate via Keycloak OIDC + PKCE (S256) backed by a server-side BFF session.",
+      loginSubtitle:
+        "Authenticate via Keycloak OIDC + PKCE (S256) backed by a server-side BFF session.",
       loginPlatformButton: "Sign in as Global Admin (Platform)",
       loginDivider: "or sign in as tenant admin",
       loginTenantLabel: "Company Code (Tenant Slug)",
@@ -438,7 +527,16 @@ export const messages: Record<Locale, Messages> = {
       loginTenantButton: "Sign in as Tenant Admin",
       loginTenantInvalid: "Tenant slug must be lowercase letters, digits, or hyphens (2-49 chars).",
       loginAuthError: "OIDC sign-in failed. Please try again or contact your administrator.",
-      loginSecurityNote: "No tokens are stored in browser storage. Sessions use HttpOnly cookies with CSRF protection."
+      loginSecurityNote:
+        "No tokens are stored in browser storage. Sessions use HttpOnly cookies with CSRF protection.",
+      loginPostureTitle: "Session Security Controls",
+      loginPostureOidc: "OIDC + PKCE (S256) · Server-side BFF Session",
+      loginPostureSod: "Maker-Checker 4-Eyes Separation of Duties",
+      loginPostureMfa: "Step-Up MFA Enforcement & Immutable Audit Trail",
+      navCoreGroup: "Operations",
+      navDirectoryGroup: "Directory",
+      navGovernanceGroup: "Governance",
+      toggleNavigation: "Toggle navigation menu"
     },
     nav: {
       dashboard: "Overview",
@@ -456,6 +554,7 @@ export const messages: Record<Locale, Messages> = {
       cancel: "Cancel",
       close: "Close",
       submit: "Submit Request",
+      confirm: "Confirm",
       copy: "Copy",
       copied: "Copied",
       status: "Status",
@@ -463,6 +562,7 @@ export const messages: Record<Locale, Messages> = {
       version: "Version",
       tenant: "Tenant",
       allTenants: "All Tenants",
+      filterByTenant: "Filter by tenant",
       noData: "No records found.",
       legalHold: "Legal Hold",
       yes: "Yes",
@@ -471,6 +571,10 @@ export const messages: Record<Locale, Messages> = {
     dashboard: {
       title: "System Overview",
       subtitle: "Live snapshot of tenants, applications, Maker-Checker approvals, and event queues.",
+      attentionHeading: "Requires attention",
+      attentionClear: "No pending approvals or failed outbox/DLQ events.",
+      openApprovalsAction: "Open approval queue",
+      openAuditAction: "Inspect Outbox & DLQ",
       tenantsCard: "Tenants",
       activeLabel: "Active",
       appsCard: "Applications",
@@ -494,6 +598,12 @@ export const messages: Record<Locale, Messages> = {
       editButton: "Edit",
       decommissionButton: "Request Decommission",
       finalizeDecommissionButton: "Finalize Decommission",
+      confirmDecommissionTitle: "Confirm tenant decommission request",
+      confirmDecommissionBody: (slug) =>
+        `Submit a 4-eyes approval request to decommission tenant "${slug}"? Once approved, sign-ins to this realm will be disabled.`,
+      confirmFinalizeTitle: "Confirm permanent tenant removal",
+      confirmFinalizeBody: (slug) =>
+        `Finalize decommissioning and permanently remove the Keycloak realm and Vault secrets for "${slug}"? This cannot be undone.`,
       approvalCreated: "Tenant approval request created",
       updatedSuccess: "Tenant updated successfully",
       decommissionRequested: "Tenant decommission requested",
@@ -537,12 +647,26 @@ export const messages: Record<Locale, Messages> = {
       rollbackButton: "Rollback",
       offboardButton: "Request Offboard",
       finalizeOffboardButton: "Finalize Offboard",
-      probeLabel: "Probe"
+      probeLabel: "Probe",
+      confirmCutoverTitle: "Confirm IP/CIDR cutover",
+      confirmCutoverBody: (appName) =>
+        `Promote the STAGED IP/CIDR configuration to ACTIVE for "${appName}" and retire the current active range?`,
+      confirmRollbackTitle: "Confirm IP/CIDR rollback",
+      confirmRollbackBody: (appName) =>
+        `Discard the STAGED IP/CIDR configuration for "${appName}" and keep the current ACTIVE configuration?`,
+      confirmOffboardTitle: "Confirm application offboard request",
+      confirmOffboardBody: (appName) =>
+        `Submit a 4-eyes approval request to detach "${appName}" from Enterprise SSO?`,
+      confirmFinalizeOffboardTitle: "Confirm permanent application removal",
+      confirmFinalizeOffboardBody: (appName) =>
+        `Remove the OIDC client and secret for "${appName}"? Local application business data will remain untouched.`
     },
     users: {
       title: "User Directory",
-      subtitle: "HRM is the authoritative source (read-only profile); only LOCAL exception accounts are directly editable.",
-      hrmNotice: "HRM-sourced identities are synchronized automatically (email/name read-only). Admins can still revoke sessions, reset MFA, toggle legal hold, or request deletion.",
+      subtitle:
+        "HRM is the authoritative source (read-only profile); only LOCAL exception accounts are directly editable.",
+      hrmNotice:
+        "HRM-sourced identities are synchronized automatically (email/name read-only). Admins can still revoke sessions, reset MFA, toggle legal hold, or request deletion.",
       createLocalButton: "Create LOCAL User",
       createLocalTitle: "Create LOCAL Exception Account",
       employeeCode: "Employee Code",
@@ -562,7 +686,19 @@ export const messages: Record<Locale, Messages> = {
       finalizeDelete: "Finalize Delete",
       sessionsRevoked: "All active sessions revoked",
       mfaReset: "User MFA reset completed",
-      deleteRequested: "User deletion approval requested"
+      deleteRequested: "User deletion approval requested",
+      confirmRevokeTitle: "Confirm session revocation",
+      confirmRevokeBody: (code) =>
+        `Immediately revoke all active SSO sessions for "${code}" and publish a SESSION_REVOKED event?`,
+      confirmResetMfaTitle: "Confirm MFA reset",
+      confirmResetMfaBody: (code) =>
+        `Reset MFA and revoke active sessions for "${code}"? The user will be required to re-enroll MFA on next login.`,
+      confirmDeleteTitle: "Confirm user deletion request",
+      confirmDeleteBody: (code) =>
+        `Submit a 4-eyes approval request to delete "${code}" from SSO?`,
+      confirmFinalizeDeleteTitle: "Confirm permanent user deletion",
+      confirmFinalizeDeleteBody: (code) =>
+        `Permanently delete "${code}" in Keycloak and anonymize personal data in Management DB?`
     },
     approvals: {
       title: "Maker-Checker Approvals",
@@ -574,6 +710,7 @@ export const messages: Record<Locale, Messages> = {
       approver: "Approver",
       operationId: "Operation ID",
       payloadPreview: "Payload Preview (JSON)",
+      reasonLabel: "Approval / rejection reason",
       reasonPlaceholder: "Enter approval or rejection reason...",
       approveButton: "Approve",
       rejectButton: "Reject",
@@ -586,6 +723,8 @@ export const messages: Record<Locale, Messages> = {
       subtitle: "Trace actions by operationId/correlationId and inspect per-app delivery ACKs.",
       auditTab: "Audit Logs",
       outboxTab: "Outbox & DLQ",
+      operationIdLabel: "Operation ID",
+      correlationIdLabel: "Correlation ID",
       operationIdPlaceholder: "Filter by Operation ID...",
       correlationIdPlaceholder: "Filter by Correlation ID...",
       searchButton: "Search",
@@ -606,7 +745,8 @@ export const messages: Record<Locale, Messages> = {
     hrmSimulator: {
       title: "HRM Event Simulator (Dev Only)",
       subtitle: "Dispatch synthetic HRM identity lifecycle events to test sync & outbox fan-out.",
-      devWarning: "Available only in the dev Spring profile. Production accepts HMAC-signed HRM webhooks directly.",
+      devWarning:
+        "Available only in the dev Spring profile. Production accepts HMAC-signed HRM webhooks directly.",
       tenantSlug: "Tenant Slug",
       employeeCode: "Employee Code",
       eventType: "HRM Event Type",

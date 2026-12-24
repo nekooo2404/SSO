@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, RefreshCw, ShieldBan, XCircle } from "lucide-react";
 import { apiClient } from "../api/client";
 import type { AdminMeResponse, ApprovalRequestResponse } from "../api/types";
+import {
+  AlertMarkIcon,
+  CheckMarkIcon,
+  CloseMarkIcon,
+  RefreshArrowsIcon
+} from "../components/Icons";
 import { statusPillClass } from "../components/statusStyles";
 import { messages, type Locale } from "../i18n/messages";
 
@@ -74,39 +79,47 @@ export function ApprovalsPage({ locale, currentUser }: ApprovalsPageProps) {
   const visibleList = tab === "pending" ? pendingList : decidedList;
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="wm-enter space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#EAEAEA] pb-5">
         <div>
-          <h2 className="text-xl font-semibold tracking-tight text-[#eef2f8]">
+          <h1 className="font-editorial m-0 text-3xl font-semibold text-[#111111]">
             {m.approvals.title}
-          </h2>
-          <p className="mt-0.5 text-sm text-[#9fb0c9]">{m.approvals.subtitle}</p>
+          </h1>
+          <p className="mt-1.5 text-sm text-[#5F5E5B]">{m.approvals.subtitle}</p>
         </div>
-        <button type="button" onClick={() => void load()} className="obs-btn-secondary">
-          <RefreshCw className={`h-4 w-4 text-[#9fb0c9] ${loading ? "animate-spin" : ""}`} />
+        <button type="button" onClick={() => void load()} className="wm-btn-secondary">
+          <RefreshArrowsIcon className={`h-4 w-4 text-[#5F5E5B] ${loading ? "animate-spin" : ""}`} />
           {m.common.refresh}
         </button>
       </div>
 
-      <div className="inline-flex items-center gap-1 rounded-lg border border-[#1e2b42] bg-[#0e1420] p-1">
+      <div
+        role="tablist"
+        aria-label={m.approvals.title}
+        className="inline-flex items-center gap-1 rounded-md border border-[#EAEAEA] bg-[#FFFFFF] p-1"
+      >
         <button
           type="button"
+          role="tab"
+          aria-selected={tab === "pending"}
           onClick={() => setTab("pending")}
-          className={`rounded-md px-3.5 py-1.5 text-sm font-medium transition-colors tabular-nums cursor-pointer ${
+          className={`rounded px-3.5 py-1.5 text-sm font-medium transition-colors tabular-nums cursor-pointer ${
             tab === "pending"
-              ? "bg-[#2563eb] text-white"
-              : "text-[#9fb0c9] hover:bg-[#192438] hover:text-[#eef2f8]"
+              ? "bg-[#111111] text-[#FFFFFF]"
+              : "text-[#5F5E5B] hover:bg-[#F2F1ED] hover:text-[#111111]"
           }`}
         >
           {m.approvals.pendingTab} ({pendingList.length})
         </button>
         <button
           type="button"
+          role="tab"
+          aria-selected={tab === "decided"}
           onClick={() => setTab("decided")}
-          className={`rounded-md px-3.5 py-1.5 text-sm font-medium transition-colors tabular-nums cursor-pointer ${
+          className={`rounded px-3.5 py-1.5 text-sm font-medium transition-colors tabular-nums cursor-pointer ${
             tab === "decided"
-              ? "bg-[#2563eb] text-white"
-              : "text-[#9fb0c9] hover:bg-[#192438] hover:text-[#eef2f8]"
+              ? "bg-[#111111] text-[#FFFFFF]"
+              : "text-[#5F5E5B] hover:bg-[#F2F1ED] hover:text-[#111111]"
           }`}
         >
           {m.approvals.decidedTab} ({decidedList.length})
@@ -116,60 +129,62 @@ export function ApprovalsPage({ locale, currentUser }: ApprovalsPageProps) {
       {error && (
         <div
           role="alert"
-          className="rounded-lg border border-rose-500/35 bg-rose-500/12 px-4 py-3 text-sm text-rose-200"
+          className="rounded-md border border-[#F5CFD1] bg-[#FDEBEC] px-4 py-3 text-sm text-[#8F2624]"
         >
           {error}
         </div>
       )}
       {feedback && (
-        <div className="rounded-lg border border-emerald-500/35 bg-emerald-500/12 px-4 py-3 text-sm text-emerald-200">
+        <div
+          role="status"
+          className="rounded-md border border-[#D2E3CF] bg-[#EDF3EC] px-4 py-3 text-sm text-[#27512B]"
+        >
           {feedback}
         </div>
       )}
 
       {visibleList.length === 0 ? (
-        <div className="rounded-xl border border-[#1e2b42] bg-[#131b2b] p-8 text-center text-sm text-[#9fb0c9]">
+        <div className="wm-card p-10 text-center text-sm text-[#5F5E5B]">
           {loading ? m.common.loading : m.common.noData}
         </div>
       ) : (
         <div className="space-y-4">
           {visibleList.map((req) => {
             const isSelfRequest =
-              currentUser !== null && req.requesterSub === currentUser.subject;
+              currentUser !== null &&
+              req.requesterSub === currentUser.subject &&
+              (!req.requesterIss || req.requesterIss === currentUser.issuer);
             const isPending = req.status === "PENDING";
+            const reasonInputId = `approval-reason-${req.id}`;
 
             return (
-              <div
+              <article
                 key={req.id}
                 data-testid={`approval-card-${req.operationId}`}
-                className="rounded-xl border border-[#1e2b42] bg-[#131b2b] p-5 space-y-4"
+                className="wm-card p-6 space-y-4"
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="rounded-md border border-sky-500/30 bg-sky-500/15 px-2.5 py-0.5 font-mono text-xs font-semibold text-sky-300">
+                      <span className="wm-pill border border-[#C2E2F7] bg-[#E1F3FE] text-[#185882] font-mono">
                         {req.actionType}
                       </span>
-                      <span
-                        className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${statusPillClass(
-                          req.status
-                        )}`}
-                      >
+                      <span className={`wm-pill ${statusPillClass(req.status)}`}>
                         {req.status}
                       </span>
-                      <span className="font-mono text-xs text-[#9fb0c9] tabular-nums">
+                      <span className="font-mono text-xs text-[#5F5E5B] tabular-nums">
                         {m.approvals.operationId}: {req.operationId} · v{req.version}
                       </span>
                     </div>
-                    <div className="mt-2 text-xs text-[#9fb0c9]">
+                    <div className="mt-2.5 text-xs text-[#5F5E5B]">
                       <span>
                         {m.approvals.requester}:{" "}
-                        <strong className="font-mono text-[#eef2f8]">{req.requesterSub}</strong>
+                        <strong className="font-mono text-[#111111]">{req.requesterSub}</strong>
                       </span>
                       {req.approverSub && (
                         <span className="ml-4">
                           {m.approvals.approver}:{" "}
-                          <strong className="font-mono text-[#eef2f8]">{req.approverSub}</strong>
+                          <strong className="font-mono text-[#111111]">{req.approverSub}</strong>
                         </span>
                       )}
                     </div>
@@ -177,47 +192,57 @@ export function ApprovalsPage({ locale, currentUser }: ApprovalsPageProps) {
                 </div>
 
                 <div>
-                  <div className="mb-1.5 text-xs font-medium text-[#9fb0c9]">
+                  <div className="mb-1.5 text-xs font-medium text-[#5F5E5B]">
                     {m.approvals.payloadPreview}
                   </div>
-                  <pre className="max-h-48 overflow-auto rounded-lg border border-[#1e2b42] bg-[#0b101b] p-3 font-mono text-xs text-[#dbe4f3] m-0">
+                  <pre className="m-0 max-h-48 overflow-auto rounded-md border border-[#EAEAEA] bg-[#F7F6F3] p-3.5 font-mono text-xs text-[#2F3437]">
                     {formatJson(req.payloadJson)}
                   </pre>
                 </div>
 
                 {req.decisionReason && (
-                  <div className="rounded-lg border border-[#1e2b42] bg-[#0b101b] px-3 py-2 text-xs text-[#dbe4f3]">
+                  <div className="rounded-md border border-[#EAEAEA] bg-[#FBFBFA] px-3.5 py-2 text-xs text-[#2F3437]">
                     {req.decisionReason}
                   </div>
                 )}
 
                 {isPending && (
-                  <div className="space-y-3 border-t border-[#1e2b42] pt-4">
+                  <div className="space-y-3 border-t border-[#EAEAEA] pt-4">
                     {isSelfRequest && (
-                      <div className="flex items-center gap-2 rounded-lg border border-amber-500/35 bg-amber-500/12 px-3 py-2 text-xs text-amber-200">
-                        <ShieldBan className="h-4 w-4 shrink-0 text-amber-400" />
+                      <div className="flex items-center gap-2 rounded-md border border-[#EFE0B2] bg-[#FBF3DB] px-3.5 py-2 text-xs text-[#7A5100]">
+                        <AlertMarkIcon className="h-4 w-4 shrink-0 text-[#7A5100]" />
                         <span>{m.approvals.sodDisabledHint}</span>
                       </div>
                     )}
-                    <div className="flex flex-wrap items-center gap-2">
-                      <input
-                        type="text"
-                        value={reasons[req.id] ?? ""}
-                        onChange={(e) =>
-                          setReasons((prev) => ({ ...prev, [req.id]: e.target.value }))
-                        }
-                        placeholder={m.approvals.reasonPlaceholder}
-                        className="obs-input min-w-60 flex-1 py-1.5"
-                      />
+                    <div className="flex flex-wrap items-end gap-2.5">
+                      <div className="min-w-60 flex-1">
+                        <label
+                          htmlFor={reasonInputId}
+                          className="mb-1 block text-xs font-medium text-[#5F5E5B]"
+                        >
+                          {m.approvals.reasonLabel}
+                        </label>
+                        <input
+                          id={reasonInputId}
+                          name="reason"
+                          type="text"
+                          value={reasons[req.id] ?? ""}
+                          onChange={(e) =>
+                            setReasons((prev) => ({ ...prev, [req.id]: e.target.value }))
+                          }
+                          placeholder={m.approvals.reasonPlaceholder}
+                          className="wm-input py-1.5"
+                        />
+                      </div>
                       <button
                         type="button"
                         data-testid={`approve-btn-${req.operationId}`}
                         disabled={currentUser === null || isSelfRequest || busyId === req.id}
                         title={isSelfRequest ? m.approvals.sodDisabledHint : undefined}
                         onClick={() => void handleDecision(req, "approve")}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-emerald-500 disabled:cursor-not-allowed disabled:bg-[#1e2b42] disabled:text-[#7f93b0] transition-colors cursor-pointer"
+                        className="wm-btn-primary py-2"
                       >
-                        <CheckCircle2 className="h-4 w-4" />
+                        <CheckMarkIcon className="h-4 w-4" />
                         {m.approvals.approveButton}
                       </button>
                       <button
@@ -225,15 +250,15 @@ export function ApprovalsPage({ locale, currentUser }: ApprovalsPageProps) {
                         data-testid={`reject-btn-${req.operationId}`}
                         disabled={busyId === req.id}
                         onClick={() => void handleDecision(req, "reject")}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/35 bg-rose-500/12 px-3.5 py-2 text-sm font-medium text-rose-300 hover:bg-rose-500/20 disabled:opacity-50 transition-colors cursor-pointer"
+                        className="wm-btn-danger py-2 px-3.5 text-sm"
                       >
-                        <XCircle className="h-4 w-4" />
+                        <CloseMarkIcon className="h-4 w-4" />
                         {m.approvals.rejectButton}
                       </button>
                     </div>
                   </div>
                 )}
-              </div>
+              </article>
             );
           })}
         </div>

@@ -16,9 +16,9 @@ export function LoginResetPassword({ kcContext }: { kcContext: any }) {
       subtitle={t.resetSubtitle}
       hideGlobalAlert={hasBackendError}
     >
-      <div className="mb-5 rounded-lg border border-sky-500/30 bg-sky-500/10 px-4 py-3 text-xs leading-relaxed text-sky-200 space-y-1.5">
-        <p className="m-0">{t.resetNeutralNotice}</p>
-        <p className="m-0 text-[#9fb0c9]">{t.resetAdNotice}</p>
+      <div className="mb-5 rounded-md border border-[#C2E2F7] bg-[#E1F3FE]/70 px-4 py-3 text-xs leading-relaxed text-[#185882] space-y-1.5">
+        <p className="m-0 font-medium">{t.resetNeutralNotice}</p>
+        <p className="m-0 text-[#2F3437]">{t.resetAdNotice}</p>
       </div>
 
       <form
@@ -29,7 +29,7 @@ export function LoginResetPassword({ kcContext }: { kcContext: any }) {
         className="space-y-4"
       >
         <div>
-          <label htmlFor="username" className="block text-sm font-medium text-[#dbe4f3] mb-1.5">
+          <label htmlFor="username" className="block text-sm font-medium text-[#111111] mb-1.5">
             {t.usernameLabel}
           </label>
           <input
@@ -38,6 +38,11 @@ export function LoginResetPassword({ kcContext }: { kcContext: any }) {
             type="text"
             defaultValue={kcContext.auth?.attemptedUsername ?? ""}
             autoFocus
+            autoComplete="username"
+            autoCorrect="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            enterKeyHint="done"
             required
             placeholder={t.usernamePlaceholder}
             className="sso-input"
@@ -52,7 +57,7 @@ export function LoginResetPassword({ kcContext }: { kcContext: any }) {
           <div className="pt-2 text-center">
             <a
               href={kcContext.url.loginUrl}
-              className="text-sm font-medium text-[#60a5fa] hover:text-[#93c5fd] hover:underline no-underline"
+              className="text-sm font-medium text-[#5F5E5B] hover:text-[#111111] underline underline-offset-2"
             >
               {t.backToLogin}
             </a>

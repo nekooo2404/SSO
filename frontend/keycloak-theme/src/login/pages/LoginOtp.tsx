@@ -19,10 +19,11 @@ export function LoginOtp({ kcContext }: { kcContext: any }) {
       >
         {credentials.length > 1 && (
           <fieldset className="space-y-2 border-0 p-0 m-0">
+            <legend className="sr-only">{t.otpTitle}</legend>
             {credentials.map((cred, idx) => (
               <label
                 key={cred.id}
-                className="flex items-center gap-2.5 rounded-lg border border-[#1e2b42] bg-[#0b101b] px-3.5 py-2.5 text-sm text-[#eef2f8] hover:border-[#2d4061] cursor-pointer transition-colors"
+                className="flex items-center gap-2.5 rounded-md border border-[#EAEAEA] bg-[#FBFBFA] px-3.5 py-2.5 text-sm text-[#111111] hover:border-[#D4D3CE] cursor-pointer transition-colors"
               >
                 <input
                   type="radio"
@@ -31,7 +32,6 @@ export function LoginOtp({ kcContext }: { kcContext: any }) {
                   defaultChecked={
                     cred.id === kcContext.otpLogin?.selectedCredentialId || idx === 0
                   }
-                  className="accent-[#3b82f6]"
                 />
                 <span>{cred.userLabel || `Authenticator #${idx + 1}`}</span>
               </label>
@@ -40,7 +40,7 @@ export function LoginOtp({ kcContext }: { kcContext: any }) {
         )}
 
         <div>
-          <label htmlFor="otp" className="block text-sm font-medium text-[#dbe4f3] mb-1.5">
+          <label htmlFor="otp" className="block text-sm font-medium text-[#111111] mb-1.5">
             {t.otpLabel}
           </label>
           <input
@@ -49,6 +49,10 @@ export function LoginOtp({ kcContext }: { kcContext: any }) {
             type="text"
             inputMode="numeric"
             autoComplete="one-time-code"
+            autoCorrect="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            enterKeyHint="done"
             autoFocus
             required
             placeholder={t.otpPlaceholder}
@@ -56,7 +60,13 @@ export function LoginOtp({ kcContext }: { kcContext: any }) {
           />
         </div>
 
-        <button id="kc-login" name="login" type="submit" disabled={submitting} className="sso-btn-primary">
+        <button
+          id="kc-login"
+          name="login"
+          type="submit"
+          disabled={submitting}
+          className="sso-btn-primary"
+        >
           {t.otpVerifyButton}
         </button>
       </form>
@@ -66,13 +76,13 @@ export function LoginOtp({ kcContext }: { kcContext: any }) {
           id="kc-select-try-another-way-form"
           action={kcContext.url.loginAction}
           method="post"
-          className="mt-5 border-t border-[#1e2b42] pt-4 text-center"
+          className="mt-5 border-t border-[#EAEAEA] pt-4 text-center"
         >
           <input type="hidden" name="tryAnotherWay" value="on" />
           <button
             id="try-another-way"
             type="submit"
-            className="text-sm font-medium text-[#60a5fa] hover:text-[#93c5fd] hover:underline bg-transparent border-0 cursor-pointer"
+            className="text-sm font-medium text-[#5F5E5B] hover:text-[#111111] underline underline-offset-2 bg-transparent border-0 cursor-pointer"
           >
             {t.tryAnotherWay}
           </button>

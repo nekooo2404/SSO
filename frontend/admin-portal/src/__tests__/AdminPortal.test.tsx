@@ -203,6 +203,7 @@ describe("Custom Admin Portal", () => {
     vi.restoreAllMocks();
     apiClient.onStepUpRequired(null);
     document.cookie = "XSRF-TOKEN=csrf-test-token-123; path=/";
+    window.history.replaceState(null, "", "/");
   });
 
   afterEach(() => {
@@ -379,6 +380,22 @@ describe("Custom Admin Portal", () => {
 
     await user.click(cutoverBtn);
     await waitFor(() => {
+      expect(screen.getByTestId("confirm-action-dialog")).toBeInTheDocument();
+    });
+    // Cancel must not fire cutover
+    await user.click(screen.getByTestId("confirm-dialog-cancel"));
+    expect(screen.queryByTestId("confirm-action-dialog")).not.toBeInTheDocument();
+    expect(
+      fetchMock.mock.calls.some(([url]) => String(url).includes("/cutover"))
+    ).toBe(false);
+
+    // Re-open and confirm cutover
+    await user.click(cutoverBtn);
+    await waitFor(() => {
+      expect(screen.getByTestId("confirm-dialog-confirm")).toBeInTheDocument();
+    });
+    await user.click(screen.getByTestId("confirm-dialog-confirm"));
+    await waitFor(() => {
       expect(
         fetchMock.mock.calls.some(([url]) =>
           String(url).includes(
@@ -423,7 +440,10 @@ describe("Custom Admin Portal", () => {
     });
 
     // Navigate to Approvals and trigger 403 STEP_UP_REQUIRED
-    await user.click(screen.getByTestId("nav-approvals"));
+    const approvalsNav = screen.getByTestId("nav-approvals");
+    await user.click(approvalsNav);
+    expect(window.location.hash).toBe("#/approvals");
+    expect(approvalsNav).toHaveAttribute("aria-current", "page");
     await waitFor(() => {
       expect(screen.getByTestId("approve-btn-op-other-02")).toBeEnabled();
     });
@@ -588,8 +608,10 @@ describe("Custom Admin Portal", () => {
 
     const row = screen.getByText("evt-pub-01").closest("tr")!;
     const badge = within(row).getByText("PUBLISHED");
-    expect(badge.className).toContain("bg-emerald-500/15");
-    expect(badge.className).toContain("text-emerald-300");
+    expect(badge.className).toContain("bg-[#EDF3EC]");
+    expect(badge.className).toContain("text-[#27512B]");
+    expect(screen.getByLabelText(/Operation ID/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Correlation ID/i)).toBeInTheDocument();
   });
 
   it("UsersPage initializes lastName as empty string when editing a LOCAL user with single-word fullName", async () => {

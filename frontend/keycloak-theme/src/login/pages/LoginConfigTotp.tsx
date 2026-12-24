@@ -7,6 +7,9 @@ export function LoginConfigTotp({ kcContext }: { kcContext: any }) {
   const [submitting, setSubmitting] = useState(false);
   const [copied, setCopied] = useState(false);
   const totp = kcContext.totp;
+  const totpError = kcContext.messagesPerField?.existsError?.("totp")
+    ? String(kcContext.messagesPerField?.get?.("totp") ?? "")
+    : "";
 
   async function handleCopyKey() {
     if (!totp?.totpSecretEncoded) return;
@@ -23,8 +26,8 @@ export function LoginConfigTotp({ kcContext }: { kcContext: any }) {
     <Template kcContext={kcContext} title={t.totpSetupTitle} subtitle={t.totpSetupSubtitle}>
       <div className="space-y-5">
         <div className="space-y-3">
-          <div className="flex items-start gap-2.5 text-sm font-medium text-[#dbe4f3]">
-            <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded border border-[#2d4061] bg-[#0b101b] font-mono text-[11px] font-semibold text-[#60a5fa] tabular-nums">
+          <div className="flex items-start gap-2.5 text-sm font-medium text-[#111111]">
+            <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded border border-[#EAEAEA] bg-[#F7F6F3] font-mono text-[11px] font-semibold text-[#111111] tabular-nums">
               01
             </span>
             <span>{t.totpStep1}</span>
@@ -33,7 +36,7 @@ export function LoginConfigTotp({ kcContext }: { kcContext: any }) {
           {totp?.totpSecretQrCode && (
             <div className="flex justify-center py-2">
               {/* High-contrast pure white quiet zone ensures reliable mobile camera QR scanning */}
-              <div className="rounded-xl bg-white p-3.5 shadow-sm ring-1 ring-[#2d4061]">
+              <div className="rounded-lg bg-[#FFFFFF] p-3.5 border border-[#EAEAEA]">
                 <img
                   id="kc-totp-secret-qr-code"
                   src={`data:image/png;base64,${totp.totpSecretQrCode}`}
@@ -45,9 +48,9 @@ export function LoginConfigTotp({ kcContext }: { kcContext: any }) {
           )}
 
           {totp?.totpSecretEncoded && (
-            <div className="rounded-lg border border-[#1e2b42] bg-[#0b101b] p-3">
+            <div className="rounded-md border border-[#EAEAEA] bg-[#F7F6F3] p-3.5">
               <div className="flex items-center justify-between gap-2 mb-1.5">
-                <span className="text-xs text-[#9fb0c9]">{t.totpManualKey}</span>
+                <span className="text-xs text-[#5F5E5B]">{t.totpManualKey}</span>
                 <button
                   type="button"
                   onClick={() => void handleCopyKey()}
@@ -58,7 +61,7 @@ export function LoginConfigTotp({ kcContext }: { kcContext: any }) {
               </div>
               <code
                 id="kc-totp-secret-key"
-                className="block font-mono text-sm font-semibold tracking-wider text-[#eef2f8] break-all select-all tabular-nums"
+                className="block font-mono text-sm font-semibold tracking-wider text-[#111111] break-all select-all tabular-nums"
               >
                 {totp.totpSecretEncoded}
               </code>
@@ -74,17 +77,17 @@ export function LoginConfigTotp({ kcContext }: { kcContext: any }) {
           action={kcContext.url.loginAction}
           method="post"
           onSubmit={() => setSubmitting(true)}
-          className="space-y-4 border-t border-[#1e2b42] pt-5"
+          className="space-y-4 border-t border-[#EAEAEA] pt-5"
         >
-          <div className="flex items-start gap-2.5 text-sm font-medium text-[#dbe4f3]">
-            <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded border border-[#2d4061] bg-[#0b101b] font-mono text-[11px] font-semibold text-[#60a5fa] tabular-nums">
+          <div className="flex items-start gap-2.5 text-sm font-medium text-[#111111]">
+            <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded border border-[#EAEAEA] bg-[#F7F6F3] font-mono text-[11px] font-semibold text-[#111111] tabular-nums">
               02
             </span>
             <span>{t.totpStep2}</span>
           </div>
 
           <div>
-            <label htmlFor="totp" className="block text-sm font-medium text-[#dbe4f3] mb-1.5">
+            <label htmlFor="totp" className="block text-sm font-medium text-[#111111] mb-1.5">
               {t.otpLabel}
             </label>
             <input
@@ -93,14 +96,25 @@ export function LoginConfigTotp({ kcContext }: { kcContext: any }) {
               type="text"
               inputMode="numeric"
               autoComplete="one-time-code"
+              autoCorrect="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              enterKeyHint="done"
+              aria-invalid={totpError ? "true" : undefined}
+              aria-describedby={totpError ? "totp-field-error" : undefined}
               required
               placeholder={t.otpPlaceholder}
               className="sso-input text-center text-lg tracking-[0.35em] font-mono tabular-nums"
             />
+            {totpError && (
+              <p id="totp-field-error" role="alert" className="mt-1.5 text-xs text-[#8F2624]">
+                {totpError}
+              </p>
+            )}
           </div>
 
           <div>
-            <label htmlFor="userLabel" className="block text-sm font-medium text-[#dbe4f3] mb-1.5">
+            <label htmlFor="userLabel" className="block text-sm font-medium text-[#111111] mb-1.5">
               {t.totpDeviceNameLabel}
             </label>
             <input
@@ -116,7 +130,12 @@ export function LoginConfigTotp({ kcContext }: { kcContext: any }) {
           {kcContext.mode && <input type="hidden" id="mode" name="mode" value={kcContext.mode} />}
           <input type="hidden" id="logout-sessions" name="logout-sessions" value="on" />
 
-          <button id="saveTOTPBtn" type="submit" disabled={submitting} className="sso-btn-primary">
+          <button
+            id="saveTOTPBtn"
+            type="submit"
+            disabled={submitting}
+            className="sso-btn-primary"
+          >
             {t.totpSubmitButton}
           </button>
         </form>

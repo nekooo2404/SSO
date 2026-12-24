@@ -1,18 +1,7 @@
 import { useRef, useState } from "react";
 import { Template } from "../Template";
 import { getMessages } from "../i18n";
-
-function base64UrlToBytes(input: string): Uint8Array<ArrayBuffer> {
-  const padded = input.replace(/-/g, "+").replace(/_/g, "/");
-  const pad = padded.length % 4 === 0 ? "" : "=".repeat(4 - (padded.length % 4));
-  const binary = atob(padded + pad);
-  const buffer = new ArrayBuffer(binary.length);
-  const bytes = new Uint8Array(buffer);
-  for (let i = 0; i < binary.length; i++) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return bytes;
-}
+import { base64UrlToBytes } from "./WebauthnAuthenticate";
 
 export function buildWebauthnCreationOptions(kcContext: any): PublicKeyCredentialCreationOptions {
   const rawAlgs: Array<string | number> =
@@ -124,7 +113,7 @@ export function WebauthnRegister({ kcContext }: { kcContext: any }) {
         <input type="hidden" id="error" name="error" />
 
         <div>
-          <label htmlFor="passkey-label" className="block text-sm font-medium text-[#dbe4f3] mb-1.5">
+          <label htmlFor="passkey-label" className="block text-sm font-medium text-[#111111] mb-1.5">
             {t.totpDeviceNameLabel}
           </label>
           <input

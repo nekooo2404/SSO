@@ -1,16 +1,13 @@
-import { type FormEvent, useCallback, useEffect, useState } from "react";
-import {
-  Edit3,
-  KeyRound,
-  Lock,
-  LogOut,
-  Plus,
-  RefreshCw,
-  ShieldAlert,
-  Trash2
-} from "lucide-react";
+import { type FormEvent, useCallback, useEffect, useId, useState } from "react";
 import { apiClient } from "../api/client";
 import type { AdminMeResponse, TenantResponse, UserResponse } from "../api/types";
+import { ConfirmDialog } from "../components/ConfirmDialog";
+import {
+  AlertMarkIcon,
+  LockMarkIcon,
+  PlusMarkIcon,
+  RefreshArrowsIcon
+} from "../components/Icons";
 import { statusPillClass } from "../components/statusStyles";
 import { messages, type Locale } from "../i18n/messages";
 
@@ -19,13 +16,26 @@ interface UsersPageProps {
   currentUser: AdminMeResponse | null;
 }
 
+interface PendingConfirm {
+  title: string;
+  description: string;
+  confirmLabel: string;
+  onConfirm: () => Promise<void>;
+}
+
 export function UsersPage({ locale, currentUser }: UsersPageProps) {
   const m = messages[locale];
+  const headingId = useId();
+  const tenantFilterId = useId();
+
   const [users, setUsers] = useState<UserResponse[]>([]);
   const [tenants, setTenants] = useState<TenantResponse[]>([]);
+  const [selectedTenantFilter, setSelectedTenantFilter] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [confirmState, setConfirmState] = useState<PendingConfirm | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
 
   const [showCreate, setShowCreate] = useState(false);
   const [tenantId, setTenantId] = useState(currentUser?.tenantId ?? "");
@@ -39,12 +49,12 @@ export function UsersPage({ locale, currentUser }: UsersPageProps) {
   const [editFirstName, setEditFirstName] = useState("");
   const [editLastName, setEditLastName] = useState("");
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (filterTenantId?: string) => {
     setLoading(true);
     setError(null);
     try {
       const [userList, tenantList] = await Promise.all([
-        apiClient.listUsers(),
+        apiClient.listUsers(filterTenantId || undefined),
         apiClient.listTenants().catch(() => [])
       ]);
       setUsers(userList);
@@ -57,8 +67,8 @@ export function UsersPage({ locale, currentUser }: UsersPageProps) {
   }, []);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    void load(selectedTenantFilter);
+  }, [load, selectedTenantFilter]);
 
   async function handleCreateLocal(e: FormEvent) {
     e.preventDefault();
@@ -77,7 +87,7 @@ export function UsersPage({ locale, currentUser }: UsersPageProps) {
       setEmail("");
       setFirstName("");
       setLastName("");
-      await load();
+      await load(selectedTenantFilter);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to create local user");
     }
@@ -107,7 +117,7 @@ export function UsersPage({ locale, currentUser }: UsersPageProps) {
         expectedVersion: editingUser.version
       });
       setEditingUser(null);
-      await load();
+      await load(selectedTenantFilter);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to update local user");
     }
@@ -119,69 +129,107 @@ export function UsersPage({ locale, currentUser }: UsersPageProps) {
     try {
       await action();
       setFeedback(successMessage);
-      await load();
+      await load(selectedTenantFilter);
     } catch (err) {
       setError(err instanceof Error ? err.message : "User action failed");
     }
   }
 
+  async function handleConfirmAccept() {
+    if (!confirmState) return;
+    setConfirmBusy(true);
+    try {
+      await confirmState.onConfirm();
+    } finally {
+      setConfirmBusy(false);
+      setConfirmState(null);
+    }
+  }
+
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="wm-enter space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#EAEAEA] pb-5">
         <div>
-          <h2 className="text-xl font-semibold tracking-tight text-[#eef2f8]">{m.users.title}</h2>
-          <p className="mt-0.5 text-sm text-[#9fb0c9]">{m.users.subtitle}</p>
+          <h1 id={headingId} className="font-editorial m-0 text-3xl font-semibold text-[#111111]">
+            {m.users.title}
+          </h1>
+          <p className="mt-1.5 text-sm text-[#5F5E5B]">{m.users.subtitle}</p>
         </div>
-        <div className="flex items-center gap-2">
-          <button type="button" onClick={() => void load()} className="obs-btn-secondary">
-            <RefreshCw className={`h-4 w-4 text-[#9fb0c9] ${loading ? "animate-spin" : ""}`} />
+        <div className="flex flex-wrap items-center gap-2">
+          {currentUser?.global && tenants.length > 0 && (
+            <div>
+              <label htmlFor={tenantFilterId} className="sr-only">
+                {m.common.filterByTenant}
+              </label>
+              <select
+                id={tenantFilterId}
+                value={selectedTenantFilter}
+                onChange={(e) => setSelectedTenantFilter(e.target.value)}
+                className="wm-input w-auto py-1.5 px-2.5 text-xs"
+              >
+                <option value="">{m.common.allTenants}</option>
+                {tenants.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.displayName} ({t.slug})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={() => void load(selectedTenantFilter)}
+            className="wm-btn-secondary"
+          >
+            <RefreshArrowsIcon className={`h-4 w-4 text-[#5F5E5B] ${loading ? "animate-spin" : ""}`} />
             {m.common.refresh}
           </button>
           <button
             type="button"
+            aria-expanded={showCreate}
             onClick={() => setShowCreate((prev) => !prev)}
-            className="obs-btn-primary"
+            className="wm-btn-primary"
           >
-            <Plus className="h-4 w-4" />
+            <PlusMarkIcon className="h-4 w-4" />
             {m.users.createLocalButton}
           </button>
         </div>
       </div>
 
-      <div className="flex items-start gap-2.5 rounded-lg border border-sky-500/30 bg-sky-500/10 px-4 py-3 text-xs leading-relaxed text-sky-200">
-        <Lock className="mt-0.5 h-4 w-4 shrink-0 text-[#60a5fa]" />
+      <div className="flex items-start gap-2.5 rounded-md border border-[#C2E2F7] bg-[#E1F3FE]/70 px-4 py-3 text-xs leading-relaxed text-[#185882]">
+        <LockMarkIcon className="mt-0.5 h-4 w-4 shrink-0 text-[#185882]" />
         <span>{m.users.hrmNotice}</span>
       </div>
 
       {error && (
         <div
           role="alert"
-          className="rounded-lg border border-rose-500/35 bg-rose-500/12 px-4 py-3 text-sm text-rose-200"
+          className="rounded-md border border-[#F5CFD1] bg-[#FDEBEC] px-4 py-3 text-sm text-[#8F2624]"
         >
           {error}
         </div>
       )}
       {feedback && (
-        <div className="rounded-lg border border-emerald-500/35 bg-emerald-500/12 px-4 py-3 text-sm text-emerald-200">
+        <div
+          role="status"
+          className="rounded-md border border-[#D2E3CF] bg-[#EDF3EC] px-4 py-3 text-sm text-[#27512B]"
+        >
           {feedback}
         </div>
       )}
 
       {showCreate && (
-        <form
-          onSubmit={(e) => void handleCreateLocal(e)}
-          className="rounded-xl border border-[#2d4061] bg-[#131b2b] p-5 space-y-4"
-        >
-          <h3 className="text-base font-semibold text-[#eef2f8]">{m.users.createLocalTitle}</h3>
+        <form onSubmit={(e) => void handleCreateLocal(e)} className="wm-card p-6 space-y-5">
+          <h2 className="m-0 text-base font-semibold text-[#111111]">{m.users.createLocalTitle}</h2>
           <div className="grid gap-4 md:grid-cols-3">
             {currentUser?.global && (
               <label className="block text-sm">
-                <span className="font-medium text-[#dbe4f3]">{m.common.tenant}</span>
+                <span className="font-medium text-[#111111]">{m.common.tenant}</span>
                 <select
                   required
                   value={tenantId}
                   onChange={(e) => setTenantId(e.target.value)}
-                  className="obs-input mt-1.5"
+                  className="wm-input mt-1.5"
                 >
                   <option value="">--</option>
                   {tenants.map((t) => (
@@ -193,49 +241,56 @@ export function UsersPage({ locale, currentUser }: UsersPageProps) {
               </label>
             )}
             <label className="block text-sm">
-              <span className="font-medium text-[#dbe4f3]">{m.users.employeeCode}</span>
+              <span className="font-medium text-[#111111]">{m.users.employeeCode}</span>
               <input
                 required
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
                 value={employeeCode}
                 onChange={(e) => setEmployeeCode(e.target.value)}
                 placeholder="EXT-010"
-                className="obs-input mt-1.5 font-mono"
+                className="wm-input mt-1.5 font-mono"
               />
             </label>
             <label className="block text-sm">
-              <span className="font-medium text-[#dbe4f3]">{m.users.email}</span>
+              <span className="font-medium text-[#111111]">{m.users.email}</span>
               <input
                 required
                 type="email"
+                autoComplete="email"
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                className="obs-input mt-1.5"
+                className="wm-input mt-1.5"
               />
             </label>
             <label className="block text-sm">
-              <span className="font-medium text-[#dbe4f3]">{m.users.firstName}</span>
+              <span className="font-medium text-[#111111]">{m.users.firstName}</span>
               <input
                 required
                 value={firstName}
                 onChange={(e) => setFirstName(e.target.value)}
-                className="obs-input mt-1.5"
+                className="wm-input mt-1.5"
               />
             </label>
             <label className="block text-sm">
-              <span className="font-medium text-[#dbe4f3]">{m.users.lastName}</span>
+              <span className="font-medium text-[#111111]">{m.users.lastName}</span>
               <input
                 required
                 value={lastName}
                 onChange={(e) => setLastName(e.target.value)}
-                className="obs-input mt-1.5"
+                className="wm-input mt-1.5"
               />
             </label>
           </div>
-          <div className="flex justify-end gap-2 border-t border-[#1e2b42] pt-4">
-            <button type="button" onClick={() => setShowCreate(false)} className="obs-btn-secondary">
+          <div className="flex justify-end gap-2 border-t border-[#EAEAEA] pt-4">
+            <button type="button" onClick={() => setShowCreate(false)} className="wm-btn-secondary">
               {m.common.cancel}
             </button>
-            <button type="submit" className="obs-btn-primary">
+            <button type="submit" className="wm-btn-primary">
               {m.common.submit}
             </button>
           </div>
@@ -245,226 +300,260 @@ export function UsersPage({ locale, currentUser }: UsersPageProps) {
       {editingUser && (
         <form
           onSubmit={(e) => void handleSaveLocal(e)}
-          className="rounded-xl border border-[#3b82f6]/40 bg-[#131b2b] p-5 space-y-4"
+          className="wm-card border-[#111111] p-6 space-y-5"
         >
-          <h3 className="text-base font-semibold text-[#eef2f8]">
-            {m.users.editProfileTitle}: <span className="font-mono">{editingUser.employeeCode}</span>
-          </h3>
+          <h2 className="m-0 text-base font-semibold text-[#111111]">
+            {m.users.editProfileTitle}:{" "}
+            <span className="font-mono">{editingUser.employeeCode}</span>
+          </h2>
           <div className="grid gap-4 md:grid-cols-3">
             <label className="block text-sm">
-              <span className="font-medium text-[#dbe4f3]">{m.users.email}</span>
+              <span className="font-medium text-[#111111]">{m.users.email}</span>
               <input
                 required
                 type="email"
+                autoComplete="email"
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
                 value={editEmail}
                 onChange={(e) => setEditEmail(e.target.value)}
-                className="obs-input mt-1.5"
+                className="wm-input mt-1.5"
               />
             </label>
             <label className="block text-sm">
-              <span className="font-medium text-[#dbe4f3]">{m.users.firstName}</span>
+              <span className="font-medium text-[#111111]">{m.users.firstName}</span>
               <input
                 required
                 value={editFirstName}
                 onChange={(e) => setEditFirstName(e.target.value)}
-                className="obs-input mt-1.5"
+                className="wm-input mt-1.5"
               />
             </label>
             <label className="block text-sm">
-              <span className="font-medium text-[#dbe4f3]">{m.users.lastName}</span>
+              <span className="font-medium text-[#111111]">{m.users.lastName}</span>
               <input
                 value={editLastName}
                 onChange={(e) => setEditLastName(e.target.value)}
-                className="obs-input mt-1.5"
+                className="wm-input mt-1.5"
               />
             </label>
           </div>
-          <div className="flex justify-end gap-2 border-t border-[#1e2b42] pt-4">
+          <div className="flex justify-end gap-2 border-t border-[#EAEAEA] pt-4">
             <button
               type="button"
               onClick={() => setEditingUser(null)}
-              className="obs-btn-secondary"
+              className="wm-btn-secondary"
             >
               {m.common.cancel}
             </button>
-            <button type="submit" className="obs-btn-primary">
+            <button type="submit" className="wm-btn-primary">
               {m.common.save}
             </button>
           </div>
         </form>
       )}
 
-      <div className="overflow-hidden rounded-xl border border-[#1e2b42] bg-[#131b2b]">
-        <div className="overflow-x-auto">
-          <table className="min-w-full divide-y divide-[#1e2b42] text-sm">
-            <thead className="bg-[#0e1420] text-left text-xs font-medium text-[#9fb0c9]">
+      <div tabIndex={0} role="region" aria-labelledby={headingId} className="wm-table-region">
+        <table className="min-w-full divide-y divide-[#EAEAEA] text-sm">
+          <thead className="text-left text-xs font-medium text-[#5F5E5B]">
+            <tr>
+              <th scope="col" className="px-4 py-3">{m.users.employeeCode}</th>
+              <th scope="col" className="px-4 py-3">{m.users.fullName}</th>
+              <th scope="col" className="px-4 py-3">{m.users.source}</th>
+              <th scope="col" className="px-4 py-3">{m.common.status}</th>
+              <th scope="col" className="px-4 py-3">{m.common.legalHold}</th>
+              <th scope="col" className="px-4 py-3 text-right">{m.common.actions}</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[#EAEAEA]">
+            {users.length === 0 ? (
               <tr>
-                <th className="px-4 py-3">{m.users.employeeCode}</th>
-                <th className="px-4 py-3">{m.users.fullName}</th>
-                <th className="px-4 py-3">{m.users.source}</th>
-                <th className="px-4 py-3">{m.common.status}</th>
-                <th className="px-4 py-3">{m.common.legalHold}</th>
-                <th className="px-4 py-3 text-right">{m.common.actions}</th>
+                <td colSpan={6} className="px-4 py-10 text-center text-[#5F5E5B]">
+                  {loading ? m.common.loading : m.common.noData}
+                </td>
               </tr>
-            </thead>
-            <tbody className="divide-y divide-[#1e2b42]/70">
-              {users.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center text-[#9fb0c9]">
-                    {loading ? m.common.loading : m.common.noData}
-                  </td>
-                </tr>
-              ) : (
-                users.map((user) => {
-                  const isHrm = user.identitySource === "HRM";
-                  const isLocal = user.identitySource === "LOCAL";
-                  return (
-                    <tr
-                      key={user.id}
-                      data-testid={`user-row-${user.employeeCode}`}
-                      className="hover:bg-[#192438]/60 transition-colors"
+            ) : (
+              users.map((user) => {
+                const isHrm = user.identitySource === "HRM";
+                const isLocal = user.identitySource === "LOCAL";
+                return (
+                  <tr
+                    key={user.id}
+                    data-testid={`user-row-${user.employeeCode}`}
+                    className="hover:bg-[#FBFBFA] transition-colors"
+                  >
+                    <th
+                      scope="row"
+                      className="px-4 py-3.5 text-left font-mono text-xs font-semibold text-[#111111] tabular-nums"
                     >
-                      <td className="px-4 py-3 font-mono text-xs font-semibold text-[#dbe4f3] tabular-nums">
-                        {user.employeeCode}
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="font-medium text-[#eef2f8]">{user.fullName}</div>
-                        <div className="text-xs text-[#9fb0c9]">{user.email}</div>
-                      </td>
-                      <td className="px-4 py-3">
-                        {isHrm ? (
-                          <span
-                            data-testid="badge-hrm-readonly"
-                            className="inline-flex items-center gap-1 rounded-full border border-sky-500/30 bg-sky-500/15 px-2.5 py-0.5 text-xs font-semibold text-sky-300"
-                          >
-                            <Lock className="h-3 w-3" />
-                            {m.users.hrmReadOnlyBadge}
-                          </span>
-                        ) : isLocal ? (
-                          <span
-                            data-testid="badge-local-editable"
-                            className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2.5 py-0.5 text-xs font-semibold text-emerald-300"
-                          >
-                            {m.users.localEditableBadge}
-                          </span>
-                        ) : (
-                          <span className="inline-flex rounded-full border border-[#2d4061] bg-[#192438] px-2.5 py-0.5 text-xs font-semibold text-[#dbe4f3]">
-                            {user.identitySource}
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3">
+                      {user.employeeCode}
+                    </th>
+                    <td className="px-4 py-3.5">
+                      <div className="font-medium text-[#111111]">{user.fullName}</div>
+                      <div className="text-xs text-[#5F5E5B]">{user.email}</div>
+                    </td>
+                    <td className="px-4 py-3.5">
+                      {isHrm ? (
                         <span
-                          className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${statusPillClass(
-                            user.status
-                          )}`}
+                          data-testid="badge-hrm-readonly"
+                          className="wm-pill border border-[#C2E2F7] bg-[#E1F3FE] text-[#185882]"
                         >
-                          {user.status}
+                          <LockMarkIcon className="h-3 w-3" />
+                          {m.users.hrmReadOnlyBadge}
                         </span>
-                      </td>
-                      <td className="px-4 py-3">
+                      ) : isLocal ? (
+                        <span
+                          data-testid="badge-local-editable"
+                          className="wm-pill border border-[#D2E3CF] bg-[#EDF3EC] text-[#27512B]"
+                        >
+                          {m.users.localEditableBadge}
+                        </span>
+                      ) : (
+                        <span className="wm-pill border border-[#E3E2DD] bg-[#F2F1ED] text-[#37352F]">
+                          {user.identitySource}
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3.5">
+                      <span className={`wm-pill ${statusPillClass(user.status)}`}>
+                        {user.status}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3.5">
+                      <button
+                        type="button"
+                        aria-pressed={user.legalHold}
+                        onClick={() =>
+                          void runAction(
+                            () =>
+                              apiClient.updateUser(user.id, {
+                                legalHold: !user.legalHold,
+                                expectedVersion: user.version
+                              }),
+                            m.users.toggleLegalHold
+                          )
+                        }
+                        className={`wm-pill transition-colors cursor-pointer ${
+                          user.legalHold
+                            ? "border border-[#EFE0B2] bg-[#FBF3DB] text-[#7A5100] hover:bg-[#f5e7bd]"
+                            : "border border-[#EAEAEA] bg-[#FFFFFF] text-[#5F5E5B] hover:bg-[#F2F1ED] hover:text-[#111111]"
+                        }`}
+                      >
+                        <AlertMarkIcon className="h-3 w-3" />
+                        {user.legalHold ? m.common.yes : m.common.no}
+                      </button>
+                    </td>
+                    <td className="px-4 py-3.5 text-right">
+                      <div className="inline-flex flex-wrap justify-end gap-1.5">
+                        {isLocal && (
+                          <button
+                            type="button"
+                            data-testid={`edit-profile-btn-${user.employeeCode}`}
+                            onClick={() => startEditLocal(user)}
+                            className="wm-btn-secondary py-1 px-2 text-xs"
+                          >
+                            {m.users.editProfile}
+                          </button>
+                        )}
                         <button
                           type="button"
+                          data-testid={`revoke-sessions-btn-${user.employeeCode}`}
                           onClick={() =>
-                            void runAction(
-                              () =>
-                                apiClient.updateUser(user.id, {
-                                  legalHold: !user.legalHold,
-                                  expectedVersion: user.version
-                                }),
-                              m.users.toggleLegalHold
-                            )
+                            setConfirmState({
+                              title: m.users.confirmRevokeTitle,
+                              description: m.users.confirmRevokeBody(user.employeeCode),
+                              confirmLabel: m.users.revokeSessions,
+                              onConfirm: () =>
+                                runAction(
+                                  () => apiClient.revokeUserSessions(user.id),
+                                  m.users.sessionsRevoked
+                                )
+                            })
                           }
-                          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold transition-colors cursor-pointer ${
-                            user.legalHold
-                              ? "border border-amber-500/35 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25"
-                              : "border border-[#2d4061] bg-[#0e1420] text-[#9fb0c9] hover:bg-[#192438] hover:text-[#eef2f8]"
-                          }`}
+                          className="wm-btn-secondary py-1 px-2 text-xs"
                         >
-                          <ShieldAlert className="h-3 w-3" />
-                          {user.legalHold ? m.common.yes : m.common.no}
+                          {m.users.revokeSessions}
                         </button>
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <div className="inline-flex flex-wrap justify-end gap-1.5">
-                          {isLocal && (
-                            <button
-                              type="button"
-                              data-testid={`edit-profile-btn-${user.employeeCode}`}
-                              onClick={() => startEditLocal(user)}
-                              className="inline-flex items-center gap-1 rounded-md border border-[#2d4061] bg-[#0e1420] px-2 py-1 text-xs font-medium text-[#dbe4f3] hover:bg-[#192438] transition-colors cursor-pointer"
-                            >
-                              <Edit3 className="h-3.5 w-3.5" />
-                              {m.users.editProfile}
-                            </button>
-                          )}
+                        <button
+                          type="button"
+                          data-testid={`reset-mfa-btn-${user.employeeCode}`}
+                          onClick={() =>
+                            setConfirmState({
+                              title: m.users.confirmResetMfaTitle,
+                              description: m.users.confirmResetMfaBody(user.employeeCode),
+                              confirmLabel: m.users.resetMfa,
+                              onConfirm: () =>
+                                runAction(
+                                  () => apiClient.resetUserMfa(user.id),
+                                  m.users.mfaReset
+                                )
+                            })
+                          }
+                          className="wm-btn-secondary py-1 px-2 text-xs"
+                        >
+                          {m.users.resetMfa}
+                        </button>
+                        {user.status !== "DELETING" && user.status !== "DELETED" && (
                           <button
                             type="button"
-                            data-testid={`revoke-sessions-btn-${user.employeeCode}`}
                             onClick={() =>
-                              void runAction(
-                                () => apiClient.revokeUserSessions(user.id),
-                                m.users.sessionsRevoked
-                              )
+                              setConfirmState({
+                                title: m.users.confirmDeleteTitle,
+                                description: m.users.confirmDeleteBody(user.employeeCode),
+                                confirmLabel: m.users.requestDelete,
+                                onConfirm: () =>
+                                  runAction(
+                                    () => apiClient.requestUserDelete(user.id),
+                                    m.users.deleteRequested
+                                  )
+                              })
                             }
-                            className="inline-flex items-center gap-1 rounded-md border border-[#2d4061] bg-[#0e1420] px-2 py-1 text-xs font-medium text-[#dbe4f3] hover:bg-[#192438] transition-colors cursor-pointer"
+                            className="wm-btn-danger py-1 px-2 text-xs"
                           >
-                            <LogOut className="h-3.5 w-3.5" />
-                            {m.users.revokeSessions}
+                            {m.users.requestDelete}
                           </button>
+                        )}
+                        {user.status === "DELETING" && (
                           <button
                             type="button"
-                            data-testid={`reset-mfa-btn-${user.employeeCode}`}
                             onClick={() =>
-                              void runAction(
-                                () => apiClient.resetUserMfa(user.id),
-                                m.users.mfaReset
-                              )
+                              setConfirmState({
+                                title: m.users.confirmFinalizeDeleteTitle,
+                                description: m.users.confirmFinalizeDeleteBody(user.employeeCode),
+                                confirmLabel: m.users.finalizeDelete,
+                                onConfirm: () =>
+                                  runAction(
+                                    () => apiClient.finalizeUserDelete(user.id),
+                                    m.users.finalizeDelete
+                                  )
+                              })
                             }
-                            className="inline-flex items-center gap-1 rounded-md border border-amber-500/35 bg-amber-500/12 px-2 py-1 text-xs font-medium text-amber-200 hover:bg-amber-500/20 transition-colors cursor-pointer"
+                            className="wm-btn-danger-solid py-1 px-2 text-xs"
                           >
-                            <KeyRound className="h-3.5 w-3.5" />
-                            {m.users.resetMfa}
+                            {m.users.finalizeDelete}
                           </button>
-                          {user.status !== "DELETING" && user.status !== "DELETED" && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void runAction(
-                                  () => apiClient.requestUserDelete(user.id),
-                                  m.users.deleteRequested
-                                )
-                              }
-                              className="inline-flex items-center gap-1 rounded-md border border-rose-500/35 bg-rose-500/12 px-2 py-1 text-xs font-medium text-rose-300 hover:bg-rose-500/20 transition-colors cursor-pointer"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                              {m.users.requestDelete}
-                            </button>
-                          )}
-                          {user.status === "DELETING" && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void runAction(
-                                  () => apiClient.finalizeUserDelete(user.id),
-                                  m.users.finalizeDelete
-                                )
-                              }
-                              className="rounded-md bg-rose-600 px-2 py-1 text-xs font-medium text-white hover:bg-rose-500 transition-colors cursor-pointer"
-                            >
-                              {m.users.finalizeDelete}
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })
+            )}
+          </tbody>
+        </table>
       </div>
+
+      <ConfirmDialog
+        open={confirmState !== null}
+        title={confirmState?.title ?? ""}
+        description={confirmState?.description ?? ""}
+        confirmLabel={confirmState?.confirmLabel ?? m.common.confirm}
+        cancelLabel={m.common.cancel}
+        busy={confirmBusy}
+        onConfirm={() => void handleConfirmAccept()}
+        onCancel={() => setConfirmState(null)}
+      />
     </div>
   );
 }

@@ -2,20 +2,27 @@ import { useRef } from "react";
 import { Template } from "../Template";
 import { getMessages } from "../i18n";
 
+export function base64UrlToBytes(input: string): Uint8Array<ArrayBuffer> {
+  const normalized = input.replace(/-/g, "+").replace(/_/g, "/");
+  const pad = normalized.length % 4 === 0 ? "" : "=".repeat(4 - (normalized.length % 4));
+  const binary = atob(normalized + pad);
+  const buffer = new ArrayBuffer(binary.length);
+  const bytes = new Uint8Array(buffer);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
 export function WebauthnAuthenticate({ kcContext }: { kcContext: any }) {
   const t = getMessages(kcContext.locale?.currentLanguageTag);
   const formRef = useRef<HTMLFormElement>(null);
 
   const handleAuthenticate = async () => {
     try {
-      const challengeBytes = Uint8Array.from(
-        atob(kcContext.challenge.replace(/-/g, "+").replace(/_/g, "/")),
-        (c) => c.charCodeAt(0)
-      );
+      const challengeBytes = base64UrlToBytes(String(kcContext.challenge ?? ""));
       const allowCredentials = (kcContext.authenticators?.authenticators ?? []).map((a: any) => ({
-        id: Uint8Array.from(atob(a.credentialId.replace(/-/g, "+").replace(/_/g, "/")), (c) =>
-          c.charCodeAt(0)
-        ),
+        id: base64UrlToBytes(String(a.credentialId ?? "")),
         type: "public-key" as const
       }));
 
@@ -88,14 +95,13 @@ export function WebauthnAuthenticate({ kcContext }: { kcContext: any }) {
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
-            strokeWidth="1.75"
+            strokeWidth="1.85"
             strokeLinecap="round"
             strokeLinejoin="round"
             aria-hidden="true"
           >
-            <circle cx="7.5" cy="15.5" r="5.5" />
-            <path d="m21 2-9.6 9.6" />
-            <path d="m15.5 7.5 3 3L22 7l-3-3" />
+            <circle cx="8" cy="14.5" r="3.5" />
+            <path d="m10.7 12 8.3-8.3M16.5 6.2l2 2M14 8.7l2 2" />
           </svg>
           {t.webauthnAuthButton}
         </button>
@@ -106,13 +112,13 @@ export function WebauthnAuthenticate({ kcContext }: { kcContext: any }) {
           id="kc-select-try-another-way-form"
           action={kcContext.url.loginAction}
           method="post"
-          className="mt-5 border-t border-[#1e2b42] pt-4 text-center"
+          className="mt-5 border-t border-[#EAEAEA] pt-4 text-center"
         >
           <input type="hidden" name="tryAnotherWay" value="on" />
           <button
             id="try-another-way"
             type="submit"
-            className="text-sm font-medium text-[#60a5fa] hover:text-[#93c5fd] hover:underline bg-transparent border-0 cursor-pointer"
+            className="text-sm font-medium text-[#5F5E5B] hover:text-[#111111] underline underline-offset-2 bg-transparent border-0 cursor-pointer"
           >
             {t.tryAnotherWay}
           </button>
