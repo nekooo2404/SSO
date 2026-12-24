@@ -19,6 +19,7 @@ const messages = {
     forgotPassword: "Quên mật khẩu?",
     signInButton: "Đăng nhập",
     signingIn: "Đang xác thực...",
+    idpDivider: "hoặc đăng nhập quản trị hệ sinh thái",
     genericAuthError:
       "Thông tin đăng nhập không hợp lệ hoặc tài khoản đã bị khóa. Vui lòng thử lại hoặc liên hệ bộ phận hỗ trợ.",
     otpTitle: "Xác thực hai yếu tố (MFA)",
@@ -83,6 +84,7 @@ const messages = {
     forgotPassword: "Forgot password?",
     signInButton: "Sign in",
     signingIn: "Authenticating...",
+    idpDivider: "or sign in with ecosystem admin",
     genericAuthError:
       "Invalid credentials or account is locked. Please try again or contact IT support.",
     otpTitle: "Two-Factor Authentication (MFA)",

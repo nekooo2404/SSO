@@ -150,6 +150,44 @@ export function Login({ kcContext }: { kcContext: any }) {
           </button>
         </div>
       </form>
+
+      {Array.isArray(kcContext.social?.providers) && kcContext.social.providers.length > 0 && (
+        <div id="kc-social-providers" className="mt-5">
+          <div className="my-4 flex items-center gap-3 text-xs text-[#787774]">
+            <div className="h-px flex-1 bg-[#EAEAEA]" />
+            <span>{t.idpDivider}</span>
+            <div className="h-px flex-1 bg-[#EAEAEA]" />
+          </div>
+          <div className="space-y-2.5">
+            {kcContext.social.providers.map(
+              (p: { alias: string; displayName: string; loginUrl: string }) => (
+                <a
+                  key={p.alias}
+                  id={`social-${p.alias}`}
+                  href={p.loginUrl}
+                  className="sso-btn-secondary w-full py-2.5 text-sm no-underline"
+                >
+                  <svg
+                    width="15"
+                    height="15"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.85"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                    <path d="m9 12 2 2 4-4" />
+                  </svg>
+                  <span>{p.displayName}</span>
+                </a>
+              )
+            )}
+          </div>
+        </div>
+      )}
     </Template>
   );
 }

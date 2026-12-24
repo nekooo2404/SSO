@@ -63,9 +63,58 @@
           "userSetupAllowed": false
         },
         {
+          "authenticator": "identity-provider-redirector",
+          "requirement": "ALTERNATIVE",
+          "priority": 15,
+          "userSetupAllowed": false
+        },
+        {
           "authenticatorFlow": true,
           "flowAlias": "browser-mandatory-mfa-forms",
           "requirement": "ALTERNATIVE",
+          "priority": 20,
+          "userSetupAllowed": false
+        }
+      ]
+    },
+    {
+      "alias": "first-broker-auto-link",
+      "description": "Auto-link or create brokered Platform Superadmin identity without duplicate prompts",
+      "providerId": "basic-flow",
+      "topLevel": true,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "idp-create-user-if-unique",
+          "requirement": "ALTERNATIVE",
+          "priority": 10,
+          "userSetupAllowed": false
+        },
+        {
+          "authenticatorFlow": true,
+          "flowAlias": "first-broker-auto-link-existing",
+          "requirement": "ALTERNATIVE",
+          "priority": 20,
+          "userSetupAllowed": false
+        }
+      ]
+    },
+    {
+      "alias": "first-broker-auto-link-existing",
+      "description": "Detect existing user by email/username and link automatically",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "idp-detect-existing-broker-user",
+          "requirement": "REQUIRED",
+          "priority": 10,
+          "userSetupAllowed": false
+        },
+        {
+          "authenticator": "idp-auto-link",
+          "requirement": "REQUIRED",
           "priority": 20,
           "userSetupAllowed": false
         }

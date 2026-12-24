@@ -45,6 +45,15 @@ describe("Enterprise SSO Keycloakify Login Pages (Proposal v2.3 H02, H11, H12)",
       messagesPerField: {
         existsError: () => false,
         get: () => ""
+      },
+      social: {
+        providers: [
+          {
+            alias: "platform-sso",
+            displayName: "Platform Superadmin SSO",
+            loginUrl: "https://login.sso.local/realms/cty-b/broker/platform-sso/login"
+          }
+        ]
       }
     };
 
@@ -59,6 +68,11 @@ describe("Enterprise SSO Keycloakify Login Pages (Proposal v2.3 H02, H11, H12)",
 
     expect(screen.getByRole("alert")).toHaveTextContent(
       /Thông tin đăng nhập không hợp lệ hoặc tài khoản đã bị khóa/i
+    );
+    const idpLink = container.querySelector("a#social-platform-sso");
+    expect(idpLink).not.toBeNull();
+    expect(idpLink?.getAttribute("href")).toBe(
+      "https://login.sso.local/realms/cty-b/broker/platform-sso/login"
     );
   });
 
