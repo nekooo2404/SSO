@@ -87,7 +87,7 @@
         {
           "authenticatorFlow": true,
           "flowAlias": "browser-mandatory-mfa-2fa",
-          "requirement": "REQUIRED",
+          "requirement": "CONDITIONAL",
           "priority": 20,
           "userSetupAllowed": false
         }
@@ -95,11 +95,17 @@
     },
     {
       "alias": "browser-mandatory-mfa-2fa",
-      "description": "Mandatory TOTP or WebAuthn Passkey verification",
+      "description": "Mandatory TOTP or WebAuthn Passkey verification (enrolled users must verify 2FA; new users proceed to CONFIGURE_TOTP required action)",
       "providerId": "basic-flow",
       "topLevel": false,
       "builtIn": false,
       "authenticationExecutions": [
+        {
+          "authenticator": "conditional-user-configured",
+          "requirement": "REQUIRED",
+          "priority": 5,
+          "userSetupAllowed": false
+        },
         {
           "authenticator": "auth-otp-form",
           "requirement": "ALTERNATIVE",
