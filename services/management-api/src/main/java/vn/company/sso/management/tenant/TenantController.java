@@ -78,7 +78,8 @@ public class TenantController {
                 new TenantService.UpdateTenantCmd(
                         request.displayName(),
                         request.legalHold(),
-                        request.expectedVersion()
+                        request.expectedVersion(),
+                        request.slug()
                 )
         );
         return TenantResponse.from(updated);
@@ -123,6 +124,7 @@ public class TenantController {
     }
 
     public record UpdateTenantRequest(
+            String slug,
             String displayName,
             Boolean legalHold,
             @NotNull Long expectedVersion

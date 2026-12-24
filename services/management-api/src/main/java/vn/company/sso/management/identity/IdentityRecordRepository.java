@@ -3,6 +3,7 @@ package vn.company.sso.management.identity;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -32,4 +33,12 @@ public interface IdentityRecordRepository extends JpaRepository<IdentityRecordEn
     List<IdentityRecordEntity> findByTenantIdOrderByCreatedAtDesc(UUID tenantId);
 
     List<IdentityRecordEntity> findAllByOrderByCreatedAtDesc();
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE IdentityRecordEntity i SET i.issuer = :newIssuer WHERE i.tenantId = :tenantId AND i.issuer = :oldIssuer")
+    int updateIssuerByTenantId(
+            @Param("tenantId") UUID tenantId,
+            @Param("oldIssuer") String oldIssuer,
+            @Param("newIssuer") String newIssuer
+    );
 }

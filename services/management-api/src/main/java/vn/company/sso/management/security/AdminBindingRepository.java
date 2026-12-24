@@ -1,6 +1,7 @@
 package vn.company.sso.management.security;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -39,4 +40,12 @@ public interface AdminBindingRepository extends JpaRepository<AdminBindingEntity
     );
 
     List<AdminBindingEntity> findByTenantIdAndActiveTrue(UUID tenantId);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE AdminBindingEntity b SET b.issuer = :newIssuer WHERE b.tenantId = :tenantId AND b.issuer = :oldIssuer")
+    int updateIssuerByTenantId(
+            @Param("tenantId") UUID tenantId,
+            @Param("oldIssuer") String oldIssuer,
+            @Param("newIssuer") String newIssuer
+    );
 }

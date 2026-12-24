@@ -19,7 +19,7 @@ public class TenantEntity {
     @Column(name = "id", nullable = false, updatable = false)
     private UUID id;
 
-    @Column(name = "slug", nullable = false, unique = true, updatable = false, length = 64)
+    @Column(name = "slug", nullable = false, unique = true, length = 64)
     private String slug;
 
     @Column(name = "display_name", nullable = false, length = 255)
@@ -29,7 +29,7 @@ public class TenantEntity {
     @Column(name = "isolation_mode", nullable = false, updatable = false, length = 32)
     private IsolationMode isolationMode;
 
-    @Column(name = "issuer_url", nullable = false, updatable = false, length = 512)
+    @Column(name = "issuer_url", nullable = false, length = 512)
     private String issuerUrl;
 
     @Column(name = "keycloak_endpoint", length = 512)
@@ -95,6 +95,10 @@ public class TenantEntity {
         return slug;
     }
 
+    public void setSlug(String slug) {
+        this.slug = slug;
+    }
+
     public String getDisplayName() {
         return displayName;
     }
@@ -109,6 +113,10 @@ public class TenantEntity {
 
     public String getIssuerUrl() {
         return issuerUrl;
+    }
+
+    public void setIssuerUrl(String issuerUrl) {
+        this.issuerUrl = issuerUrl;
     }
 
     public String getKeycloakEndpoint() {

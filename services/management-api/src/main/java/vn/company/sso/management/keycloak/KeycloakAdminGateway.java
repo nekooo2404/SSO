@@ -12,6 +12,8 @@ public interface KeycloakAdminGateway {
 
     void setRealmEnabled(String realmSlug, boolean enabled);
 
+    void renameRealm(String oldRealmSlug, String newRealmSlug);
+
     void deleteRealm(String realmSlug);
 
     String createUser(String realmSlug, KeycloakUserRequest req);

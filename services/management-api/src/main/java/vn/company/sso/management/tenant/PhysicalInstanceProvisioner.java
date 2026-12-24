@@ -29,6 +29,11 @@ public class PhysicalInstanceProvisioner implements TenantProvisioner {
     }
 
     @Override
+    public void rename(TenantEntity tenant, String oldSlug, String newSlug) {
+        throw new UnsupportedOperationException(UNSUPPORTED_MESSAGE);
+    }
+
+    @Override
     public void decommission(TenantEntity tenant) {
         throw new UnsupportedOperationException(UNSUPPORTED_MESSAGE);
     }

@@ -22,6 +22,9 @@ interface PendingConfirm {
   onConfirm: () => Promise<void>;
 }
 
+const SLUG_REGEX = /^[a-z0-9][a-z0-9-]{1,48}$/;
+const RESERVED_SLUGS = new Set(["master", "platform"]);
+
 export function TenantsPage({ locale }: TenantsPageProps) {
   const m = messages[locale];
   const headingId = useId();
@@ -40,6 +43,7 @@ export function TenantsPage({ locale }: TenantsPageProps) {
   const [initialAdminEmail, setInitialAdminEmail] = useState("");
 
   const [editing, setEditing] = useState<TenantResponse | null>(null);
+  const [editSlug, setEditSlug] = useState("");
   const [editDisplayName, setEditDisplayName] = useState("");
   const [editLegalHold, setEditLegalHold] = useState(false);
 
@@ -85,21 +89,29 @@ export function TenantsPage({ locale }: TenantsPageProps) {
   }
 
   function startEdit(tenant: TenantResponse) {
+    setError(null);
+    setFeedback(null);
     setEditing(tenant);
+    setEditSlug(tenant.slug);
     setEditDisplayName(tenant.displayName);
     setEditLegalHold(tenant.legalHold);
   }
 
-  async function handleSaveEdit(e: FormEvent) {
-    e.preventDefault();
-    if (!editing) return;
+  async function executeSaveEdit(
+    target: TenantResponse,
+    nextSlug: string,
+    nextDisplayName: string,
+    nextLegalHold: boolean
+  ) {
     setError(null);
     setFeedback(null);
     try {
-      await apiClient.updateTenant(editing.id, {
-        displayName: editDisplayName.trim(),
-        legalHold: editLegalHold,
-        expectedVersion: editing.version
+      const slugChanged = nextSlug !== target.slug;
+      await apiClient.updateTenant(target.id, {
+        ...(slugChanged ? { slug: nextSlug } : {}),
+        displayName: nextDisplayName,
+        legalHold: nextLegalHold,
+        expectedVersion: target.version
       });
       setFeedback(m.tenants.updatedSuccess);
       setEditing(null);
@@ -107,6 +119,34 @@ export function TenantsPage({ locale }: TenantsPageProps) {
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to update tenant");
     }
+  }
+
+  async function handleSaveEdit(e: FormEvent) {
+    e.preventDefault();
+    if (!editing) return;
+    setError(null);
+    setFeedback(null);
+
+    const nextSlug = editing.status === "ACTIVE" ? editSlug.trim() : editing.slug;
+    const nextDisplayName = editDisplayName.trim();
+    const slugChanged = nextSlug !== editing.slug;
+
+    if (slugChanged) {
+      if (!SLUG_REGEX.test(nextSlug) || RESERVED_SLUGS.has(nextSlug)) {
+        setError(m.tenants.slugInvalid);
+        return;
+      }
+      const target = editing;
+      setConfirmState({
+        title: m.tenants.confirmRenameSlugTitle,
+        description: m.tenants.confirmRenameSlugBody(target.slug, nextSlug),
+        confirmLabel: m.tenants.confirmRenameSlugButton,
+        onConfirm: () => executeSaveEdit(target, nextSlug, nextDisplayName, editLegalHold)
+      });
+      return;
+    }
+
+    await executeSaveEdit(editing, nextSlug, nextDisplayName, editLegalHold);
   }
 
   async function executeDecommission(tenant: TenantResponse) {
@@ -277,16 +317,37 @@ export function TenantsPage({ locale }: TenantsPageProps) {
           </h2>
           <div className="grid gap-4 md:grid-cols-2">
             <label className="block text-sm">
+              <span className="font-medium text-[#111111]">{m.tenants.slug}</span>
+              <input
+                required
+                name="editSlug"
+                data-testid="edit-tenant-slug-input"
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                disabled={editing.status !== "ACTIVE"}
+                value={editSlug}
+                onChange={(e) => setEditSlug(e.target.value)}
+                className="wm-input mt-1.5 font-mono disabled:cursor-not-allowed disabled:bg-[#F5F5F4] disabled:text-[#5F5E5B]"
+              />
+              {editing.status !== "ACTIVE" && (
+                <span className="mt-1 block text-xs text-[#5F5E5B]">
+                  {m.tenants.slugRenameOnlyActiveHint}
+                </span>
+              )}
+            </label>
+            <label className="block text-sm">
               <span className="font-medium text-[#111111]">{m.tenants.displayName}</span>
               <input
                 required
                 name="editDisplayName"
+                data-testid="edit-tenant-displayname-input"
                 value={editDisplayName}
                 onChange={(e) => setEditDisplayName(e.target.value)}
                 className="wm-input mt-1.5"
               />
             </label>
-            <label className="flex items-center gap-2.5 pt-6 text-sm font-medium text-[#111111] cursor-pointer">
+            <label className="flex items-center gap-2.5 text-sm font-medium text-[#111111] cursor-pointer md:col-span-2">
               <input
                 type="checkbox"
                 checked={editLegalHold}
@@ -296,11 +357,21 @@ export function TenantsPage({ locale }: TenantsPageProps) {
               {m.common.legalHold}
             </label>
           </div>
+          {editing.status === "ACTIVE" && editSlug.trim() !== "" && editSlug.trim() !== editing.slug && (
+            <div
+              role="note"
+              data-testid="edit-tenant-slug-warning"
+              className="flex items-start gap-2.5 rounded-md border border-[#EFE0B2] bg-[#FBF3DB] px-4 py-3 text-xs text-[#7A5100]"
+            >
+              <AlertMarkIcon className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{m.tenants.slugRenameWarning(editing.slug, editSlug.trim())}</span>
+            </div>
+          )}
           <div className="flex justify-end gap-2 border-t border-[#EAEAEA] pt-4">
             <button type="button" onClick={() => setEditing(null)} className="wm-btn-secondary">
               {m.common.cancel}
             </button>
-            <button type="submit" className="wm-btn-primary">
+            <button type="submit" data-testid="save-tenant-edit-btn" className="wm-btn-primary">
               {m.common.save}
             </button>
           </div>
@@ -365,6 +436,7 @@ export function TenantsPage({ locale }: TenantsPageProps) {
                     <div className="inline-flex flex-wrap justify-end gap-1.5">
                       <button
                         type="button"
+                        data-testid={`edit-tenant-btn-${tenant.slug}`}
                         onClick={() => startEdit(tenant)}
                         className="wm-btn-secondary py-1 px-2.5 text-xs"
                       >

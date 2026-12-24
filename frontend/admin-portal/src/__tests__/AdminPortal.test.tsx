@@ -18,6 +18,7 @@ import { ApprovalsPage } from "../pages/ApprovalsPage";
 import { AppsPage } from "../pages/AppsPage";
 import { AuditDlqPage } from "../pages/AuditDlqPage";
 import { HrmSimulatorPage } from "../pages/HrmSimulatorPage";
+import { TenantsPage } from "../pages/TenantsPage";
 import { UsersPage } from "../pages/UsersPage";
 
 const CURRENT_USER: AdminMeResponse = {
@@ -795,5 +796,76 @@ describe("Custom Admin Portal", () => {
         value: originalLocation
       });
     }
+  });
+
+  it("TenantsPage allows editing tenant slug with confirmation dialog and sends slug in PATCH", async () => {
+    const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/admin/tenants") && (!init?.method || init.method === "GET")) {
+        return Promise.resolve(jsonResponse([SAMPLE_TENANT]));
+      }
+      if (url.includes(`/api/v1/admin/tenants/${TENANT_ID}`) && init?.method === "PATCH") {
+        const body = JSON.parse(String(init.body));
+        return Promise.resolve(
+          jsonResponse({
+            ...SAMPLE_TENANT,
+            slug: body.slug ?? SAMPLE_TENANT.slug,
+            displayName: body.displayName ?? SAMPLE_TENANT.displayName,
+            version: SAMPLE_TENANT.version + 1
+          })
+        );
+      }
+      return Promise.resolve(jsonResponse({}));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const user = userEvent.setup();
+    render(<TenantsPage locale="vi" />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("edit-tenant-btn-acme-vn")).toBeEnabled();
+    });
+
+    await user.click(screen.getByTestId("edit-tenant-btn-acme-vn"));
+    const slugInput = screen.getByTestId("edit-tenant-slug-input") as HTMLInputElement;
+    expect(slugInput.value).toBe("acme-vn");
+    expect(screen.queryByTestId("edit-tenant-slug-warning")).not.toBeInTheDocument();
+
+    await user.clear(slugInput);
+    await user.type(slugInput, "acme-new");
+    expect(screen.getByTestId("edit-tenant-slug-warning")).toBeInTheDocument();
+
+    await user.click(screen.getByTestId("save-tenant-edit-btn"));
+    await waitFor(() => {
+      expect(screen.getByTestId("confirm-action-dialog")).toBeInTheDocument();
+    });
+
+    // Canceling must NOT send PATCH
+    await user.click(screen.getByTestId("confirm-dialog-cancel"));
+    expect(screen.queryByTestId("confirm-action-dialog")).not.toBeInTheDocument();
+    expect(
+      fetchMock.mock.calls.some(([, init]) => init?.method === "PATCH")
+    ).toBe(false);
+
+    // Confirming sends PATCH with new slug
+    await user.click(screen.getByTestId("save-tenant-edit-btn"));
+    await waitFor(() => {
+      expect(screen.getByTestId("confirm-dialog-confirm")).toBeInTheDocument();
+    });
+    await user.click(screen.getByTestId("confirm-dialog-confirm"));
+
+    await waitFor(() => {
+      const patchCall = fetchMock.mock.calls.find(
+        ([url, init]) => String(url).includes(`/api/v1/admin/tenants/${TENANT_ID}`) && init?.method === "PATCH"
+      );
+      expect(patchCall).toBeDefined();
+      const body = JSON.parse(String(patchCall?.[1]?.body));
+      expect(body).toEqual({
+        slug: "acme-new",
+        displayName: "ACME Vietnam",
+        legalHold: false,
+        expectedVersion: 2
+      });
+    });
   });
 });

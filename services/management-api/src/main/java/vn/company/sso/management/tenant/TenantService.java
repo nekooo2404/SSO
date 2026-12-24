@@ -16,6 +16,7 @@ import vn.company.sso.management.governance.ActionType;
 import vn.company.sso.management.governance.ApprovalRequestEntity;
 import vn.company.sso.management.governance.ApprovalRequestRepository;
 import vn.company.sso.management.governance.ApprovalService;
+import vn.company.sso.management.identity.IdentityRecordRepository;
 import vn.company.sso.management.keycloak.KeycloakProperties;
 import vn.company.sso.management.outbox.OutboxEventEntity;
 import vn.company.sso.management.outbox.OutboxService;
@@ -32,6 +33,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
@@ -39,6 +41,7 @@ import java.util.regex.Pattern;
 public class TenantService {
 
     public static final Pattern SLUG_PATTERN = Pattern.compile("^[a-z0-9][a-z0-9-]{1,48}$");
+    public static final Set<String> RESERVED_SLUGS = Set.of("master", "platform");
 
     private final TenantRepository tenantRepository;
     private final ApprovalService approvalService;
@@ -46,6 +49,7 @@ public class TenantService {
     private final OutboxService outboxService;
     private final Map<IsolationMode, TenantProvisioner> provisionersByMode;
     private final AdminBindingRepository adminBindingRepository;
+    private final IdentityRecordRepository identityRecordRepository;
     private final StepUpMfaGuard stepUpMfaGuard;
     private final AuditService auditService;
     private final KeycloakProperties keycloakProperties;
@@ -59,6 +63,7 @@ public class TenantService {
             OutboxService outboxService,
             List<TenantProvisioner> provisioners,
             AdminBindingRepository adminBindingRepository,
+            IdentityRecordRepository identityRecordRepository,
             StepUpMfaGuard stepUpMfaGuard,
             AuditService auditService,
             KeycloakProperties keycloakProperties,
@@ -70,6 +75,7 @@ public class TenantService {
         this.approvalRequestRepository = Objects.requireNonNull(approvalRequestRepository);
         this.outboxService = Objects.requireNonNull(outboxService);
         this.adminBindingRepository = Objects.requireNonNull(adminBindingRepository);
+        this.identityRecordRepository = Objects.requireNonNull(identityRecordRepository);
         this.stepUpMfaGuard = Objects.requireNonNull(stepUpMfaGuard);
         this.auditService = Objects.requireNonNull(auditService);
         this.keycloakProperties = Objects.requireNonNull(keycloakProperties);
@@ -103,11 +109,7 @@ public class TenantService {
         stepUpMfaGuard.requireFreshMfa(requester);
 
         String slug = cmd.slug() != null ? cmd.slug().trim() : "";
-        if (!SLUG_PATTERN.matcher(slug).matches()) {
-            throw new IllegalArgumentException(
-                    "Invalid tenant slug '" + slug + "': must match ^[a-z0-9][a-z0-9-]{1,48}$"
-            );
-        }
+        validateSlug(slug);
         if (!StringUtils.hasText(cmd.displayName())) {
             throw new IllegalArgumentException("displayName must not be blank");
         }
@@ -184,10 +186,6 @@ public class TenantService {
         TenantEntity tenant = tenantRepository.findById(tenantId)
                 .orElseThrow(() -> new NotFoundException("Tenant not found: " + tenantId));
 
-        if (cmd.legalHold() != null) {
-            stepUpMfaGuard.requireFreshMfa(actor);
-        }
-
         if (tenant.getStatus() == TenantStatus.DELETED) {
             throw new ConflictException("Cannot update a DELETED tenant: " + tenantId);
         }
@@ -198,13 +196,45 @@ public class TenantService {
             );
         }
 
+        String previousSlug = tenant.getSlug();
+        String previousIssuerUrl = tenant.getIssuerUrl();
         String previousDisplayName = tenant.getDisplayName();
         boolean previousLegalHold = tenant.isLegalHold();
 
-        if (cmd.displayName() != null) {
-            if (!StringUtils.hasText(cmd.displayName())) {
-                throw new IllegalArgumentException("displayName must not be blank when provided");
+        String normalizedNewSlug = null;
+        boolean slugChanged = false;
+        if (cmd.slug() != null) {
+            normalizedNewSlug = cmd.slug().trim();
+            validateSlug(normalizedNewSlug);
+            slugChanged = !normalizedNewSlug.equals(previousSlug);
+        }
+
+        if (cmd.legalHold() != null || slugChanged) {
+            stepUpMfaGuard.requireFreshMfa(actor);
+        }
+
+        if (cmd.displayName() != null && !StringUtils.hasText(cmd.displayName())) {
+            throw new IllegalArgumentException("displayName must not be blank when provided");
+        }
+
+        String newIssuerUrl = previousIssuerUrl;
+        if (slugChanged) {
+            if (tenant.getStatus() != TenantStatus.ACTIVE) {
+                throw new ConflictException(
+                        "Tenant " + previousSlug + " must be ACTIVE to change slug (status=" + tenant.getStatus() + ")"
+                );
             }
+            if (tenantRepository.existsBySlug(normalizedNewSlug)) {
+                throw new ConflictException("Tenant slug already exists: " + normalizedNewSlug);
+            }
+            TenantProvisioner provisioner = resolveProvisioner(tenant.getIsolationMode());
+            provisioner.rename(tenant, previousSlug, normalizedNewSlug);
+            newIssuerUrl = stripTrailingSlashes(keycloakProperties.getPublicBaseUrl()) + "/realms/" + normalizedNewSlug;
+            tenant.setSlug(normalizedNewSlug);
+            tenant.setIssuerUrl(newIssuerUrl);
+        }
+
+        if (cmd.displayName() != null) {
             tenant.setDisplayName(cmd.displayName().trim());
         }
         if (cmd.legalHold() != null) {
@@ -213,8 +243,16 @@ public class TenantService {
         tenant.setUpdatedAt(Instant.now());
         TenantEntity saved = tenantRepository.saveAndFlush(tenant);
 
+        if (slugChanged) {
+            adminBindingRepository.updateIssuerByTenantId(saved.getId(), previousIssuerUrl, newIssuerUrl);
+            identityRecordRepository.updateIssuerByTenantId(saved.getId(), previousIssuerUrl, newIssuerUrl);
+        }
+
         Map<String, Object> details = new LinkedHashMap<>();
+        details.put("previousSlug", previousSlug);
         details.put("slug", saved.getSlug());
+        details.put("previousIssuerUrl", previousIssuerUrl);
+        details.put("issuerUrl", saved.getIssuerUrl());
         details.put("previousDisplayName", previousDisplayName);
         details.put("displayName", saved.getDisplayName());
         details.put("previousLegalHold", previousLegalHold);
@@ -396,6 +434,17 @@ public class TenantService {
         }
     }
 
+    private static void validateSlug(String slug) {
+        if (!SLUG_PATTERN.matcher(slug).matches()) {
+            throw new IllegalArgumentException(
+                    "Invalid tenant slug '" + slug + "': must match ^[a-z0-9][a-z0-9-]{1,48}$"
+            );
+        }
+        if (RESERVED_SLUGS.contains(slug)) {
+            throw new IllegalArgumentException("Reserved tenant slug cannot be used: " + slug);
+        }
+    }
+
     private static String stripTrailingSlashes(String value) {
         if (value == null) {
             return "";
@@ -420,8 +469,12 @@ public class TenantService {
     public record UpdateTenantCmd(
             String displayName,
             Boolean legalHold,
-            Long expectedVersion
+            Long expectedVersion,
+            String slug
     ) {
+        public UpdateTenantCmd(String displayName, Boolean legalHold, Long expectedVersion) {
+            this(displayName, legalHold, expectedVersion, null);
+        }
     }
 
     public record TenantApprovalSubmission(

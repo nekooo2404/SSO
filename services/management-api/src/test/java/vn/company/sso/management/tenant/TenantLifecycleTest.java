@@ -28,6 +28,10 @@ import vn.company.sso.management.governance.ApprovalService;
 import vn.company.sso.management.governance.ApprovalStatus;
 import vn.company.sso.management.governance.OperationEntity;
 import vn.company.sso.management.governance.OperationRepository;
+import vn.company.sso.management.identity.IdentityRecordEntity;
+import vn.company.sso.management.identity.IdentityRecordRepository;
+import vn.company.sso.management.identity.IdentitySource;
+import vn.company.sso.management.identity.IdentityStatus;
 import vn.company.sso.management.keycloak.KeycloakAdminGateway;
 import vn.company.sso.management.keycloak.KeycloakAdminHttpGateway;
 import vn.company.sso.management.keycloak.KeycloakClientRequest;
@@ -104,6 +108,9 @@ class TenantLifecycleTest {
 
     @Autowired
     private AdminBindingRepository adminBindingRepository;
+
+    @Autowired
+    private IdentityRecordRepository identityRecordRepository;
 
     @Autowired
     private OutboxService outboxService;
@@ -1184,6 +1191,208 @@ class TenantLifecycleTest {
 
         gateway.setClientEnabled("acme", "acme-erp", true);
         gateway.setRealmEnabled("acme", false);
+        server.verify();
+    }
+
+    @Test
+    void renameTenantSlugRenamesKeycloakRealmUpdatesIssuerBindingsIdentitiesAndAudits() throws Exception {
+        String oldSlug = "cty-ren-" + shortId();
+        String newSlug = "cty-new-" + shortId();
+        TenantEntity tenant = createActiveTenant(oldSlug, "Rename Source Co");
+        String oldIssuer = tenant.getIssuerUrl();
+        String originalVaultPath = tenant.getVaultSecretPath();
+
+        // Seed an identity record belonging to the tenant
+        IdentityRecordEntity identity = identityRecordRepository.saveAndFlush(new IdentityRecordEntity(
+                UUID.randomUUID(),
+                tenant.getId(),
+                "EMP-" + shortId(),
+                oldIssuer,
+                "kc-sub-ren-" + shortId(),
+                "emp@rename.vn",
+                "Nguyen Van A",
+                IdentitySource.LOCAL,
+                1L,
+                IdentityStatus.ACTIVE,
+                false,
+                Instant.now(),
+                Instant.now()
+        ));
+
+        String gaSub = "ga-ren-" + shortId();
+        adminBindingRepository.saveAndFlush(new AdminBindingEntity(
+                UUID.randomUUID(), PLATFORM_ISS, gaSub, "ga-ren@company.vn",
+                AdminRole.GLOBAL_ADMIN, null, true, Instant.now()
+        ));
+
+        mockMvc.perform(patch("/api/v1/admin/tenants/{id}", tenant.getId())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "slug": "%s",
+                                  "displayName": "Renamed Target Co",
+                                  "expectedVersion": %d
+                                }
+                                """.formatted(newSlug, tenant.getVersion()))
+                        .with(jwt().jwt(j -> j
+                                .issuer(PLATFORM_ISS)
+                                .subject(gaSub)
+                                .claim("auth_time", Instant.now().minusSeconds(30).getEpochSecond()))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.slug").value(newSlug))
+                .andExpect(jsonPath("$.displayName").value("Renamed Target Co"))
+                .andExpect(jsonPath("$.issuerUrl").value("https://login.sso.local/realms/" + newSlug))
+                .andExpect(jsonPath("$.vaultSecretPath").value(originalVaultPath));
+
+        verify(keycloakAdminGateway).renameRealm(oldSlug, newSlug);
+
+        String expectedNewIssuer = "https://login.sso.local/realms/" + newSlug;
+        List<AdminBindingEntity> bindings = adminBindingRepository.findByTenantIdAndActiveTrue(tenant.getId());
+        assertThat(bindings).isNotEmpty();
+        assertThat(bindings).allSatisfy(b -> assertThat(b.getIssuer()).isEqualTo(expectedNewIssuer));
+
+        IdentityRecordEntity updatedIdentity = identityRecordRepository.findById(identity.getId()).orElseThrow();
+        assertThat(updatedIdentity.getIssuer()).isEqualTo(expectedNewIssuer);
+
+        List<AuditLogEntity> audits = auditLogRepository.findAll();
+        assertThat(audits).anyMatch(a ->
+                "TENANT_UPDATE".equals(a.getAction())
+                        && tenant.getId().equals(a.getTenantId())
+                        && a.getDetailsJson() != null
+                        && a.getDetailsJson().contains("\"previousSlug\":\"" + oldSlug + "\"")
+                        && a.getDetailsJson().contains("\"slug\":\"" + newSlug + "\"")
+        );
+    }
+
+    @Test
+    void renameTenantSlugEnforcesStepUpMfaUniquenessReservedSlugsAndActiveStatus() {
+        String slugA = "cty-ra-" + shortId();
+        String slugB = "cty-rb-" + shortId();
+        TenantEntity tenantA = createActiveTenant(slugA, "Tenant A");
+        createActiveTenant(slugB, "Tenant B");
+
+        AdminPrincipal staleGlobalAdmin = new AdminPrincipal(
+                globalMaker.issuer(),
+                globalMaker.subject(),
+                globalMaker.email(),
+                AdminRole.GLOBAL_ADMIN,
+                null,
+                Instant.now().minusSeconds(1800)
+        );
+
+        // Stale MFA -> StepUpRequiredException
+        assertThatThrownBy(() -> tenantService.updateTenant(
+                staleGlobalAdmin,
+                tenantA.getId(),
+                new TenantService.UpdateTenantCmd(null, null, tenantA.getVersion(), "cty-fresh-" + shortId())
+        )).isInstanceOf(StepUpRequiredException.class);
+
+        // Duplicate slug -> ConflictException
+        assertThatThrownBy(() -> tenantService.updateTenant(
+                globalMaker,
+                tenantA.getId(),
+                new TenantService.UpdateTenantCmd(null, null, tenantA.getVersion(), slugB)
+        )).isInstanceOf(ConflictException.class);
+
+        // Reserved slug -> IllegalArgumentException
+        assertThatThrownBy(() -> tenantService.updateTenant(
+                globalMaker,
+                tenantA.getId(),
+                new TenantService.UpdateTenantCmd(null, null, tenantA.getVersion(), "platform")
+        )).isInstanceOf(IllegalArgumentException.class);
+
+        // Invalid slug -> IllegalArgumentException
+        assertThatThrownBy(() -> tenantService.updateTenant(
+                globalMaker,
+                tenantA.getId(),
+                new TenantService.UpdateTenantCmd(null, null, tenantA.getVersion(), "INVALID_SLUG!")
+        )).isInstanceOf(IllegalArgumentException.class);
+
+        // Non-ACTIVE (PROVISIONING) tenant -> ConflictException
+        String provSlug = "cty-prov-" + shortId();
+        TenantService.TenantApprovalSubmission pending = tenantService.requestCreateTenant(
+                globalMaker,
+                new TenantService.CreateTenantCmd(
+                        provSlug,
+                        "Provisioning Co",
+                        IsolationMode.LOGICAL_REALM,
+                        "admin-prov",
+                        "admin@prov.vn",
+                        "op-prov-" + shortId()
+                )
+        );
+        assertThatThrownBy(() -> tenantService.updateTenant(
+                globalMaker,
+                pending.tenant().getId(),
+                new TenantService.UpdateTenantCmd(null, null, pending.tenant().getVersion(), "cty-prov2-" + shortId())
+        )).isInstanceOf(ConflictException.class);
+
+        verify(keycloakAdminGateway, never()).renameRealm(anyString(), anyString());
+    }
+
+    @Test
+    void keycloakAdminHttpGatewayRenamesRealmAndUpdatesAdminPortalCallbackUri() {
+        KeycloakProperties kcProps = new KeycloakProperties();
+        kcProps.setBaseUrl("http://kc.local:8080");
+        kcProps.setPublicBaseUrl("https://login.sso.local");
+        kcProps.setTokenRealm("master");
+        kcProps.setAdminSecretPath("sso/keycloak/admin");
+
+        when(secretStore.getSecret("sso/keycloak/admin")).thenReturn(Optional.of(Map.of(
+                "client_id", "admin-cli",
+                "username", "kc_admin",
+                "password", "kc_pass"
+        )));
+
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        KeycloakAdminHttpGateway gateway = new KeycloakAdminHttpGateway(builder, secretStore, kcProps);
+
+        server.expect(requestTo("http://kc.local:8080/realms/master/protocol/openid-connect/token"))
+                .andExpect(method(HttpMethod.POST))
+                .andRespond(withSuccess("{\"access_token\":\"kc-tok-ren\",\"expires_in\":300}", MediaType.APPLICATION_JSON));
+
+        server.expect(requestTo("http://kc.local:8080/admin/realms/acme"))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("{\"realm\":\"acme\",\"displayName\":\"Acme Corp\",\"enabled\":true}", MediaType.APPLICATION_JSON));
+
+        server.expect(requestTo("http://kc.local:8080/admin/realms/acme"))
+                .andExpect(method(HttpMethod.PUT))
+                .andExpect(content().json("{\"realm\":\"acme-v2\",\"displayName\":\"Acme Corp\",\"enabled\":true}"))
+                .andRespond(withStatus(HttpStatus.NO_CONTENT));
+
+        server.expect(requestTo("http://kc.local:8080/admin/realms/acme-v2/clients?clientId=admin-portal"))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("[{\"id\":\"ap-1\",\"clientId\":\"admin-portal\"}]", MediaType.APPLICATION_JSON));
+
+        server.expect(requestTo("http://kc.local:8080/admin/realms/acme-v2/clients/ap-1"))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("""
+                        {
+                          "id": "ap-1",
+                          "clientId": "admin-portal",
+                          "redirectUris": [
+                            "https://sso.qtsgroup.vn/login/oauth2/code/acme",
+                            "https://admin.sso.local/login/oauth2/code/acme"
+                          ]
+                        }
+                        """, MediaType.APPLICATION_JSON));
+
+        server.expect(requestTo("http://kc.local:8080/admin/realms/acme-v2/clients/ap-1"))
+                .andExpect(method(HttpMethod.PUT))
+                .andExpect(content().json("""
+                        {
+                          "id": "ap-1",
+                          "clientId": "admin-portal",
+                          "redirectUris": [
+                            "https://sso.qtsgroup.vn/login/oauth2/code/acme-v2",
+                            "https://admin.sso.local/login/oauth2/code/acme-v2"
+                          ]
+                        }
+                        """))
+                .andRespond(withStatus(HttpStatus.NO_CONTENT));
+
+        gateway.renameRealm("acme", "acme-v2");
         server.verify();
     }
 

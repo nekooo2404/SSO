@@ -155,6 +155,81 @@ public class KeycloakAdminHttpGateway implements KeycloakAdminGateway {
     }
 
     @Override
+    public void renameRealm(String oldRealmSlug, String newRealmSlug) {
+        executeVoidWithClassification("renameRealm(" + oldRealmSlug + "->" + newRealmSlug + ")", () -> {
+            Map<String, Object> existing = restClient.get()
+                    .uri("/admin/realms/{realm}", oldRealmSlug)
+                    .header(HttpHeaders.AUTHORIZATION, bearerToken())
+                    .retrieve()
+                    .body(MAP_TYPE_REF);
+            if (existing == null) {
+                throw new KeycloakOperationException(
+                        "Realm not found in Keycloak: realm=" + oldRealmSlug,
+                        404,
+                        false
+                );
+            }
+            Map<String, Object> updated = new LinkedHashMap<>(existing);
+            updated.put("realm", newRealmSlug);
+            restClient.put()
+                    .uri("/admin/realms/{realm}", oldRealmSlug)
+                    .header(HttpHeaders.AUTHORIZATION, bearerToken())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(updated)
+                    .retrieve()
+                    .toBodilessEntity();
+
+            updateAdminPortalCallbackUri(oldRealmSlug, newRealmSlug);
+        });
+    }
+
+    private void updateAdminPortalCallbackUri(String oldRealmSlug, String newRealmSlug) {
+        Optional<String> internalIdOpt = findClientInternalId(newRealmSlug, "admin-portal");
+        if (internalIdOpt.isEmpty()) {
+            return;
+        }
+        String internalId = internalIdOpt.get();
+        Map<String, Object> existingClient = restClient.get()
+                .uri("/admin/realms/{realm}/clients/{id}", newRealmSlug, internalId)
+                .header(HttpHeaders.AUTHORIZATION, bearerToken())
+                .retrieve()
+                .body(MAP_TYPE_REF);
+        if (existingClient == null) {
+            return;
+        }
+        Object rawRedirectUris = existingClient.get("redirectUris");
+        if (!(rawRedirectUris instanceof List<?> uriList) || uriList.isEmpty()) {
+            return;
+        }
+        String oldSuffix = "/login/oauth2/code/" + oldRealmSlug;
+        String newSuffix = "/login/oauth2/code/" + newRealmSlug;
+        boolean changed = false;
+        java.util.ArrayList<String> nextUris = new java.util.ArrayList<>(uriList.size());
+        for (Object item : uriList) {
+            if (item instanceof String uri) {
+                if (uri.endsWith(oldSuffix)) {
+                    nextUris.add(uri.substring(0, uri.length() - oldSuffix.length()) + newSuffix);
+                    changed = true;
+                } else {
+                    nextUris.add(uri);
+                }
+            }
+        }
+        if (!changed) {
+            return;
+        }
+        Map<String, Object> updatedClient = new LinkedHashMap<>(existingClient);
+        updatedClient.put("redirectUris", nextUris);
+        restClient.put()
+                .uri("/admin/realms/{realm}/clients/{id}", newRealmSlug, internalId)
+                .header(HttpHeaders.AUTHORIZATION, bearerToken())
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(updatedClient)
+                .retrieve()
+                .toBodilessEntity();
+    }
+
+    @Override
     public void deleteRealm(String realmSlug) {
         executeVoidWithClassification("deleteRealm(" + realmSlug + ")", () -> {
             try {

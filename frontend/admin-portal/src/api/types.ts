@@ -104,6 +104,7 @@ export interface CreateTenantRequest {
 }
 
 export interface UpdateTenantRequest {
+  slug?: string;
   displayName?: string;
   legalHold?: boolean;
   expectedVersion: number;

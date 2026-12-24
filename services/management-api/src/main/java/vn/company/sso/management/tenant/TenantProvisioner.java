@@ -8,5 +8,7 @@ public interface TenantProvisioner {
 
     void disable(TenantEntity tenant);
 
+    void rename(TenantEntity tenant, String oldSlug, String newSlug);
+
     void decommission(TenantEntity tenant);
 }

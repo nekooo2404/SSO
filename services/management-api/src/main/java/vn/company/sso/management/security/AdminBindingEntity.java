@@ -71,6 +71,10 @@ public class AdminBindingEntity {
         return issuer;
     }
 
+    public void setIssuer(String issuer) {
+        this.issuer = issuer;
+    }
+
     public String getSubject() {
         return subject;
     }

@@ -25,7 +25,7 @@ public class IdentityRecordEntity {
     @Column(name = "employee_code", nullable = false, updatable = false, length = 128)
     private String employeeCode;
 
-    @Column(name = "issuer", nullable = false, updatable = false, length = 512)
+    @Column(name = "issuer", nullable = false, length = 512)
     private String issuer;
 
     @Column(name = "subject", nullable = false, updatable = false, length = 255)
@@ -108,6 +108,10 @@ public class IdentityRecordEntity {
 
     public String getIssuer() {
         return issuer;
+    }
+
+    public void setIssuer(String issuer) {
+        this.issuer = issuer;
     }
 
     public String getSubject() {

@@ -91,6 +91,12 @@ export interface Messages {
     initialAdminUsername: string;
     initialAdminEmail: string;
     editButton: string;
+    slugInvalid: string;
+    slugRenameOnlyActiveHint: string;
+    slugRenameWarning: (oldSlug: string, newSlug: string) => string;
+    confirmRenameSlugTitle: string;
+    confirmRenameSlugBody: (oldSlug: string, newSlug: string) => string;
+    confirmRenameSlugButton: string;
     decommissionButton: string;
     finalizeDecommissionButton: string;
     confirmDecommissionTitle: string;
@@ -337,6 +343,15 @@ export const messages: Record<Locale, Messages> = {
       initialAdminUsername: "Tài khoản quản trị ban đầu",
       initialAdminEmail: "Email quản trị ban đầu",
       editButton: "Chỉnh sửa",
+      slugInvalid:
+        "Mã định danh chỉ gồm chữ thường, số và dấu gạch ngang (2-49 ký tự), không dùng 'platform' hoặc 'master'.",
+      slugRenameOnlyActiveHint: "Chỉ được đổi mã định danh khi đơn vị ở trạng thái ACTIVE.",
+      slugRenameWarning: (oldSlug, newSlug) =>
+        `Đổi mã định danh từ "${oldSlug}" sang "${newSlug}" sẽ đổi tên Keycloak Realm và OIDC Issuer (/realms/${newSlug}). Các ứng dụng đang tích hợp cần cập nhật lại OIDC Issuer tương ứng.`,
+      confirmRenameSlugTitle: "Xác nhận đổi mã định danh đơn vị",
+      confirmRenameSlugBody: (oldSlug, newSlug) =>
+        `Bạn có chắc muốn đổi mã định danh từ "${oldSlug}" sang "${newSlug}"? Thao tác này sẽ đổi tên Keycloak Realm, cập nhật OIDC Issuer (/realms/${newSlug}) và yêu cầu phiên MFA mới (Step-Up). Các ứng dụng đang kết nối tới "${oldSlug}" cần cập nhật cấu hình Issuer.`,
+      confirmRenameSlugButton: "Xác nhận đổi mã",
       decommissionButton: "Yêu cầu giải thể",
       finalizeDecommissionButton: "Hoàn tất giải thể",
       confirmDecommissionTitle: "Xác nhận yêu cầu giải thể đơn vị",
@@ -595,6 +610,15 @@ export const messages: Record<Locale, Messages> = {
       initialAdminUsername: "Initial Admin Username",
       initialAdminEmail: "Initial Admin Email",
       editButton: "Edit",
+      slugInvalid:
+        "Slug must be lowercase letters, digits, or hyphens (2-49 chars) and cannot be 'platform' or 'master'.",
+      slugRenameOnlyActiveHint: "Slug can only be changed while the tenant status is ACTIVE.",
+      slugRenameWarning: (oldSlug, newSlug) =>
+        `Changing slug from "${oldSlug}" to "${newSlug}" renames the Keycloak Realm and OIDC Issuer (/realms/${newSlug}). Connected applications must update their OIDC Issuer accordingly.`,
+      confirmRenameSlugTitle: "Confirm tenant slug change",
+      confirmRenameSlugBody: (oldSlug, newSlug) =>
+        `Rename tenant slug from "${oldSlug}" to "${newSlug}"? This renames the Keycloak Realm, updates the OIDC Issuer (/realms/${newSlug}), and requires fresh Step-Up MFA. Applications connected to "${oldSlug}" must update their Issuer configuration.`,
+      confirmRenameSlugButton: "Confirm Rename",
       decommissionButton: "Request Decommission",
       finalizeDecommissionButton: "Finalize Decommission",
       confirmDecommissionTitle: "Confirm tenant decommission request",

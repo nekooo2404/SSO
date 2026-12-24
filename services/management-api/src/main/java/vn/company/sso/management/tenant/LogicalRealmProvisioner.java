@@ -121,6 +121,12 @@ public class LogicalRealmProvisioner implements TenantProvisioner {
     }
 
     @Override
+    public void rename(TenantEntity tenant, String oldSlug, String newSlug) {
+        Objects.requireNonNull(tenant, "tenant must not be null");
+        keycloakAdminGateway.renameRealm(oldSlug, newSlug);
+    }
+
+    @Override
     public void decommission(TenantEntity tenant) {
         Objects.requireNonNull(tenant, "tenant must not be null");
         keycloakAdminGateway.deleteRealm(tenant.getSlug());
