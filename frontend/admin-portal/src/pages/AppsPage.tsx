@@ -7,6 +7,7 @@ import type {
   TenantResponse
 } from "../api/types";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { ModalDialog } from "../components/ModalDialog";
 import {
   AlertMarkIcon,
   CheckMarkIcon,
@@ -177,6 +178,8 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
   }
 
   function openIpChange(app: AppResponse) {
+    setError(null);
+    setFeedback(null);
     setIpChangeApp(app);
     setIpServiceCidrs(app.activeIpConfig?.serviceCidrs.join(", ") ?? "10.20.0.0/24");
     setIpEgressCidrs(app.activeIpConfig?.egressCidrs.join(", ") ?? "");
@@ -270,8 +273,13 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
           </button>
           <button
             type="button"
-            aria-expanded={showRegister}
-            onClick={() => setShowRegister((prev) => !prev)}
+            aria-haspopup="dialog"
+            data-testid="open-register-app-btn"
+            onClick={() => {
+              setError(null);
+              setFeedback(null);
+              setShowRegister(true);
+            }}
             className="wm-btn-primary"
           >
             <PlusMarkIcon className="h-4 w-4" />
@@ -280,7 +288,7 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
         </div>
       </div>
 
-      {error && (
+      {error && !showRegister && !ipChangeApp && (
         <div
           role="alert"
           className="rounded-md border border-[#F5CFD1] bg-[#FDEBEC] px-4 py-3 text-sm text-[#8F2624]"
@@ -297,9 +305,26 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
         </div>
       )}
 
-      {showRegister && (
-        <form onSubmit={(e) => void handleRegister(e)} className="wm-card p-6 space-y-5">
-          <h2 className="m-0 text-base font-semibold text-[#111111]">{m.apps.registerTitle}</h2>
+      <ModalDialog
+        open={showRegister}
+        title={m.apps.registerTitle}
+        size="xl"
+        closeLabel={m.common.close}
+        testId="register-app-modal"
+        onClose={() => {
+          setShowRegister(false);
+          setError(null);
+        }}
+      >
+        <form onSubmit={(e) => void handleRegister(e)} className="space-y-5">
+          {error && (
+            <div
+              role="alert"
+              className="rounded-md border border-[#F5CFD1] bg-[#FDEBEC] px-4 py-3 text-sm text-[#8F2624]"
+            >
+              {error}
+            </div>
+          )}
           <div className="grid gap-4 md:grid-cols-3">
             {currentUser?.global && (
               <label className="block text-sm">
@@ -494,7 +519,10 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
           <div className="flex justify-end gap-2 border-t border-[#EAEAEA] pt-4">
             <button
               type="button"
-              onClick={() => setShowRegister(false)}
+              onClick={() => {
+                setShowRegister(false);
+                setError(null);
+              }}
               className="wm-btn-secondary"
             >
               {m.common.cancel}
@@ -504,81 +532,106 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
             </button>
           </div>
         </form>
-      )}
+      </ModalDialog>
 
-      {ipChangeApp && (
-        <form
-          onSubmit={(e) => void handleSubmitIpChange(e)}
-          className="wm-card border-[#111111] p-6 space-y-5"
-        >
-          <h2 className="m-0 text-base font-semibold text-[#111111] tabular-nums">
-            {m.apps.ipChangeTitle} — {ipChangeApp.displayName} (v{ipChangeApp.version})
-          </h2>
-          <div className="grid gap-4 md:grid-cols-2">
-            <label className="block text-sm">
-              <span className="font-medium text-[#111111]">{m.apps.serviceCidrs}</span>
+      <ModalDialog
+        open={ipChangeApp !== null}
+        title={
+          ipChangeApp
+            ? `${m.apps.ipChangeTitle} — ${ipChangeApp.displayName} (v${ipChangeApp.version})`
+            : m.apps.ipChangeTitle
+        }
+        size="md"
+        closeLabel={m.common.close}
+        testId="ip-change-modal"
+        onClose={() => {
+          setIpChangeApp(null);
+          setError(null);
+        }}
+      >
+        {ipChangeApp && (
+          <form onSubmit={(e) => void handleSubmitIpChange(e)} className="space-y-5">
+            {error && (
+              <div
+                role="alert"
+                className="rounded-md border border-[#F5CFD1] bg-[#FDEBEC] px-4 py-3 text-sm text-[#8F2624]"
+              >
+                {error}
+              </div>
+            )}
+            <div className="grid gap-4 md:grid-cols-2">
+              <label className="block text-sm">
+                <span className="font-medium text-[#111111]">{m.apps.serviceCidrs}</span>
+                <input
+                  required
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  value={ipServiceCidrs}
+                  onChange={(e) => setIpServiceCidrs(e.target.value)}
+                  className="wm-input mt-1.5 font-mono"
+                />
+              </label>
+              <label className="block text-sm">
+                <span className="font-medium text-[#111111]">{m.apps.egressCidrs}</span>
+                <input
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  value={ipEgressCidrs}
+                  onChange={(e) => setIpEgressCidrs(e.target.value)}
+                  className="wm-input mt-1.5 font-mono"
+                />
+              </label>
+              <label className="block text-sm">
+                <span className="font-medium text-[#111111]">{m.apps.port}</span>
+                <input
+                  required
+                  type="number"
+                  value={ipPort}
+                  onChange={(e) => setIpPort(e.target.value)}
+                  className="wm-input mt-1.5 tabular-nums"
+                />
+              </label>
+              <label className="block text-sm">
+                <span className="font-medium text-[#111111]">{m.apps.healthPath}</span>
+                <input
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  value={ipHealthPath}
+                  onChange={(e) => setIpHealthPath(e.target.value)}
+                  className="wm-input mt-1.5 font-mono"
+                />
+              </label>
+            </div>
+            <label className="inline-flex items-center gap-2 text-sm font-medium text-[#2F3437] cursor-pointer">
               <input
-                required
-                autoCorrect="off"
-                autoCapitalize="none"
-                spellCheck={false}
-                value={ipServiceCidrs}
-                onChange={(e) => setIpServiceCidrs(e.target.value)}
-                className="wm-input mt-1.5 font-mono"
+                type="checkbox"
+                checked={ipSharedVip}
+                onChange={(e) => setIpSharedVip(e.target.checked)}
+                className="h-4 w-4 rounded border-[#D4D3CE]"
               />
+              {m.apps.sharedVipApproved}
             </label>
-            <label className="block text-sm">
-              <span className="font-medium text-[#111111]">{m.apps.egressCidrs}</span>
-              <input
-                autoCorrect="off"
-                autoCapitalize="none"
-                spellCheck={false}
-                value={ipEgressCidrs}
-                onChange={(e) => setIpEgressCidrs(e.target.value)}
-                className="wm-input mt-1.5 font-mono"
-              />
-            </label>
-            <label className="block text-sm">
-              <span className="font-medium text-[#111111]">{m.apps.port}</span>
-              <input
-                required
-                type="number"
-                value={ipPort}
-                onChange={(e) => setIpPort(e.target.value)}
-                className="wm-input mt-1.5 tabular-nums"
-              />
-            </label>
-            <label className="block text-sm">
-              <span className="font-medium text-[#111111]">{m.apps.healthPath}</span>
-              <input
-                autoCorrect="off"
-                autoCapitalize="none"
-                spellCheck={false}
-                value={ipHealthPath}
-                onChange={(e) => setIpHealthPath(e.target.value)}
-                className="wm-input mt-1.5 font-mono"
-              />
-            </label>
-          </div>
-          <label className="inline-flex items-center gap-2 text-sm font-medium text-[#2F3437] cursor-pointer">
-            <input
-              type="checkbox"
-              checked={ipSharedVip}
-              onChange={(e) => setIpSharedVip(e.target.checked)}
-              className="h-4 w-4 rounded border-[#D4D3CE]"
-            />
-            {m.apps.sharedVipApproved}
-          </label>
-          <div className="flex justify-end gap-2 border-t border-[#EAEAEA] pt-4">
-            <button type="button" onClick={() => setIpChangeApp(null)} className="wm-btn-secondary">
-              {m.common.cancel}
-            </button>
-            <button type="submit" className="wm-btn-primary">
-              {m.common.submit}
-            </button>
-          </div>
-        </form>
-      )}
+            <div className="flex justify-end gap-2 border-t border-[#EAEAEA] pt-4">
+              <button
+                type="button"
+                onClick={() => {
+                  setIpChangeApp(null);
+                  setError(null);
+                }}
+                className="wm-btn-secondary"
+              >
+                {m.common.cancel}
+              </button>
+              <button type="submit" className="wm-btn-primary">
+                {m.common.submit}
+              </button>
+            </div>
+          </form>
+        )}
+      </ModalDialog>
 
       <div className="space-y-4">
         {apps.length === 0 ? (

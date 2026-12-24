@@ -314,13 +314,44 @@ select {
 dialog.wm-dialog {
   padding: 0;
   border: 1px solid var(--border-subtle);
-  border-radius: 10px;
+  border-radius: 12px;
   background-color: var(--surface-card);
   color: var(--text-body);
   max-width: min(32rem, calc(100vw - 2rem));
+  max-height: min(88dvh, 52rem);
   width: 100%;
   margin: auto;
-  box-shadow: 0 4px 20px rgba(17, 17, 17, 0.08);
+  overflow: hidden;
+  box-shadow: 0 18px 48px rgba(17, 17, 17, 0.16), 0 4px 14px rgba(17, 17, 17, 0.06);
+}
+
+dialog.wm-dialog.wm-dialog-md {
+  max-width: min(38rem, calc(100vw - 2rem));
+}
+
+dialog.wm-dialog.wm-dialog-lg {
+  max-width: min(46rem, calc(100vw - 2rem));
+}
+
+dialog.wm-dialog.wm-dialog-xl {
+  max-width: min(58rem, calc(100vw - 2rem));
+}
+
+dialog.wm-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  animation: wm-dialog-in 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes wm-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 dialog.wm-dialog:modal {
@@ -328,7 +359,8 @@ dialog.wm-dialog:modal {
 }
 
 dialog.wm-dialog::backdrop {
-  background-color: rgba(17, 17, 17, 0.36);
+  background-color: rgba(17, 17, 17, 0.42);
+  backdrop-filter: blur(2px);
   overflow: hidden;
   overscroll-behavior: contain;
 }

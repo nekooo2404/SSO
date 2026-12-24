@@ -2,6 +2,7 @@ import { type FormEvent, useCallback, useEffect, useId, useState } from "react";
 import { apiClient } from "../api/client";
 import type { AdminMeResponse, TenantResponse, UserResponse } from "../api/types";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { ModalDialog } from "../components/ModalDialog";
 import {
   AlertMarkIcon,
   LockMarkIcon,
@@ -97,6 +98,8 @@ export function UsersPage({ locale, currentUser }: UsersPageProps) {
     if (user.identitySource !== "LOCAL") {
       return;
     }
+    setError(null);
+    setFeedback(null);
     setEditingUser(user);
     setEditEmail(user.email);
     const parts = user.fullName.trim().split(/\s+/);
@@ -186,8 +189,13 @@ export function UsersPage({ locale, currentUser }: UsersPageProps) {
           </button>
           <button
             type="button"
-            aria-expanded={showCreate}
-            onClick={() => setShowCreate((prev) => !prev)}
+            aria-haspopup="dialog"
+            data-testid="open-create-local-user-btn"
+            onClick={() => {
+              setError(null);
+              setFeedback(null);
+              setShowCreate(true);
+            }}
             className="wm-btn-primary"
           >
             <PlusMarkIcon className="h-4 w-4" />
@@ -201,7 +209,7 @@ export function UsersPage({ locale, currentUser }: UsersPageProps) {
         <span>{m.users.hrmNotice}</span>
       </div>
 
-      {error && (
+      {error && !showCreate && !editingUser && (
         <div
           role="alert"
           className="rounded-md border border-[#F5CFD1] bg-[#FDEBEC] px-4 py-3 text-sm text-[#8F2624]"
@@ -218,12 +226,29 @@ export function UsersPage({ locale, currentUser }: UsersPageProps) {
         </div>
       )}
 
-      {showCreate && (
-        <form onSubmit={(e) => void handleCreateLocal(e)} className="wm-card p-6 space-y-5">
-          <h2 className="m-0 text-base font-semibold text-[#111111]">{m.users.createLocalTitle}</h2>
-          <div className="grid gap-4 md:grid-cols-3">
+      <ModalDialog
+        open={showCreate}
+        title={m.users.createLocalTitle}
+        size="lg"
+        closeLabel={m.common.close}
+        testId="create-local-user-modal"
+        onClose={() => {
+          setShowCreate(false);
+          setError(null);
+        }}
+      >
+        <form onSubmit={(e) => void handleCreateLocal(e)} className="space-y-5">
+          {error && (
+            <div
+              role="alert"
+              className="rounded-md border border-[#F5CFD1] bg-[#FDEBEC] px-4 py-3 text-sm text-[#8F2624]"
+            >
+              {error}
+            </div>
+          )}
+          <div className="grid gap-4 md:grid-cols-2">
             {currentUser?.global && (
-              <label className="block text-sm">
+              <label className="block text-sm md:col-span-2">
                 <span className="font-medium text-[#111111]">{m.common.tenant}</span>
                 <select
                   required
@@ -287,7 +312,14 @@ export function UsersPage({ locale, currentUser }: UsersPageProps) {
             </label>
           </div>
           <div className="flex justify-end gap-2 border-t border-[#EAEAEA] pt-4">
-            <button type="button" onClick={() => setShowCreate(false)} className="wm-btn-secondary">
+            <button
+              type="button"
+              onClick={() => {
+                setShowCreate(false);
+                setError(null);
+              }}
+              className="wm-btn-secondary"
+            >
               {m.common.cancel}
             </button>
             <button type="submit" className="wm-btn-primary">
@@ -295,64 +327,89 @@ export function UsersPage({ locale, currentUser }: UsersPageProps) {
             </button>
           </div>
         </form>
-      )}
+      </ModalDialog>
 
-      {editingUser && (
-        <form
-          onSubmit={(e) => void handleSaveLocal(e)}
-          className="wm-card border-[#111111] p-6 space-y-5"
-        >
-          <h2 className="m-0 text-base font-semibold text-[#111111]">
-            {m.users.editProfileTitle}:{" "}
-            <span className="font-mono">{editingUser.employeeCode}</span>
-          </h2>
-          <div className="grid gap-4 md:grid-cols-3">
-            <label className="block text-sm">
-              <span className="font-medium text-[#111111]">{m.users.email}</span>
-              <input
-                required
-                type="email"
-                autoComplete="email"
-                autoCorrect="off"
-                autoCapitalize="none"
-                spellCheck={false}
-                value={editEmail}
-                onChange={(e) => setEditEmail(e.target.value)}
-                className="wm-input mt-1.5"
-              />
-            </label>
-            <label className="block text-sm">
-              <span className="font-medium text-[#111111]">{m.users.firstName}</span>
-              <input
-                required
-                value={editFirstName}
-                onChange={(e) => setEditFirstName(e.target.value)}
-                className="wm-input mt-1.5"
-              />
-            </label>
-            <label className="block text-sm">
-              <span className="font-medium text-[#111111]">{m.users.lastName}</span>
-              <input
-                value={editLastName}
-                onChange={(e) => setEditLastName(e.target.value)}
-                className="wm-input mt-1.5"
-              />
-            </label>
-          </div>
-          <div className="flex justify-end gap-2 border-t border-[#EAEAEA] pt-4">
-            <button
-              type="button"
-              onClick={() => setEditingUser(null)}
-              className="wm-btn-secondary"
-            >
-              {m.common.cancel}
-            </button>
-            <button type="submit" className="wm-btn-primary">
-              {m.common.save}
-            </button>
-          </div>
-        </form>
-      )}
+      <ModalDialog
+        open={editingUser !== null}
+        title={
+          editingUser ? (
+            <>
+              {m.users.editProfileTitle}:{" "}
+              <span className="font-mono">{editingUser.employeeCode}</span>
+            </>
+          ) : (
+            m.users.editProfileTitle
+          )
+        }
+        size="md"
+        closeLabel={m.common.close}
+        testId="edit-local-user-modal"
+        onClose={() => {
+          setEditingUser(null);
+          setError(null);
+        }}
+      >
+        {editingUser && (
+          <form onSubmit={(e) => void handleSaveLocal(e)} className="space-y-5">
+            {error && (
+              <div
+                role="alert"
+                className="rounded-md border border-[#F5CFD1] bg-[#FDEBEC] px-4 py-3 text-sm text-[#8F2624]"
+              >
+                {error}
+              </div>
+            )}
+            <div className="grid gap-4 md:grid-cols-2">
+              <label className="block text-sm md:col-span-2">
+                <span className="font-medium text-[#111111]">{m.users.email}</span>
+                <input
+                  required
+                  type="email"
+                  autoComplete="email"
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  value={editEmail}
+                  onChange={(e) => setEditEmail(e.target.value)}
+                  className="wm-input mt-1.5"
+                />
+              </label>
+              <label className="block text-sm">
+                <span className="font-medium text-[#111111]">{m.users.firstName}</span>
+                <input
+                  required
+                  value={editFirstName}
+                  onChange={(e) => setEditFirstName(e.target.value)}
+                  className="wm-input mt-1.5"
+                />
+              </label>
+              <label className="block text-sm">
+                <span className="font-medium text-[#111111]">{m.users.lastName}</span>
+                <input
+                  value={editLastName}
+                  onChange={(e) => setEditLastName(e.target.value)}
+                  className="wm-input mt-1.5"
+                />
+              </label>
+            </div>
+            <div className="flex justify-end gap-2 border-t border-[#EAEAEA] pt-4">
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingUser(null);
+                  setError(null);
+                }}
+                className="wm-btn-secondary"
+              >
+                {m.common.cancel}
+              </button>
+              <button type="submit" className="wm-btn-primary">
+                {m.common.save}
+              </button>
+            </div>
+          </form>
+        )}
+      </ModalDialog>
 
       <div tabIndex={0} role="region" aria-labelledby={headingId} className="wm-table-region">
         <table className="min-w-full divide-y divide-[#EAEAEA] text-sm">

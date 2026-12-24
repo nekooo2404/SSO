@@ -868,4 +868,56 @@ describe("Custom Admin Portal", () => {
       });
     });
   });
+
+  it("Create/register buttons on TenantsPage, AppsPage, and UsersPage open centered <dialog> modals and close cleanly", async () => {
+    const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/api/v1/admin/tenants")) {
+        return Promise.resolve(jsonResponse([SAMPLE_TENANT]));
+      }
+      if (url.includes("/api/v1/admin/apps")) {
+        return Promise.resolve(jsonResponse(SAMPLE_APPS));
+      }
+      if (url.includes("/api/v1/admin/users")) {
+        return Promise.resolve(jsonResponse(SAMPLE_USERS));
+      }
+      return Promise.resolve(jsonResponse([]));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const user = userEvent.setup();
+
+    // 1. TenantsPage -> create-tenant-modal
+    const tView = render(<TenantsPage locale="vi" />);
+    await waitFor(() => expect(screen.getByTestId("open-create-tenant-btn")).toBeEnabled());
+    await user.click(screen.getByTestId("open-create-tenant-btn"));
+    const tenantDialog = screen.getByTestId("create-tenant-modal");
+    expect(tenantDialog.tagName).toBe("DIALOG");
+    expect(tenantDialog).toHaveAttribute("open");
+    await user.click(screen.getByTestId("create-tenant-modal-close"));
+    expect(screen.queryByTestId("create-tenant-modal")).not.toBeInTheDocument();
+    tView.unmount();
+
+    // 2. AppsPage -> register-app-modal
+    const aView = render(<AppsPage locale="vi" currentUser={CURRENT_USER} />);
+    await waitFor(() => expect(screen.getByTestId("open-register-app-btn")).toBeEnabled());
+    await user.click(screen.getByTestId("open-register-app-btn"));
+    const appDialog = screen.getByTestId("register-app-modal");
+    expect(appDialog.tagName).toBe("DIALOG");
+    expect(appDialog).toHaveAttribute("open");
+    await user.click(screen.getByTestId("register-app-modal-close"));
+    expect(screen.queryByTestId("register-app-modal")).not.toBeInTheDocument();
+    aView.unmount();
+
+    // 3. UsersPage -> create-local-user-modal
+    const uView = render(<UsersPage locale="vi" currentUser={CURRENT_USER} />);
+    await waitFor(() => expect(screen.getByTestId("open-create-local-user-btn")).toBeEnabled());
+    await user.click(screen.getByTestId("open-create-local-user-btn"));
+    const userDialog = screen.getByTestId("create-local-user-modal");
+    expect(userDialog.tagName).toBe("DIALOG");
+    expect(userDialog).toHaveAttribute("open");
+    await user.click(screen.getByTestId("create-local-user-modal-close"));
+    expect(screen.queryByTestId("create-local-user-modal")).not.toBeInTheDocument();
+    uView.unmount();
+  });
 });

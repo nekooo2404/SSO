@@ -2,6 +2,7 @@ import { type FormEvent, useCallback, useEffect, useId, useState } from "react";
 import { apiClient } from "../api/client";
 import type { IsolationMode, TenantResponse } from "../api/types";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { ModalDialog } from "../components/ModalDialog";
 import {
   AlertMarkIcon,
   BuildingIcon,
@@ -200,8 +201,13 @@ export function TenantsPage({ locale }: TenantsPageProps) {
           </button>
           <button
             type="button"
-            aria-expanded={showCreate}
-            onClick={() => setShowCreate((prev) => !prev)}
+            aria-haspopup="dialog"
+            data-testid="open-create-tenant-btn"
+            onClick={() => {
+              setError(null);
+              setFeedback(null);
+              setShowCreate(true);
+            }}
             className="wm-btn-primary"
           >
             <PlusMarkIcon className="h-4 w-4" />
@@ -210,7 +216,7 @@ export function TenantsPage({ locale }: TenantsPageProps) {
         </div>
       </div>
 
-      {error && (
+      {error && !showCreate && !editing && (
         <div
           role="alert"
           className="rounded-md border border-[#F5CFD1] bg-[#FDEBEC] px-4 py-3 text-sm text-[#8F2624]"
@@ -227,9 +233,26 @@ export function TenantsPage({ locale }: TenantsPageProps) {
         </div>
       )}
 
-      {showCreate && (
-        <form onSubmit={(e) => void handleCreate(e)} className="wm-card p-6 space-y-5">
-          <h2 className="m-0 text-base font-semibold text-[#111111]">{m.tenants.createTitle}</h2>
+      <ModalDialog
+        open={showCreate}
+        title={m.tenants.createTitle}
+        size="md"
+        closeLabel={m.common.close}
+        testId="create-tenant-modal"
+        onClose={() => {
+          setShowCreate(false);
+          setError(null);
+        }}
+      >
+        <form onSubmit={(e) => void handleCreate(e)} className="space-y-5">
+          {error && (
+            <div
+              role="alert"
+              className="rounded-md border border-[#F5CFD1] bg-[#FDEBEC] px-4 py-3 text-sm text-[#8F2624]"
+            >
+              {error}
+            </div>
+          )}
           <div className="grid gap-4 md:grid-cols-2">
             <label className="block text-sm">
               <span className="font-medium text-[#111111]">{m.tenants.slug}</span>
@@ -300,7 +323,14 @@ export function TenantsPage({ locale }: TenantsPageProps) {
             </label>
           </div>
           <div className="flex justify-end gap-2 border-t border-[#EAEAEA] pt-4">
-            <button type="button" onClick={() => setShowCreate(false)} className="wm-btn-secondary">
+            <button
+              type="button"
+              onClick={() => {
+                setShowCreate(false);
+                setError(null);
+              }}
+              className="wm-btn-secondary"
+            >
               {m.common.cancel}
             </button>
             <button type="submit" className="wm-btn-primary">
@@ -308,75 +338,110 @@ export function TenantsPage({ locale }: TenantsPageProps) {
             </button>
           </div>
         </form>
-      )}
+      </ModalDialog>
 
-      {editing && (
-        <form onSubmit={(e) => void handleSaveEdit(e)} className="wm-card border-[#111111] p-6 space-y-5">
-          <h2 className="m-0 text-base font-semibold text-[#111111] tabular-nums">
-            {m.tenants.editButton}: <span className="font-mono">{editing.slug}</span> (v{editing.version})
-          </h2>
-          <div className="grid gap-4 md:grid-cols-2">
-            <label className="block text-sm">
-              <span className="font-medium text-[#111111]">{m.tenants.slug}</span>
-              <input
-                required
-                name="editSlug"
-                data-testid="edit-tenant-slug-input"
-                autoCorrect="off"
-                autoCapitalize="none"
-                spellCheck={false}
-                disabled={editing.status !== "ACTIVE"}
-                value={editSlug}
-                onChange={(e) => setEditSlug(e.target.value)}
-                className="wm-input mt-1.5 font-mono disabled:cursor-not-allowed disabled:bg-[#F5F5F4] disabled:text-[#5F5E5B]"
-              />
-              {editing.status !== "ACTIVE" && (
-                <span className="mt-1 block text-xs text-[#5F5E5B]">
-                  {m.tenants.slugRenameOnlyActiveHint}
-                </span>
-              )}
-            </label>
-            <label className="block text-sm">
-              <span className="font-medium text-[#111111]">{m.tenants.displayName}</span>
-              <input
-                required
-                name="editDisplayName"
-                data-testid="edit-tenant-displayname-input"
-                value={editDisplayName}
-                onChange={(e) => setEditDisplayName(e.target.value)}
-                className="wm-input mt-1.5"
-              />
-            </label>
-            <label className="flex items-center gap-2.5 text-sm font-medium text-[#111111] cursor-pointer md:col-span-2">
-              <input
-                type="checkbox"
-                checked={editLegalHold}
-                onChange={(e) => setEditLegalHold(e.target.checked)}
-                className="h-4 w-4 rounded border-[#D4D3CE]"
-              />
-              {m.common.legalHold}
-            </label>
-          </div>
-          {editing.status === "ACTIVE" && editSlug.trim() !== "" && editSlug.trim() !== editing.slug && (
-            <div
-              role="note"
-              data-testid="edit-tenant-slug-warning"
-              className="flex items-start gap-2.5 rounded-md border border-[#EFE0B2] bg-[#FBF3DB] px-4 py-3 text-xs text-[#7A5100]"
-            >
-              <AlertMarkIcon className="mt-0.5 h-4 w-4 shrink-0" />
-              <span>{m.tenants.slugRenameWarning(editing.slug, editSlug.trim())}</span>
+      <ModalDialog
+        open={editing !== null}
+        title={
+          editing ? (
+            <>
+              {m.tenants.editButton}: <span className="font-mono">{editing.slug}</span> (v
+              {editing.version})
+            </>
+          ) : (
+            m.tenants.editButton
+          )
+        }
+        size="md"
+        closeLabel={m.common.close}
+        testId="edit-tenant-modal"
+        onClose={() => {
+          setEditing(null);
+          setError(null);
+        }}
+      >
+        {editing && (
+          <form onSubmit={(e) => void handleSaveEdit(e)} className="space-y-5">
+            {error && (
+              <div
+                role="alert"
+                className="rounded-md border border-[#F5CFD1] bg-[#FDEBEC] px-4 py-3 text-sm text-[#8F2624]"
+              >
+                {error}
+              </div>
+            )}
+            <div className="grid gap-4 md:grid-cols-2">
+              <label className="block text-sm">
+                <span className="font-medium text-[#111111]">{m.tenants.slug}</span>
+                <input
+                  required
+                  name="editSlug"
+                  data-testid="edit-tenant-slug-input"
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  disabled={editing.status !== "ACTIVE"}
+                  value={editSlug}
+                  onChange={(e) => setEditSlug(e.target.value)}
+                  className="wm-input mt-1.5 font-mono disabled:cursor-not-allowed disabled:bg-[#F5F5F4] disabled:text-[#5F5E5B]"
+                />
+                {editing.status !== "ACTIVE" && (
+                  <span className="mt-1 block text-xs text-[#5F5E5B]">
+                    {m.tenants.slugRenameOnlyActiveHint}
+                  </span>
+                )}
+              </label>
+              <label className="block text-sm">
+                <span className="font-medium text-[#111111]">{m.tenants.displayName}</span>
+                <input
+                  required
+                  name="editDisplayName"
+                  data-testid="edit-tenant-displayname-input"
+                  value={editDisplayName}
+                  onChange={(e) => setEditDisplayName(e.target.value)}
+                  className="wm-input mt-1.5"
+                />
+              </label>
+              <label className="flex items-center gap-2.5 text-sm font-medium text-[#111111] cursor-pointer md:col-span-2">
+                <input
+                  type="checkbox"
+                  checked={editLegalHold}
+                  onChange={(e) => setEditLegalHold(e.target.checked)}
+                  className="h-4 w-4 rounded border-[#D4D3CE]"
+                />
+                {m.common.legalHold}
+              </label>
             </div>
-          )}
-          <div className="flex justify-end gap-2 border-t border-[#EAEAEA] pt-4">
-            <button type="button" onClick={() => setEditing(null)} className="wm-btn-secondary">
-              {m.common.cancel}
-            </button>
-            <button type="submit" data-testid="save-tenant-edit-btn" className="wm-btn-primary">
-              {m.common.save}
-            </button>
-          </div>
-        </form>
-      )}
+            {editing.status === "ACTIVE" &&
+              editSlug.trim() !== "" &&
+              editSlug.trim() !== editing.slug && (
+                <div
+                  role="note"
+                  data-testid="edit-tenant-slug-warning"
+                  className="flex items-start gap-2.5 rounded-md border border-[#EFE0B2] bg-[#FBF3DB] px-4 py-3 text-xs text-[#7A5100]"
+                >
+                  <AlertMarkIcon className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>{m.tenants.slugRenameWarning(editing.slug, editSlug.trim())}</span>
+                </div>
+              )}
+            <div className="flex justify-end gap-2 border-t border-[#EAEAEA] pt-4">
+              <button
+                type="button"
+                onClick={() => {
+                  setEditing(null);
+                  setError(null);
+                }}
+                className="wm-btn-secondary"
+              >
+                {m.common.cancel}
+              </button>
+              <button type="submit" data-testid="save-tenant-edit-btn" className="wm-btn-primary">
+                {m.common.save}
+              </button>
+            </div>
+          </form>
+        )}
+      </ModalDialog>
 
       <div tabIndex={0} role="region" aria-labelledby={headingId} className="wm-table-region">
         <table className="min-w-full divide-y divide-[#EAEAEA] text-sm">
