@@ -1,0 +1,31 @@
+# Caddy site block for infra-caddy-1 on qtsserver (192.168.1.101 / WireGuard 10.0.0.2)
+# Receives TCP:80/443 via iptables PREROUTING DNAT from gateway 103.75.185.136 (10.0.0.1)
+sso.qtsgroup.vn {
+	@blocked path /actuator /actuator/* /metrics /metrics/*
+	respond @blocked 403
+
+	@keycloak path /realms/* /resources/* /js/* /admin /admin/*
+	handle @keycloak {
+		reverse_proxy https://sso-nginx:8443 {
+			transport http {
+				tls_insecure_skip_verify
+			}
+			header_up Host sso.qtsgroup.vn
+			header_up X-Forwarded-Proto https
+			header_up X-Forwarded-Host sso.qtsgroup.vn
+			header_up X-Forwarded-Port 443
+		}
+	}
+
+	handle {
+		reverse_proxy https://sso-nginx:8444 {
+			transport http {
+				tls_insecure_skip_verify
+			}
+			header_up Host sso.qtsgroup.vn
+			header_up X-Forwarded-Proto https
+			header_up X-Forwarded-Host sso.qtsgroup.vn
+			header_up X-Forwarded-Port 443
+		}
+	}
+}

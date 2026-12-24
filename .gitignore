@@ -22,6 +22,10 @@ pnpm-debug.log*
 .env
 .env.local
 .env.*.local
+.env.deploy
+.env.deploy.local
+infra/deploy/.env.deploy
+infra/deploy/.env.deploy.local
 infra/docker/certs/*.key
 infra/docker/certs/*.crt
 infra/docker/certs/*.pem

@@ -1,0 +1,18 @@
+# Optional OpenSSH ProxyJump configuration
+# Copy into ~/.ssh/config or run: ssh -F infra/deploy/ssh_config.example qtsserver-sso
+
+Host sso-jump-103
+    HostName 103.75.185.136
+    Port 24700
+    User root
+    ServerAliveInterval 30
+    ServerAliveCountMax 3
+
+# Reaches LAN server 192.168.1.101 via WireGuard tunnel peer 10.0.0.2 on gateway 103.75.185.136
+Host qtsserver-sso
+    HostName 10.0.0.2
+    Port 22
+    User dev
+    ProxyJump sso-jump-103
+    ServerAliveInterval 30
+    ServerAliveCountMax 3
