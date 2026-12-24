@@ -1,4 +1,4 @@
-# Caddy site block for public WireGuard gateway 103.75.185.136 (10.0.0.1)
+# Caddy site blocks for public WireGuard gateway 103.75.185.136 (10.0.0.1)
 # Mirrors infra-caddy-1 for UDP:443 (HTTP/3 QUIC) traffic that is not TCP-DNATed to 10.0.0.2
 sso.qtsgroup.vn {
 	@blocked path /actuator /actuator/* /metrics /metrics/*
@@ -27,5 +27,20 @@ sso.qtsgroup.vn {
 			header_up X-Forwarded-Host sso.qtsgroup.vn
 			header_up X-Forwarded-Port 443
 		}
+	}
+}
+
+# QSystem (qtsserver 192.168.1.101 via WireGuard 10.0.0.2 - HTTP/3 UDP:443 mirror)
+# Preserves public Host and TLS SNI so OIDC login/callback redirects never fall back to a stale LAN IP.
+qsystem.is-local.org {
+	reverse_proxy https://10.0.0.2:443 {
+		transport http {
+			tls_insecure_skip_verify
+			tls_server_name qsystem.is-local.org
+		}
+		header_up Host qsystem.is-local.org
+		header_up X-Forwarded-Proto https
+		header_up X-Forwarded-Host qsystem.is-local.org
+		header_up X-Forwarded-Port 443
 	}
 }
