@@ -92,16 +92,18 @@ export function Template({
         {/* Top bar: Official QTS Brand + Theme + Language switcher */}
         <div className="mb-5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#091423] border border-[#1E3350] overflow-hidden">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center">
               {!logoFailed ? (
                 <img
                   src={qtsLogo}
                   alt="QTS"
-                  className="h-7 w-7 object-contain"
+                  className="h-9 w-9 object-contain"
                   onError={() => setLogoFailed(true)}
                 />
               ) : (
-                <span className="text-sm font-semibold text-[#618DC9]">Q</span>
+                <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#091423] text-sm font-semibold text-[#618DC9]">
+                  Q
+                </span>
               )}
             </div>
             <div className="min-w-0">
