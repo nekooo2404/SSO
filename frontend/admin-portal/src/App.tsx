@@ -444,11 +444,11 @@ export function App() {
                     placeholder={m.app.loginCompanyIdPlaceholder}
                     className="wm-input h-11 px-3.5 text-[0.9375rem] font-mono"
                   />
-                  <p className="mt-2 mb-0 text-xs leading-relaxed text-[var(--text-muted)]">
-                    {wasRemembered && hasCompanyId
-                      ? m.app.loginCompanyIdRemembered
-                      : m.app.loginCompanyIdHint}
-                  </p>
+                  {wasRemembered && hasCompanyId && (
+                    <p className="mt-2 mb-0 text-xs leading-relaxed text-[var(--text-muted)]">
+                      {m.app.loginCompanyIdRemembered}
+                    </p>
+                  )}
                 </div>
 
                 <button

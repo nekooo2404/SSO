@@ -23,7 +23,6 @@ export interface Messages {
     loginBrandDescription: string;
     loginCompanyIdLabel: string;
     loginCompanyIdPlaceholder: string;
-    loginCompanyIdHint: string;
     loginCompanyIdRemembered: string;
     loginCompanyIdClear: string;
     loginPrimaryButton: string;
@@ -269,7 +268,6 @@ export const messages: Record<Locale, Messages> = {
         "Truy cập tập trung vào quản trị đơn vị và các ứng dụng nội bộ bằng phiên đăng nhập an toàn, đồng nhất.",
       loginCompanyIdLabel: "ID công ty",
       loginCompanyIdPlaceholder: "Ví dụ: dv-1001",
-      loginCompanyIdHint: "Tự động lưu trên trình duyệt này cho các lần đăng nhập tiếp theo.",
       loginCompanyIdRemembered: "Đã điền sẵn từ lần đăng nhập trước.",
       loginCompanyIdClear: "Xóa",
       loginPrimaryButton: "Đăng nhập quản trị QTS",
@@ -528,7 +526,6 @@ export const messages: Record<Locale, Messages> = {
         "Reach unit administration and connected applications through a single secure sign-in session.",
       loginCompanyIdLabel: "Company ID",
       loginCompanyIdPlaceholder: "e.g. dv-1001",
-      loginCompanyIdHint: "Remembered automatically in this browser for future sign-ins.",
       loginCompanyIdRemembered: "Filled automatically from your last sign-in.",
       loginCompanyIdClear: "Clear",
       loginPrimaryButton: "Sign in as QTS Admin",
