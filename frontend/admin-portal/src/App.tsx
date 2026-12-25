@@ -1,20 +1,24 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { ApiError, apiClient } from "./api/client";
-import type { AdminMeResponse } from "./api/types";
+import type { AdminMeResponse, PublicTenantOption } from "./api/types";
 import {
   AlertMarkIcon,
   AppGridIcon,
   ApprovalCheckIcon,
   BuildingIcon,
+  CheckMarkIcon,
   CloseMarkIcon,
   DirectoryUsersIcon,
   GlobeMarkIcon,
   LedgerScrollIcon,
   LogoutDoorIcon,
   MenuLinesIcon,
+  MoonIcon,
   OverviewIcon,
-  ShieldMarkIcon
+  SunIcon
 } from "./components/Icons";
+import { QtsBrandMark } from "./components/QtsBrandMark";
+import { roleLabel } from "./components/statusStyles";
 import { messages, type Locale } from "./i18n/messages";
 import { ApprovalsPage } from "./pages/ApprovalsPage";
 import { AppsPage } from "./pages/AppsPage";
@@ -41,8 +45,7 @@ const VALID_NAV_KEYS: readonly NavKey[] = [
 ];
 
 type SessionStatus = "loading" | "authenticated" | "unauthenticated" | "error";
-
-const TENANT_SLUG_REGEX = /^[a-z0-9][a-z0-9-]{1,48}$/;
+type ThemeMode = "light" | "dark";
 
 export function extractRealmSlugFromIssuer(issuer?: string | null): string {
   if (!issuer) {
@@ -62,19 +65,29 @@ function readNavFromHash(): NavKey {
 
 export function App() {
   const [locale, setLocale] = useState<Locale>("vi");
+  const [theme, setTheme] = useState<ThemeMode>("light");
   const [activeNav, setActiveNav] = useState<NavKey>(() => readNavFromHash());
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [currentUser, setCurrentUser] = useState<AdminMeResponse | null>(null);
   const [sessionStatus, setSessionStatus] = useState<SessionStatus>("loading");
   const [sessionError, setSessionError] = useState<string | null>(null);
   const [stepUpMaxAge, setStepUpMaxAge] = useState<number | null>(null);
-  const [tenantSlugInput, setTenantSlugInput] = useState("");
-  const [tenantSlugError, setTenantSlugError] = useState<string | null>(null);
+
+  const [publicTenants, setPublicTenants] = useState<PublicTenantOption[]>([]);
+  const [selectedWorkspace, setSelectedWorkspace] = useState("platform");
+
   const [authErrorFromUrl] = useState(() => {
     if (typeof window === "undefined") {
       return false;
     }
     return new URLSearchParams(window.location.search).get("auth_error") === "1";
+  });
+
+  const [loggedOutFromUrl] = useState(() => {
+    if (typeof window === "undefined") {
+      return false;
+    }
+    return new URLSearchParams(window.location.search).get("logged_out") === "1";
   });
 
   const m = messages[locale];
@@ -84,6 +97,12 @@ export function App() {
       document.documentElement.lang = locale;
     }
   }, [locale]);
+
+  useEffect(() => {
+    if (typeof document !== "undefined") {
+      document.documentElement.setAttribute("data-theme", theme);
+    }
+  }, [theme]);
 
   useEffect(() => {
     if (typeof window === "undefined") {
@@ -143,6 +162,26 @@ export function App() {
     };
   }, []);
 
+  useEffect(() => {
+    if (sessionStatus !== "unauthenticated") {
+      return;
+    }
+    let active = true;
+    apiClient
+      .listPublicTenants()
+      .then((list) => {
+        if (active && Array.isArray(list)) {
+          setPublicTenants(list);
+        }
+      })
+      .catch(() => {
+        // Optional workspace selector falls back to central QTS login
+      });
+    return () => {
+      active = false;
+    };
+  }, [sessionStatus]);
+
   function navigateTo(url: string) {
     if (typeof window !== "undefined") {
       window.location.assign(url);
@@ -155,24 +194,20 @@ export function App() {
     navigateTo(`/oauth2/authorization/${encodeURIComponent(realmSlug)}?max_age=${maxAge}`);
   }
 
-  function handlePlatformLogin() {
-    navigateTo("/oauth2/authorization/platform");
-  }
-
-  function handleTenantLogin(e: FormEvent) {
+  function handleUnifiedLogin(e: FormEvent) {
     e.preventDefault();
-    const normalized = tenantSlugInput.trim().toLowerCase();
-    if (!TENANT_SLUG_REGEX.test(normalized)) {
-      setTenantSlugError(m.app.loginTenantInvalid);
-      return;
-    }
-    setTenantSlugError(null);
-    navigateTo(`/oauth2/authorization/${encodeURIComponent(normalized)}`);
+    const target = selectedWorkspace || "platform";
+    const promptSuffix = loggedOutFromUrl ? "?prompt=login" : "";
+    navigateTo(`/oauth2/authorization/${encodeURIComponent(target)}${promptSuffix}`);
   }
 
   async function handleLogout() {
+    let ssoLogoutUrl: string | null = null;
     try {
-      await apiClient.logout();
+      const res = await apiClient.logout();
+      if (res && typeof res.ssoLogoutUrl === "string" && res.ssoLogoutUrl.trim() !== "") {
+        ssoLogoutUrl = res.ssoLogoutUrl.trim();
+      }
     } catch {
       // Clear local session view even if session already expired
     } finally {
@@ -181,6 +216,9 @@ export function App() {
       setSessionStatus("unauthenticated");
       setSessionError(null);
       setMobileNavOpen(false);
+    }
+    if (ssoLogoutUrl) {
+      navigateTo(ssoLogoutUrl);
     }
   }
 
@@ -209,15 +247,13 @@ export function App() {
     {
       id: "governance",
       heading: m.app.navGovernanceGroup,
-      items: [
-        { key: "audit", label: m.nav.auditDlq, icon: LedgerScrollIcon }
-      ]
+      items: [{ key: "audit", label: m.nav.auditDlq, icon: LedgerScrollIcon }]
     }
   ];
 
   const headerBar = (
-    <header className="sticky top-0 z-30 border-b border-[#EAEAEA] bg-[#FFFFFF]/95 backdrop-blur-xs text-[#111111]">
-      <div className="mx-auto flex max-w-[1400px] items-center justify-between gap-3 px-4 py-3 sm:px-6">
+    <header className="qts-header sticky top-0 z-30 h-14">
+      <div className="mx-auto flex h-full max-w-[1440px] items-center justify-between gap-3 px-4 sm:px-6">
         <div className="flex min-w-0 items-center gap-3">
           {currentUser && (
             <button
@@ -225,49 +261,45 @@ export function App() {
               onClick={() => setMobileNavOpen((prev) => !prev)}
               aria-label={m.app.toggleNavigation}
               aria-expanded={mobileNavOpen}
-              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-[#EAEAEA] bg-[#FFFFFF] text-[#111111] hover:bg-[#F2F1ED] lg:hidden cursor-pointer"
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-primary)] hover:bg-[var(--surface-hover)] lg:hidden cursor-pointer"
             >
               {mobileNavOpen ? <CloseMarkIcon className="h-4 w-4" /> : <MenuLinesIcon className="h-4 w-4" />}
             </button>
           )}
 
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-[#EAEAEA] bg-[#F7F6F3] text-[#111111]">
-            <ShieldMarkIcon className="h-4 w-4" />
-          </div>
+          <QtsBrandMark size={32} />
           <div className="min-w-0">
-            <div className="truncate text-sm font-semibold leading-tight text-[#111111]">
+            <div className="truncate text-sm font-semibold leading-tight text-[var(--text-primary)]">
               {m.app.brandTitle}
             </div>
-            <div className="truncate text-xs text-[#5F5E5B]">{m.app.brandSubtitle}</div>
+            <div className="truncate text-xs text-[var(--text-secondary)]">
+              {m.app.brandSubtitle}
+            </div>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-end gap-2">
+        <div className="flex items-center justify-end gap-2">
           {currentUser && (
             <>
               <div
                 data-testid="session-badge"
-                className="flex items-center gap-2 rounded-md border border-[#EAEAEA] bg-[#F7F6F3] px-2.5 py-1.5 text-xs"
+                className="hidden sm:flex items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-2.5 py-1 text-xs"
               >
-                <span className="wm-pill border border-[#C2E2F7] bg-[#E1F3FE] text-[#185882] font-mono">
-                  {currentUser.role}
+                <span className="wm-dot wm-dot-blue" aria-hidden="true" />
+                <span className="font-medium text-[var(--text-primary)]">
+                  {roleLabel(currentUser.role, locale)}
                 </span>
-                <span className="hidden text-[#2F3437] sm:inline">
-                  {currentUser.global
-                    ? m.app.globalScope
-                    : `${m.app.tenantScope}: ${currentUser.tenantId ?? "—"}`}
-                </span>
-                <span className="hidden text-[#5F5E5B] md:inline">
-                  ({currentUser.email ?? currentUser.subject})
+                <span className="hidden text-[var(--text-secondary)] md:inline">
+                  · {currentUser.email ?? currentUser.subject}
                 </span>
               </div>
               <button
                 type="button"
                 data-testid="logout-btn"
                 onClick={() => void handleLogout()}
-                className="wm-btn-secondary py-1.5 px-3 text-xs"
+                className="wm-btn-secondary h-8 px-3 text-xs"
               >
-                <LogoutDoorIcon className="h-3.5 w-3.5 text-[#5F5E5B]" />
+                <LogoutDoorIcon className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
                 {m.app.logout}
               </button>
             </>
@@ -275,11 +307,31 @@ export function App() {
 
           <button
             type="button"
+            data-testid="theme-switcher"
+            aria-label={m.app.themeToggleLabel}
+            onClick={() => setTheme((prev) => (prev === "light" ? "dark" : "light"))}
+            className="wm-btn-secondary h-8 px-2.5 text-xs"
+          >
+            {theme === "light" ? (
+              <>
+                <MoonIcon className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+                <span className="hidden sm:inline">{m.app.darkTheme}</span>
+              </>
+            ) : (
+              <>
+                <SunIcon className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+                <span className="hidden sm:inline">{m.app.lightTheme}</span>
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
             data-testid="locale-switcher"
             onClick={() => setLocale((prev) => (prev === "vi" ? "en" : "vi"))}
-            className="wm-btn-secondary py-1.5 px-2.5 text-xs font-semibold"
+            className="wm-btn-secondary h-8 px-2.5 text-xs font-medium"
           >
-            <GlobeMarkIcon className="h-3.5 w-3.5 text-[#5F5E5B]" />
+            <GlobeMarkIcon className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
             {m.app.switchLang}
           </button>
         </div>
@@ -289,17 +341,17 @@ export function App() {
 
   if (sessionStatus === "loading") {
     return (
-      <div className="min-h-screen bg-[#F7F6F3] text-[#2F3437] flex flex-col">
+      <div className="qts-canvas min-h-screen flex flex-col">
         {headerBar}
-        <main className="mx-auto flex w-full max-w-[1400px] flex-1 flex-col gap-8 px-4 py-8 sm:px-6 lg:flex-row">
-          <div className="hidden w-56 shrink-0 space-y-2 lg:block">
-            <div className="wm-skeleton h-8 w-full" />
-            <div className="wm-skeleton h-8 w-full" />
-            <div className="wm-skeleton h-8 w-full" />
-            <div className="wm-skeleton h-8 w-4/5" />
+        <main className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col gap-8 px-4 py-8 sm:px-6 lg:flex-row">
+          <div className="hidden w-60 shrink-0 space-y-2 lg:block">
+            <div className="wm-skeleton h-9 w-full" />
+            <div className="wm-skeleton h-9 w-full" />
+            <div className="wm-skeleton h-9 w-full" />
+            <div className="wm-skeleton h-9 w-4/5" />
           </div>
           <div className="flex-1 space-y-6">
-            <p className="m-0 text-sm text-[#5F5E5B]" role="status">
+            <p className="m-0 text-sm text-[var(--text-secondary)]" role="status">
               {m.app.loadingSession}
             </p>
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -317,96 +369,83 @@ export function App() {
 
   if (sessionStatus === "unauthenticated") {
     return (
-      <div className="min-h-screen bg-[#F7F6F3] text-[#2F3437] flex flex-col">
+      <div className="qts-canvas min-h-screen flex flex-col">
         {headerBar}
         <main className="flex flex-1 items-center justify-center px-4 py-12 sm:px-6">
           <section
             data-testid="login-view"
-            className="wm-enter w-full max-w-[460px] rounded-[10px] border border-[#EAEAEA] bg-[#FFFFFF] p-6 sm:p-8"
+            className="wm-enter wm-card w-full max-w-[440px] p-6 sm:p-8"
           >
-            <div className="border-b border-[#EAEAEA] pb-5">
-              <h1 className="font-editorial m-0 text-2xl font-semibold text-[#111111]">
+            <div className="flex flex-col items-center text-center border-b border-[var(--border-subtle)] pb-6">
+              <QtsBrandMark size={52} className="mb-4" />
+              <h1 className="font-editorial m-0 text-2xl font-semibold text-[var(--text-primary)]">
                 {m.app.loginTitle}
               </h1>
-              <p className="mt-1.5 mb-0 text-sm leading-relaxed text-[#5F5E5B]">
+              <p className="mt-2 mb-0 text-sm leading-relaxed text-[var(--text-secondary)]">
                 {m.app.loginSubtitle}
               </p>
             </div>
+
+            {loggedOutFromUrl && !authErrorFromUrl && (
+              <div
+                role="status"
+                data-testid="login-logged-out-notice"
+                className="wm-alert-success mt-5 flex items-start gap-2.5 px-3.5 py-2.5 text-xs"
+              >
+                <CheckMarkIcon className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{m.app.loginLoggedOutNotice}</span>
+              </div>
+            )}
 
             {authErrorFromUrl && (
               <div
                 role="alert"
                 data-testid="login-auth-error"
-                className="mt-5 rounded-md border border-[#F5CFD1] bg-[#FDEBEC] px-3.5 py-2.5 text-xs text-[#8F2624]"
+                className="wm-alert-error mt-5 px-3.5 py-2.5 text-xs"
               >
                 {m.app.loginAuthError}
               </div>
             )}
 
-            <button
-              type="button"
-              data-testid="login-platform-btn"
-              onClick={handlePlatformLogin}
-              className="wm-btn-primary mt-6 w-full py-2.5"
-            >
-              <ShieldMarkIcon className="h-4 w-4" />
-              {m.app.loginPlatformButton}
-            </button>
-
-            <div className="my-6 flex items-center gap-3 text-xs text-[#5F5E5B]">
-              <div className="h-px flex-1 bg-[#EAEAEA]" />
-              <span>{m.app.loginDivider}</span>
-              <div className="h-px flex-1 bg-[#EAEAEA]" />
-            </div>
-
-            <form onSubmit={handleTenantLogin} className="space-y-4" noValidate>
-              <div>
-                <label
-                  htmlFor="tenant-slug-input"
-                  className="mb-1.5 block text-xs font-medium text-[#111111]"
-                >
-                  {m.app.loginTenantLabel}
-                </label>
-                <input
-                  id="tenant-slug-input"
-                  name="tenantSlug"
-                  data-testid="tenant-slug-input"
-                  type="text"
-                  autoComplete="organization"
-                  autoCorrect="off"
-                  autoCapitalize="none"
-                  spellCheck={false}
-                  aria-invalid={tenantSlugError ? "true" : undefined}
-                  aria-describedby={tenantSlugError ? "tenant-slug-error" : undefined}
-                  value={tenantSlugInput}
-                  onChange={(e) => {
-                    setTenantSlugInput(e.target.value);
-                    if (tenantSlugError) {
-                      setTenantSlugError(null);
-                    }
-                  }}
-                  placeholder={m.app.loginTenantPlaceholder}
-                  className="wm-input font-mono"
-                />
-                {tenantSlugError && (
-                  <p
-                    id="tenant-slug-error"
-                    role="alert"
-                    className="mt-1.5 text-xs text-[#8F2624]"
+            <form onSubmit={handleUnifiedLogin} className="mt-6 space-y-4">
+              {publicTenants.length > 0 && (
+                <div>
+                  <label
+                    htmlFor="login-workspace-select"
+                    className="mb-1.5 block text-xs font-medium text-[var(--text-primary)]"
                   >
-                    {tenantSlugError}
-                  </p>
-                )}
-              </div>
+                    {m.app.loginWorkspaceLabel}
+                  </label>
+                  <select
+                    id="login-workspace-select"
+                    name="workspace"
+                    data-testid="login-workspace-select"
+                    value={selectedWorkspace}
+                    onChange={(e) => setSelectedWorkspace(e.target.value)}
+                    className="wm-input"
+                  >
+                    <option value="platform">{m.app.loginCentralWorkspace}</option>
+                    {publicTenants.map((tenant) => (
+                      <option key={tenant.id} value={tenant.unitCode}>
+                        {tenant.displayName} ({tenant.unitCode})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
               <button
                 type="submit"
-                data-testid="login-tenant-btn"
-                className="wm-btn-secondary w-full py-2.5"
+                data-testid="login-platform-btn"
+                className="wm-btn-primary w-full py-2.5"
               >
-                <BuildingIcon className="h-4 w-4 text-[#5F5E5B]" />
-                {m.app.loginTenantButton}
+                {m.app.loginPrimaryButton}
               </button>
             </form>
+
+            <p className="mt-6 mb-0 text-center text-xs text-[var(--text-muted)]">
+              {m.app.loginFooterHint}
+            </p>
           </section>
         </main>
       </div>
@@ -414,7 +453,7 @@ export function App() {
   }
 
   return (
-    <div className="min-h-screen bg-[#F7F6F3] text-[#2F3437] flex flex-col">
+    <div className="qts-canvas min-h-screen flex flex-col">
       {headerBar}
 
       {/* Step-Up MFA Re-Authentication Banner */}
@@ -422,14 +461,16 @@ export function App() {
         <div
           role="alert"
           data-testid="step-up-banner"
-          className="border-b border-[#EFE0B2] bg-[#FBF3DB] px-4 py-3 text-[#7A5100]"
+          className="border-b border-[var(--sem-amber-border)] bg-[var(--sem-amber-bg)] px-4 py-3 text-[var(--sem-amber-text)]"
         >
-          <div className="mx-auto flex max-w-[1400px] flex-wrap items-center justify-between gap-3">
+          <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3">
             <div className="flex items-start gap-2.5">
-              <AlertMarkIcon className="mt-0.5 h-5 w-5 shrink-0 text-[#7A5100]" />
+              <AlertMarkIcon className="mt-0.5 h-4 w-4 shrink-0" />
               <div>
-                <div className="text-sm font-semibold text-[#111111]">{m.app.stepUpTitle}</div>
-                <p className="m-0 text-xs text-[#7A5100] tabular-nums">
+                <div className="text-sm font-semibold text-[var(--text-primary)]">
+                  {m.app.stepUpTitle}
+                </div>
+                <p className="m-0 text-xs tabular-nums">
                   {m.app.stepUpDescription(stepUpMaxAge)}
                 </p>
               </div>
@@ -439,14 +480,14 @@ export function App() {
                 type="button"
                 data-testid="step-up-reauth-btn"
                 onClick={handleStepUpReauth}
-                className="wm-btn-primary py-1.5 px-3.5 text-xs"
+                className="wm-btn-primary h-8 px-3.5 text-xs"
               >
                 {m.app.stepUpReauthButton}
               </button>
               <button
                 type="button"
                 onClick={() => setStepUpMaxAge(null)}
-                className="wm-btn-secondary py-1.5 px-3 text-xs"
+                className="wm-btn-secondary h-8 px-3 text-xs"
               >
                 {m.app.dismiss}
               </button>
@@ -458,27 +499,27 @@ export function App() {
       {sessionError && (
         <div
           role="alert"
-          className="border-b border-[#F5CFD1] bg-[#FDEBEC] px-4 py-2.5 text-xs text-[#8F2624]"
+          className="border-b border-[var(--sem-red-border)] bg-[var(--sem-red-bg)] px-4 py-2.5 text-xs text-[var(--sem-red-text)]"
         >
-          <div className="mx-auto max-w-[1400px]">
+          <div className="mx-auto max-w-[1440px]">
             {sessionError === "SESSION_ERROR" ? m.app.sessionError : sessionError}
           </div>
         </div>
       )}
 
-      {/* Main Workspace Layout: quiet left navigation rail + crisp content column */}
-      <div className="mx-auto flex w-full max-w-[1400px] flex-1 flex-col gap-8 px-4 py-7 sm:px-6 lg:flex-row">
-        <aside className={`${mobileNavOpen ? "block" : "hidden"} w-full shrink-0 lg:block lg:w-56`}>
+      {/* Main Workspace Layout: 240px navigation rail + clean fluid content */}
+      <div className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col gap-6 px-4 py-6 sm:px-6 lg:flex-row lg:gap-8">
+        <aside className={`${mobileNavOpen ? "block" : "hidden"} w-full shrink-0 lg:block lg:w-60`}>
           <nav
             aria-label="Primary navigation"
             className="space-y-5 lg:sticky lg:top-[4.75rem]"
           >
             {navGroups.map((group) => (
-              <div key={group.id} className="space-y-1">
-                <div className="px-2.5 text-[11px] font-medium text-[#5F5E5B]">
+              <div key={group.id} className="space-y-1.5">
+                <div className="px-3 text-xs font-medium text-[var(--text-muted)]">
                   {group.heading}
                 </div>
-                <ul className="m-0 list-none space-y-0.5 p-0">
+                <ul className="m-0 list-none space-y-1 p-0">
                   {group.items.map(({ key, label, icon: Icon }) => {
                     const isActive = activeNav === key;
                     return (
@@ -491,15 +532,15 @@ export function App() {
                             e.preventDefault();
                             selectNav(key);
                           }}
-                          className={`flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-sm transition-colors no-underline ${
+                          className={`flex h-9 w-full items-center gap-2.5 rounded-lg px-3 text-sm transition-colors no-underline ${
                             isActive
-                              ? "bg-[#111111] font-medium text-[#FFFFFF]"
-                              : "font-normal text-[#2F3437] hover:bg-[#EAE9E4] hover:text-[#111111]"
+                              ? "bg-[var(--accent-soft-bg)] font-medium text-[var(--accent-soft-text)] border border-[var(--accent-soft-border)]"
+                              : "border border-transparent font-normal text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
                           }`}
                         >
                           <Icon
                             className={`h-4 w-4 shrink-0 ${
-                              isActive ? "text-[#FFFFFF]" : "text-[#5F5E5B]"
+                              isActive ? "text-[var(--accent-primary)]" : "text-[var(--text-muted)]"
                             }`}
                           />
                           <span className="truncate">{label}</span>
@@ -513,7 +554,7 @@ export function App() {
           </nav>
         </aside>
 
-        <main className="min-w-0 flex-1 max-w-[1080px]">
+        <main className="min-w-0 flex-1 max-w-[1120px]">
           {activeNav === "dashboard" && (
             <DashboardPage locale={locale} onNavigate={selectNav} />
           )}

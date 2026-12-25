@@ -7,6 +7,9 @@ export interface Messages {
     globalScope: string;
     tenantScope: string;
     switchLang: string;
+    lightTheme: string;
+    darkTheme: string;
+    themeToggleLabel: string;
     loadingSession: string;
     sessionError: string;
     stepUpTitle: string;
@@ -16,18 +19,12 @@ export interface Messages {
     logout: string;
     loginTitle: string;
     loginSubtitle: string;
-    loginPlatformButton: string;
-    loginDivider: string;
-    loginTenantLabel: string;
-    loginTenantPlaceholder: string;
-    loginTenantButton: string;
-    loginTenantInvalid: string;
+    loginWorkspaceLabel: string;
+    loginCentralWorkspace: string;
+    loginPrimaryButton: string;
+    loginLoggedOutNotice: string;
     loginAuthError: string;
-    loginSecurityNote: string;
-    loginPostureTitle: string;
-    loginPostureOidc: string;
-    loginPostureSod: string;
-    loginPostureMfa: string;
+    loginFooterHint: string;
     navCoreGroup: string;
     navDirectoryGroup: string;
     navGovernanceGroup: string;
@@ -59,6 +56,7 @@ export interface Messages {
     filterByTenant: string;
     noData: string;
     legalHold: string;
+    legalHoldHint: string;
     yes: string;
     no: string;
   };
@@ -84,7 +82,11 @@ export interface Messages {
     subtitle: string;
     createButton: string;
     createTitle: string;
-    slug: string;
+    unitId: string;
+    unitIdAutoNote: string;
+    unitIdOptionalLabel: string;
+    unitIdOptionalPlaceholder: string;
+    advancedSection: string;
     displayName: string;
     isolationMode: string;
     initialAdminUsername: string;
@@ -92,16 +94,16 @@ export interface Messages {
     editButton: string;
     slugInvalid: string;
     slugRenameOnlyActiveHint: string;
-    slugRenameWarning: (oldSlug: string, newSlug: string) => string;
+    slugRenameWarning: (oldId: string, newId: string) => string;
     confirmRenameSlugTitle: string;
-    confirmRenameSlugBody: (oldSlug: string, newSlug: string) => string;
+    confirmRenameSlugBody: (oldId: string, newId: string) => string;
     confirmRenameSlugButton: string;
     decommissionButton: string;
     finalizeDecommissionButton: string;
     confirmDecommissionTitle: string;
-    confirmDecommissionBody: (slug: string) => string;
+    confirmDecommissionBody: (name: string) => string;
     confirmFinalizeTitle: string;
-    confirmFinalizeBody: (slug: string) => string;
+    confirmFinalizeBody: (name: string) => string;
     approvalCreated: string;
     updatedSuccess: string;
     decommissionRequested: string;
@@ -127,6 +129,7 @@ export interface Messages {
     healthPath: string;
     probeExemptNa: string;
     sharedVipApproved: string;
+    advancedNetworkSection: string;
     finalizeRegistration: string;
     promotePilot: string;
     activate: string;
@@ -234,52 +237,48 @@ export interface Messages {
 export const messages: Record<Locale, Messages> = {
   vi: {
     app: {
-      brandTitle: "Enterprise SSO",
-      brandSubtitle: "Cổng Quản Trị Định Danh",
+      brandTitle: "QTS SSO",
+      brandSubtitle: "Quản lý tài khoản & đăng nhập",
       globalScope: "Toàn hệ thống",
-      tenantScope: "Tenant",
+      tenantScope: "Đơn vị",
       switchLang: "EN",
-      loadingSession: "Đang tải phiên quản trị...",
-      sessionError: "Không thể xác thực phiên quản trị. Kiểm tra kết nối BFF.",
-      stepUpTitle: "Yêu cầu xác thực lại MFA (Step-Up)",
+      lightTheme: "Sáng",
+      darkTheme: "Tối",
+      themeToggleLabel: "Chuyển giao diện Sáng / Tối",
+      loadingSession: "Đang kiểm tra phiên đăng nhập",
+      sessionError: "Không thể kết nối máy chủ xác thực. Vui lòng thử tải lại trang.",
+      stepUpTitle: "Cần xác nhận lại bảo mật",
       stepUpDescription: (maxAge) =>
-        `Thao tác nhạy cảm yêu cầu phiên MFA được xác thực trong vòng ${maxAge} giây (${Math.round(
+        `Thao tác quan trọng này yêu cầu bạn vừa xác thực trong vòng ${Math.round(
           maxAge / 60
-        )} phút). Vui lòng xác thực lại để tiếp tục.`,
-      stepUpReauthButton: "Xác thực lại MFA",
+        )} phút gần nhất (${maxAge} giây). Vui lòng xác nhận lại để tiếp tục.`,
+      stepUpReauthButton: "Xác nhận lại ngay",
       dismiss: "Đóng",
       logout: "Đăng xuất",
-      loginTitle: "Đăng nhập Cổng Quản Trị SSO",
-      loginSubtitle: "Chọn phạm vi quản trị để tiếp tục.",
-      loginPlatformButton: "Đăng nhập Global Admin (Platform)",
-      loginDivider: "hoặc đăng nhập quản trị đơn vị",
-      loginTenantLabel: "Mã đơn vị (Tenant Slug)",
-      loginTenantPlaceholder: "Ví dụ: cty-b",
-      loginTenantButton: "Đăng nhập Tenant Admin",
-      loginTenantInvalid: "Mã đơn vị chỉ gồm chữ thường, số và dấu gạch ngang (2-49 ký tự).",
-      loginAuthError: "Đăng nhập OIDC không thành công. Vui lòng thử lại hoặc liên hệ quản trị viên.",
-      loginSecurityNote:
-        "Không lưu token trong trình duyệt. Phiên làm việc sử dụng HttpOnly cookie và bảo vệ CSRF.",
-      loginPostureTitle: "Kiểm soát bảo mật phiên",
-      loginPostureOidc: "OIDC + PKCE (S256) · Phiên BFF quản lý phía máy chủ",
-      loginPostureSod: "Phê duyệt 4 mắt (Maker-Checker) tách biệt nhiệm vụ",
-      loginPostureMfa: "Bắt buộc Step-Up MFA & Nhật ký kiểm toán bất biến",
+      loginTitle: "Đăng nhập QTS SSO",
+      loginSubtitle: "Một tài khoản duy nhất cho quản trị hệ thống và các ứng dụng trong hệ sinh thái QTS.",
+      loginWorkspaceLabel: "Phạm vi đăng nhập",
+      loginCentralWorkspace: "Hệ thống trung tâm QTS (Quản trị viên)",
+      loginPrimaryButton: "Đăng nhập QTS SSO",
+      loginLoggedOutNotice: "Bạn đã đăng xuất hoàn toàn khỏi hệ thống QTS SSO.",
+      loginAuthError: "Đăng nhập chưa thành công. Vui lòng thử lại hoặc liên hệ bộ phận hỗ trợ.",
+      loginFooterHint: "Hệ thống đăng nhập tập trung thuộc QTS Group.",
       navCoreGroup: "Vận hành",
-      navDirectoryGroup: "Danh mục",
-      navGovernanceGroup: "Kiểm soát",
-      toggleNavigation: "Bật/tắt menu điều hướng"
+      navDirectoryGroup: "Quản lý",
+      navGovernanceGroup: "Giám sát",
+      toggleNavigation: "Mở menu điều hướng"
     },
     nav: {
       dashboard: "Tổng quan",
-      tenants: "Đơn vị (Tenants)",
-      apps: "Ứng dụng & IP/CIDR",
+      tenants: "Đơn vị",
+      apps: "Ứng dụng kết nối",
       users: "Người dùng",
-      approvals: "Phê duyệt (4 mắt)",
-      auditDlq: "Nhật ký & Outbox/DLQ"
+      approvals: "Phê duyệt yêu cầu",
+      auditDlq: "Lịch sử & Đồng bộ"
     },
     common: {
       refresh: "Làm mới",
-      loading: "Đang tải...",
+      loading: "Đang tải",
       save: "Lưu thay đổi",
       cancel: "Hủy",
       close: "Đóng",
@@ -294,440 +293,446 @@ export const messages: Record<Locale, Messages> = {
       allTenants: "Tất cả đơn vị",
       filterByTenant: "Lọc theo đơn vị",
       noData: "Chưa có dữ liệu.",
-      legalHold: "Giữ pháp lý",
-      yes: "Có",
+      legalHold: "Khóa chống xóa",
+      legalHoldHint: "Ngăn xóa dữ liệu khi cần lưu trữ đối chiếu",
+      yes: "Đang bật",
       no: "Không"
     },
     dashboard: {
       title: "Tổng quan hệ thống",
-      subtitle: "Giám sát nhanh trạng thái đơn vị, ứng dụng, phê duyệt và hàng đợi sự kiện.",
-      attentionHeading: "Cần xử lý ngay",
-      attentionClear: "Không có yêu cầu chờ duyệt hay sự kiện lỗi trong hàng đợi.",
-      openApprovalsAction: "Mở hàng đợi phê duyệt",
-      openAuditAction: "Xem Outbox & DLQ",
-      tenantsCard: "Đơn vị (Tenants)",
+      subtitle: "Theo dõi nhanh các đơn vị, ứng dụng đang kết nối và yêu cầu chờ xử lý.",
+      attentionHeading: "Cần xử lý",
+      attentionClear: "Hệ thống hoạt động ổn định, không có yêu cầu chờ duyệt hay lỗi đồng bộ.",
+      openApprovalsAction: "Xem yêu cầu chờ duyệt",
+      openAuditAction: "Kiểm tra lỗi đồng bộ",
+      tenantsCard: "Đơn vị",
       activeLabel: "Đang hoạt động",
-      appsCard: "Ứng dụng tích hợp",
-      pendingApprovalsCard: "Chờ phê duyệt 4 mắt",
-      outboxCard: "Sự kiện Outbox",
+      appsCard: "Ứng dụng kết nối",
+      pendingApprovalsCard: "Yêu cầu chờ duyệt",
+      outboxCard: "Sự kiện đồng bộ",
       pendingShort: "Đang chờ",
-      failedShort: "Thất bại",
-      deliveriesCard: "Chuyển phát ứng dụng",
-      dlqShort: "DLQ / Lỗi"
+      failedShort: "Gặp lỗi",
+      deliveriesCard: "Đồng bộ tới ứng dụng",
+      dlqShort: "Lỗi cần xử lý"
     },
     tenants: {
-      title: "Quản lý Đơn vị (Tenants)",
-      subtitle: "Tạo đơn vị qua quy trình phê duyệt 4 mắt, cập nhật thông tin và giải thể an toàn.",
-      createButton: "Tạo đơn vị mới",
-      createTitle: "Yêu cầu tạo đơn vị (TENANT_CREATE)",
-      slug: "Mã định danh (slug)",
-      displayName: "Tên hiển thị",
-      isolationMode: "Chế độ cách ly",
-      initialAdminUsername: "Tài khoản quản trị ban đầu",
-      initialAdminEmail: "Email quản trị ban đầu",
+      title: "Quản lý Đơn vị",
+      subtitle: "Tạo mới, cập nhật thông tin và quản lý trạng thái hoạt động của từng đơn vị thành viên.",
+      createButton: "Thêm đơn vị mới",
+      createTitle: "Tạo đơn vị mới",
+      unitId: "ID đơn vị",
+      unitIdAutoNote: "ID đơn vị (ví dụ dv-1001) được hệ thống tự động cấp để quản lý thống nhất.",
+      unitIdOptionalLabel: "ID đơn vị tùy chọn (để trống để tự sinh)",
+      unitIdOptionalPlaceholder: "Để trống để hệ thống tự tạo (VD: dv-1001)",
+      advancedSection: "Tùy chọn kỹ thuật nâng cao",
+      displayName: "Tên đơn vị",
+      isolationMode: "Mô hình triển khai",
+      initialAdminUsername: "Tên đăng nhập quản trị đầu tiên",
+      initialAdminEmail: "Email quản trị đầu tiên",
       editButton: "Chỉnh sửa",
       slugInvalid:
-        "Mã định danh chỉ gồm chữ thường, số và dấu gạch ngang (2-49 ký tự), không dùng 'platform' hoặc 'master'.",
-      slugRenameOnlyActiveHint: "Chỉ được đổi mã định danh khi đơn vị ở trạng thái ACTIVE.",
-      slugRenameWarning: (oldSlug, newSlug) =>
-        `Đổi mã định danh từ "${oldSlug}" sang "${newSlug}" sẽ đổi tên Keycloak Realm và OIDC Issuer (/realms/${newSlug}). Các ứng dụng đang tích hợp cần cập nhật lại OIDC Issuer tương ứng.`,
-      confirmRenameSlugTitle: "Xác nhận đổi mã định danh đơn vị",
-      confirmRenameSlugBody: (oldSlug, newSlug) =>
-        `Bạn có chắc muốn đổi mã định danh từ "${oldSlug}" sang "${newSlug}"? Thao tác này sẽ đổi tên Keycloak Realm, cập nhật OIDC Issuer (/realms/${newSlug}) và yêu cầu phiên MFA mới (Step-Up). Các ứng dụng đang kết nối tới "${oldSlug}" cần cập nhật cấu hình Issuer.`,
-      confirmRenameSlugButton: "Xác nhận đổi mã",
-      decommissionButton: "Yêu cầu giải thể",
-      finalizeDecommissionButton: "Hoàn tất giải thể",
-      confirmDecommissionTitle: "Xác nhận yêu cầu giải thể đơn vị",
-      confirmDecommissionBody: (slug) =>
-        `Gửi yêu cầu phê duyệt 4 mắt để giải thể đơn vị "${slug}"? Sau khi được duyệt, đăng nhập trên realm này sẽ bị khóa.`,
-      confirmFinalizeTitle: "Xác nhận hoàn tất giải thể đơn vị",
-      confirmFinalizeBody: (slug) =>
-        `Hoàn tất giải thể và xóa vĩnh viễn realm cùng secret Vault của đơn vị "${slug}"? Thao tác này không thể hoàn tác.`,
-      approvalCreated: "Đã tạo yêu cầu phê duyệt đơn vị",
-      updatedSuccess: "Đã cập nhật đơn vị thành công",
-      decommissionRequested: "Đã gửi yêu cầu giải thể đơn vị",
-      finalizedSuccess: "Đã xử lý hoàn tất giải thể"
+        "ID đơn vị chỉ gồm chữ thường, số và dấu gạch ngang (2–49 ký tự), không dùng 'platform' hoặc 'master'.",
+      slugRenameOnlyActiveHint: "Chỉ thay đổi được ID khi đơn vị đang hoạt động.",
+      slugRenameWarning: (oldId, newId) =>
+        `Đổi ID đơn vị từ "${oldId}" sang "${newId}" sẽ cập nhật đường dẫn xác thực sang /realms/${newId}. Các ứng dụng đang kết nối tới đơn vị này cần cập nhật lại cấu hình tương ứng.`,
+      confirmRenameSlugTitle: "Xác nhận đổi ID đơn vị",
+      confirmRenameSlugBody: (oldId, newId) =>
+        `Bạn có chắc muốn đổi ID đơn vị từ "${oldId}" sang "${newId}"? Thao tác này yêu cầu xác nhận lại bảo mật và các ứng dụng đang kết nối sẽ cần cập nhật lại đường dẫn xác thực.`,
+      confirmRenameSlugButton: "Xác nhận đổi ID",
+      decommissionButton: "Ngừng hoạt động",
+      finalizeDecommissionButton: "Xóa vĩnh viễn",
+      confirmDecommissionTitle: "Xác nhận ngừng hoạt động đơn vị",
+      confirmDecommissionBody: (name) =>
+        `Gửi yêu cầu ngừng hoạt động đơn vị "${name}"? Sau khi được một quản trị viên khác phê duyệt, người dùng của đơn vị sẽ không thể đăng nhập.`,
+      confirmFinalizeTitle: "Xác nhận xóa vĩnh viễn đơn vị",
+      confirmFinalizeBody: (name) =>
+        `Xóa vĩnh viễn toàn bộ cấu hình đăng nhập và khóa bảo mật của đơn vị "${name}"? Thao tác này không thể hoàn tác.`,
+      approvalCreated: "Đã gửi yêu cầu tạo đơn vị (chờ phê duyệt)",
+      updatedSuccess: "Đã lưu thay đổi thông tin đơn vị",
+      decommissionRequested: "Đã gửi yêu cầu ngừng hoạt động đơn vị",
+      finalizedSuccess: "Đã hoàn tất xóa đơn vị"
     },
     apps: {
-      title: "Ứng dụng & Cấu hình IP/CIDR",
-      subtitle: "Đăng ký OIDC client, bàn giao secret một lần và chuyển đổi IP/CIDR an toàn.",
-      registerButton: "Đăng ký ứng dụng",
-      registerTitle: "Yêu cầu đăng ký ứng dụng (APP_REGISTER)",
+      title: "Ứng dụng kết nối",
+      subtitle: "Quản lý các phần mềm nội bộ sử dụng đăng nhập chung QTS SSO và địa chỉ máy chủ kết nối.",
+      registerButton: "Kết nối ứng dụng mới",
+      registerTitle: "Đăng ký kết nối ứng dụng",
       appCode: "Mã ứng dụng",
       environment: "Môi trường",
-      clientId: "Client ID (tuỳ chọn)",
+      clientId: "Mã Client (tự động nếu để trống)",
       displayName: "Tên ứng dụng",
-      ownerEmail: "Email chủ sở hữu",
-      fqdn: "Tên miền (FQDN)",
-      redirectUris: "Redirect URIs (mỗi dòng 1 URI)",
-      logoutUri: "Logout URI",
-      backchannelLogoutUri: "Back-channel Logout URI",
-      serviceCidrs: "Service CIDRs (phân tách bằng dấu phẩy)",
-      egressCidrs: "Egress CIDRs (tuỳ chọn)",
+      ownerEmail: "Email người phụ trách",
+      fqdn: "Tên miền ứng dụng",
+      redirectUris: "Địa chỉ quay về sau đăng nhập (mỗi dòng 1 link)",
+      logoutUri: "Địa chỉ sau đăng xuất",
+      backchannelLogoutUri: "Địa chỉ nhận lệnh đăng xuất tự động",
+      serviceCidrs: "Dải IP máy chủ (phân tách dấu phẩy)",
+      egressCidrs: "Dải IP chiều đi (tùy chọn)",
       port: "Cổng dịch vụ",
-      healthPath: "Health Check Path",
-      probeExemptNa: "Miễn kiểm tra probe (N/A)",
-      sharedVipApproved: "Đã duyệt Shared VIP",
-      finalizeRegistration: "Hoàn tất đăng ký",
-      promotePilot: "Lên Pilot",
-      activate: "Kích hoạt Active",
-      secretHandoff: "Nhận Secret (1 lần)",
-      secretAlreadyHandedOff: "Đã bàn giao Secret",
-      secretModalTitle: "Bàn giao Client Secret một lần",
+      healthPath: "Đường dẫn kiểm tra trạng thái",
+      probeExemptNa: "Bỏ qua kiểm tra kết nối tự động",
+      sharedVipApproved: "Dùng chung IP cân bằng tải",
+      advancedNetworkSection: "Cấu hình mạng & bảo mật nâng cao (cho IT)",
+      finalizeRegistration: "Hoàn tất kết nối",
+      promotePilot: "Chuyển sang thử nghiệm",
+      activate: "Đưa vào sử dụng",
+      secretHandoff: "Lấy mã kết nối (1 lần)",
+      secretAlreadyHandedOff: "Đã bàn giao mã kết nối",
+      secretModalTitle: "Mã kết nối ứng dụng (chỉ hiện 1 lần)",
       secretModalWarning:
-        "CẢNH BÁO BẢO MẬT: Secret này chỉ hiển thị DUY NHẤT MỘT LẦN và không thể xem lại sau khi đóng cửa sổ này. Hãy sao chép và lưu vào Vault ứng dụng ngay lập tức.",
-      clientSecretLabel: "Client Secret",
-      issuerLabel: "OIDC Issuer",
-      ipChangeButton: "Đổi IP/CIDR",
-      ipChangeTitle: "Yêu cầu thay đổi IP/CIDR (APP_IP_CHANGE)",
-      activeIpLabel: "IP/CIDR Đang chạy (ACTIVE)",
-      stagedIpLabel: "IP/CIDR Chờ cắt chuyển (STAGED)",
-      cutoverButton: "Cắt chuyển (Cutover)",
-      rollbackButton: "Hoàn tác (Rollback)",
-      offboardButton: "Yêu cầu gỡ bỏ",
-      finalizeOffboardButton: "Hoàn tất gỡ bỏ",
-      probeLabel: "Probe",
-      confirmCutoverTitle: "Xác nhận cắt chuyển IP/CIDR",
+        "Lưu ý bảo mật: Mã bí mật này chỉ hiển thị duy nhất một lần và không thể xem lại sau khi đóng. Hãy sao chép và lưu vào cấu hình bảo mật của ứng dụng ngay.",
+      clientSecretLabel: "Mã bí mật (Client Secret)",
+      issuerLabel: "Đường dẫn xác thực (Issuer)",
+      ipChangeButton: "Cập nhật IP",
+      ipChangeTitle: "Yêu cầu thay đổi địa chỉ IP máy chủ",
+      activeIpLabel: "IP đang hoạt động",
+      stagedIpLabel: "IP mới chờ áp dụng",
+      cutoverButton: "Áp dụng IP mới",
+      rollbackButton: "Giữ nguyên IP cũ",
+      offboardButton: "Ngắt kết nối",
+      finalizeOffboardButton: "Xóa kết nối",
+      probeLabel: "Kiểm tra",
+      confirmCutoverTitle: "Xác nhận áp dụng IP mới",
       confirmCutoverBody: (appName) =>
-        `Chuyển cấu hình STAGED thành ACTIVE cho ứng dụng "${appName}" và ngừng dải IP cũ?`,
-      confirmRollbackTitle: "Xác nhận hoàn tác IP/CIDR",
+        `Chuyển ứng dụng "${appName}" sang sử dụng cấu hình IP mới và ngừng dải IP cũ?`,
+      confirmRollbackTitle: "Xác nhận hủy cấu hình IP mới",
       confirmRollbackBody: (appName) =>
-        `Hủy cấu hình IP/CIDR STAGED của ứng dụng "${appName}" và giữ nguyên cấu hình ACTIVE hiện tại?`,
-      confirmOffboardTitle: "Xác nhận yêu cầu gỡ bỏ ứng dụng",
+        `Hủy cấu hình IP chờ áp dụng của ứng dụng "${appName}" và giữ nguyên cấu hình đang chạy?`,
+      confirmOffboardTitle: "Xác nhận ngắt kết nối ứng dụng",
       confirmOffboardBody: (appName) =>
-        `Gửi yêu cầu phê duyệt 4 mắt để gỡ tích hợp SSO của ứng dụng "${appName}"?`,
-      confirmFinalizeOffboardTitle: "Xác nhận hoàn tất gỡ bỏ ứng dụng",
+        `Gửi yêu cầu ngắt kết nối đăng nhập QTS SSO của ứng dụng "${appName}"?`,
+      confirmFinalizeOffboardTitle: "Xác nhận xóa kết nối ứng dụng",
       confirmFinalizeOffboardBody: (appName) =>
-        `Xóa OIDC client và secret của ứng dụng "${appName}" khỏi hệ thống SSO? Dữ liệu nghiệp vụ cục bộ của ứng dụng không bị ảnh hưởng.`
+        `Xóa vĩnh viễn cấu hình đăng nhập và mã kết nối của "${appName}"? Dữ liệu nghiệp vụ bên trong ứng dụng không bị ảnh hưởng.`
     },
     users: {
       title: "Quản lý Người dùng",
-      subtitle:
-        "HRM là nguồn định danh gốc (chỉ đọc hồ sơ); chỉ tài khoản ngoại lệ LOCAL được chỉnh sửa trực tiếp.",
+      subtitle: "Quản lý tài khoản đăng nhập, thu hồi phiên làm việc và đặt lại xác thực 2 bước.",
       hrmNotice:
-        "Tài khoản nguồn HRM đồng bộ tự động (chỉ đọc email/họ tên). Quản trị viên vẫn có thể thu hồi phiên, đặt lại MFA, bật giữ pháp lý hoặc yêu cầu xóa.",
-      createLocalButton: "Tạo tài khoản LOCAL",
-      createLocalTitle: "Tạo tài khoản ngoại lệ LOCAL",
+        "Tài khoản đồng bộ từ Nhân sự (HRM) tự động cập nhật họ tên và email. Bạn vẫn có thể đăng xuất khẩn cấp, đặt lại mã xác thực 2 bước hoặc bật khóa chống xóa.",
+      createLocalButton: "Tạo tài khoản mới",
+      createLocalTitle: "Tạo tài khoản đăng nhập riêng",
       employeeCode: "Mã nhân sự",
-      email: "Email",
+      email: "Email công việc",
       firstName: "Tên",
-      lastName: "Họ",
+      lastName: "Họ và tên đệm",
       fullName: "Họ và tên",
-      source: "Nguồn định danh",
-      hrmReadOnlyBadge: "HRM · Chỉ đọc",
-      localEditableBadge: "LOCAL · Có thể sửa",
-      editProfile: "Sửa hồ sơ",
-      editProfileTitle: "Chỉnh sửa hồ sơ tài khoản LOCAL",
-      toggleLegalHold: "Đổi giữ pháp lý",
-      revokeSessions: "Thu hồi phiên",
-      resetMfa: "Đặt lại MFA",
+      source: "Nguồn tài khoản",
+      hrmReadOnlyBadge: "Từ Nhân sự (HRM)",
+      localEditableBadge: "Tài khoản riêng",
+      editProfile: "Sửa thông tin",
+      editProfileTitle: "Chỉnh sửa thông tin tài khoản",
+      toggleLegalHold: "Đổi khóa chống xóa",
+      revokeSessions: "Đăng xuất mọi nơi",
+      resetMfa: "Đặt lại xác thực 2 bước",
       requestDelete: "Yêu cầu xóa",
-      finalizeDelete: "Hoàn tất xóa",
-      sessionsRevoked: "Đã thu hồi toàn bộ phiên đăng nhập",
-      mfaReset: "Đã đặt lại MFA cho người dùng",
-      deleteRequested: "Đã tạo yêu cầu phê duyệt xóa người dùng",
-      confirmRevokeTitle: "Xác nhận thu hồi toàn bộ phiên",
+      finalizeDelete: "Xóa vĩnh viễn",
+      sessionsRevoked: "Đã đăng xuất tài khoản khỏi tất cả thiết bị",
+      mfaReset: "Đã đặt lại xác thực 2 bước cho người dùng",
+      deleteRequested: "Đã gửi yêu cầu xóa tài khoản (chờ phê duyệt)",
+      confirmRevokeTitle: "Xác nhận đăng xuất khỏi mọi thiết bị",
       confirmRevokeBody: (code) =>
-        `Thu hồi ngay lập tức mọi phiên SSO đang hoạt động của tài khoản "${code}" và phát sự kiện SESSION_REVOKED?`,
-      confirmResetMfaTitle: "Xác nhận đặt lại MFA",
+        `Buộc đăng xuất ngay toàn bộ phiên đang hoạt động của tài khoản "${code}" trên tất cả ứng dụng?`,
+      confirmResetMfaTitle: "Xác nhận đặt lại xác thực 2 bước",
       confirmResetMfaBody: (code) =>
-        `Đặt lại MFA và thu hồi phiên hiện tại của tài khoản "${code}"? Người dùng sẽ cần thiết lập lại ứng dụng xác thực.`,
+        `Đặt lại ứng dụng xác thực 2 bước của "${code}"? Người dùng sẽ cần quét lại mã QR ở lần đăng nhập tiếp theo.`,
       confirmDeleteTitle: "Xác nhận yêu cầu xóa tài khoản",
       confirmDeleteBody: (code) =>
-        `Gửi yêu cầu phê duyệt 4 mắt để xóa tài khoản "${code}" khỏi SSO?`,
-      confirmFinalizeDeleteTitle: "Xác nhận hoàn tất xóa tài khoản",
+        `Gửi yêu cầu phê duyệt xóa tài khoản "${code}" khỏi hệ thống QTS SSO?`,
+      confirmFinalizeDeleteTitle: "Xác nhận xóa vĩnh viễn tài khoản",
       confirmFinalizeDeleteBody: (code) =>
-        `Xóa vĩnh viễn tài khoản "${code}" trên Keycloak và ẩn danh thông tin cá nhân trong Management DB?`
+        `Xóa vĩnh viễn tài khoản "${code}" và ẩn thông tin cá nhân liên quan? Thao tác này không thể hoàn tác.`
     },
     approvals: {
-      title: "Hàng đợi Phê duyệt (Maker-Checker)",
-      subtitle: "Thực thi tách biệt nhiệm vụ (SoD): người tạo yêu cầu không thể tự phê duyệt.",
+      title: "Phê duyệt yêu cầu",
+      subtitle: "Các thay đổi quan trọng cần một quản trị viên khác kiểm tra và duyệt trước khi áp dụng.",
       pendingTab: "Chờ duyệt",
       decidedTab: "Đã xử lý",
-      actionType: "Loại tác vụ",
-      requester: "Người yêu cầu",
-      approver: "Người phê duyệt",
-      operationId: "Mã thao tác",
-      payloadPreview: "Nội dung thay đổi (JSON)",
-      reasonLabel: "Lý do phê duyệt / từ chối",
-      reasonPlaceholder: "Nhập lý do phê duyệt / từ chối...",
-      approveButton: "Duyệt",
+      actionType: "Nội dung yêu cầu",
+      requester: "Người tạo",
+      approver: "Người duyệt",
+      operationId: "Mã yêu cầu",
+      payloadPreview: "Chi tiết kỹ thuật",
+      reasonLabel: "Ghi chú / Lý do",
+      reasonPlaceholder: "Nhập ghi chú phê duyệt hoặc lý do từ chối",
+      approveButton: "Phê duyệt",
       rejectButton: "Từ chối",
-      sodDisabledHint: "Bị khóa theo nguyên tắc 4 mắt (SoD): Bạn là người tạo yêu cầu này.",
+      sodDisabledHint: "Bạn là người gửi yêu cầu này nên cần một quản trị viên khác phê duyệt.",
       approvedSuccess: "Đã phê duyệt yêu cầu",
       rejectedSuccess: "Đã từ chối yêu cầu"
     },
     auditDlq: {
-      title: "Nhật ký Kiểm toán & Outbox / DLQ",
-      subtitle: "Truy vết theo operationId/correlationId và quản lý trạng thái gửi sự kiện tới ứng dụng.",
-      auditTab: "Nhật ký kiểm toán",
-      outboxTab: "Outbox & DLQ",
-      operationIdLabel: "Mã thao tác (Operation ID)",
-      correlationIdLabel: "Mã truy vết (Correlation ID)",
-      operationIdPlaceholder: "Lọc theo Operation ID...",
-      correlationIdPlaceholder: "Lọc theo Correlation ID...",
+      title: "Lịch sử & Đồng bộ",
+      subtitle: "Theo dõi nhật ký thao tác của quản trị viên và trạng thái đồng bộ dữ liệu tới các ứng dụng.",
+      auditTab: "Nhật ký hoạt động",
+      outboxTab: "Trạng thái đồng bộ ứng dụng",
+      operationIdLabel: "Mã yêu cầu",
+      correlationIdLabel: "Mã tra cứu",
+      operationIdPlaceholder: "Nhập mã yêu cầu",
+      correlationIdPlaceholder: "Nhập mã tra cứu",
       searchButton: "Tìm kiếm",
       actor: "Người thực hiện",
-      action: "Hành động",
+      action: "Thao tác",
       target: "Đối tượng",
       outcome: "Kết quả",
       timestamp: "Thời gian",
       eventId: "Mã sự kiện",
-      eventType: "Loại sự kiện",
-      attempts: "Số lần thử",
-      deliveries: "Trạng thái ACK theo ứng dụng",
-      retryButton: "Thử lại (Retry)",
-      retriedSuccess: "Đã đưa sự kiện về hàng đợi PENDING",
+      eventType: "Loại cập nhật",
+      attempts: "Lần thử",
+      deliveries: "Phản hồi từ ứng dụng",
+      retryButton: "Gửi lại",
+      retriedSuccess: "Đã đưa sự kiện vào hàng đợi gửi lại",
       statusFilter: "Trạng thái",
       allStatuses: "Tất cả"
     }
   },
   en: {
     app: {
-      brandTitle: "Enterprise SSO",
-      brandSubtitle: "Identity Admin Portal",
-      globalScope: "Global Scope",
-      tenantScope: "Tenant",
+      brandTitle: "QTS SSO",
+      brandSubtitle: "Account & Sign-in Portal",
+      globalScope: "All units",
+      tenantScope: "Unit",
       switchLang: "VI",
-      loadingSession: "Loading admin session...",
-      sessionError: "Unable to authenticate admin session. Check BFF connectivity.",
-      stepUpTitle: "Step-Up MFA Re-Authentication Required",
+      lightTheme: "Light",
+      darkTheme: "Dark",
+      themeToggleLabel: "Switch Light / Dark appearance",
+      loadingSession: "Checking your session",
+      sessionError: "Unable to reach the authentication server. Please reload the page.",
+      stepUpTitle: "Security verification required",
       stepUpDescription: (maxAge) =>
-        `This privileged operation requires MFA authentication within the last ${maxAge} seconds (${Math.round(
+        `This sensitive action requires a recent sign-in within the last ${Math.round(
           maxAge / 60
-        )} minutes). Please re-authenticate to continue.`,
-      stepUpReauthButton: "Re-authenticate MFA",
-      dismiss: "Dismiss",
-      logout: "Logout",
-      loginTitle: "Sign in to SSO Admin Portal",
-      loginSubtitle: "Choose your administration scope to continue.",
-      loginPlatformButton: "Sign in as Global Admin (Platform)",
-      loginDivider: "or sign in as tenant admin",
-      loginTenantLabel: "Company Code (Tenant Slug)",
-      loginTenantPlaceholder: "e.g. cty-b",
-      loginTenantButton: "Sign in as Tenant Admin",
-      loginTenantInvalid: "Tenant slug must be lowercase letters, digits, or hyphens (2-49 chars).",
-      loginAuthError: "OIDC sign-in failed. Please try again or contact your administrator.",
-      loginSecurityNote:
-        "No tokens are stored in browser storage. Sessions use HttpOnly cookies with CSRF protection.",
-      loginPostureTitle: "Session Security Controls",
-      loginPostureOidc: "OIDC + PKCE (S256) · Server-side BFF Session",
-      loginPostureSod: "Maker-Checker 4-Eyes Separation of Duties",
-      loginPostureMfa: "Step-Up MFA Enforcement & Immutable Audit Trail",
+        )} minutes (${maxAge} seconds). Please verify again to continue.`,
+      stepUpReauthButton: "Verify now",
+      dismiss: "Close",
+      logout: "Sign out",
+      loginTitle: "Sign in to QTS SSO",
+      loginSubtitle: "One unified account for system administration and all QTS ecosystem apps.",
+      loginWorkspaceLabel: "Sign-in scope",
+      loginCentralWorkspace: "QTS Central System (Administrators)",
+      loginPrimaryButton: "Sign in with QTS SSO",
+      loginLoggedOutNotice: "You have been completely signed out of QTS SSO.",
+      loginAuthError: "Sign-in could not be completed. Please try again or contact support.",
+      loginFooterHint: "Centralized identity portal by QTS Group.",
       navCoreGroup: "Operations",
-      navDirectoryGroup: "Directory",
-      navGovernanceGroup: "Governance",
-      toggleNavigation: "Toggle navigation menu"
+      navDirectoryGroup: "Management",
+      navGovernanceGroup: "Monitoring",
+      toggleNavigation: "Toggle navigation"
     },
     nav: {
       dashboard: "Overview",
-      tenants: "Tenants",
-      apps: "Apps & IP/CIDR",
+      tenants: "Units",
+      apps: "Connected Apps",
       users: "Users",
-      approvals: "Approvals (4-Eyes)",
-      auditDlq: "Audit & Outbox/DLQ"
+      approvals: "Approvals",
+      auditDlq: "Activity & Sync"
     },
     common: {
       refresh: "Refresh",
-      loading: "Loading...",
-      save: "Save Changes",
+      loading: "Loading",
+      save: "Save changes",
       cancel: "Cancel",
       close: "Close",
-      submit: "Submit Request",
+      submit: "Submit request",
       confirm: "Confirm",
       copy: "Copy",
       copied: "Copied",
       status: "Status",
       actions: "Actions",
       version: "Version",
-      tenant: "Tenant",
-      allTenants: "All Tenants",
-      filterByTenant: "Filter by tenant",
+      tenant: "Unit",
+      allTenants: "All units",
+      filterByTenant: "Filter by unit",
       noData: "No records found.",
-      legalHold: "Legal Hold",
-      yes: "Yes",
+      legalHold: "Delete lock",
+      legalHoldHint: "Prevents deletion while records must be retained",
+      yes: "Enabled",
       no: "No"
     },
     dashboard: {
       title: "System Overview",
-      subtitle: "Live snapshot of tenants, applications, Maker-Checker approvals, and event queues.",
-      attentionHeading: "Requires attention",
-      attentionClear: "No pending approvals or failed outbox/DLQ events.",
-      openApprovalsAction: "Open approval queue",
-      openAuditAction: "Inspect Outbox & DLQ",
-      tenantsCard: "Tenants",
+      subtitle: "Monitor member units, connected applications, and items waiting for action.",
+      attentionHeading: "Needs attention",
+      attentionClear: "Everything is healthy with no pending approvals or sync errors.",
+      openApprovalsAction: "Review approvals",
+      openAuditAction: "Inspect sync issues",
+      tenantsCard: "Units",
       activeLabel: "Active",
-      appsCard: "Applications",
-      pendingApprovalsCard: "Pending Approvals",
-      outboxCard: "Outbox Events",
+      appsCard: "Connected apps",
+      pendingApprovalsCard: "Pending approvals",
+      outboxCard: "Sync events",
       pendingShort: "Pending",
       failedShort: "Failed",
-      deliveriesCard: "App Deliveries",
-      dlqShort: "DLQ / Failed"
+      deliveriesCard: "App deliveries",
+      dlqShort: "Sync errors"
     },
     tenants: {
-      title: "Tenant Management",
-      subtitle: "Provision tenants through Maker-Checker approval, edit metadata, and decommission safely.",
-      createButton: "New Tenant",
-      createTitle: "Request Tenant Creation (TENANT_CREATE)",
-      slug: "Slug",
-      displayName: "Display Name",
-      isolationMode: "Isolation Mode",
-      initialAdminUsername: "Initial Admin Username",
-      initialAdminEmail: "Initial Admin Email",
+      title: "Unit Management",
+      subtitle: "Create member units, update details, and manage operational status.",
+      createButton: "Add new unit",
+      createTitle: "Create new unit",
+      unitId: "Unit ID",
+      unitIdAutoNote: "A short Unit ID (such as dv-1001) is assigned automatically by the system.",
+      unitIdOptionalLabel: "Custom Unit ID (leave blank to auto-generate)",
+      unitIdOptionalPlaceholder: "Auto-generated (e.g. dv-1001)",
+      advancedSection: "Advanced technical options",
+      displayName: "Unit name",
+      isolationMode: "Deployment model",
+      initialAdminUsername: "Initial admin username",
+      initialAdminEmail: "Initial admin email",
       editButton: "Edit",
       slugInvalid:
-        "Slug must be lowercase letters, digits, or hyphens (2-49 chars) and cannot be 'platform' or 'master'.",
-      slugRenameOnlyActiveHint: "Slug can only be changed while the tenant status is ACTIVE.",
-      slugRenameWarning: (oldSlug, newSlug) =>
-        `Changing slug from "${oldSlug}" to "${newSlug}" renames the Keycloak Realm and OIDC Issuer (/realms/${newSlug}). Connected applications must update their OIDC Issuer accordingly.`,
-      confirmRenameSlugTitle: "Confirm tenant slug change",
-      confirmRenameSlugBody: (oldSlug, newSlug) =>
-        `Rename tenant slug from "${oldSlug}" to "${newSlug}"? This renames the Keycloak Realm, updates the OIDC Issuer (/realms/${newSlug}), and requires fresh Step-Up MFA. Applications connected to "${oldSlug}" must update their Issuer configuration.`,
-      confirmRenameSlugButton: "Confirm Rename",
-      decommissionButton: "Request Decommission",
-      finalizeDecommissionButton: "Finalize Decommission",
-      confirmDecommissionTitle: "Confirm tenant decommission request",
-      confirmDecommissionBody: (slug) =>
-        `Submit a 4-eyes approval request to decommission tenant "${slug}"? Once approved, sign-ins to this realm will be disabled.`,
-      confirmFinalizeTitle: "Confirm permanent tenant removal",
-      confirmFinalizeBody: (slug) =>
-        `Finalize decommissioning and permanently remove the Keycloak realm and Vault secrets for "${slug}"? This cannot be undone.`,
-      approvalCreated: "Tenant approval request created",
-      updatedSuccess: "Tenant updated successfully",
-      decommissionRequested: "Tenant decommission requested",
-      finalizedSuccess: "Finalize decommission processed"
+        "Unit ID must use lowercase letters, digits, or hyphens (2–49 chars) and cannot be 'platform' or 'master'.",
+      slugRenameOnlyActiveHint: "Unit ID can only be edited while the unit is Active.",
+      slugRenameWarning: (oldId, newId) =>
+        `Changing Unit ID from "${oldId}" to "${newId}" updates the sign-in URL to /realms/${newId}. Connected apps must update their issuer URL.`,
+      confirmRenameSlugTitle: "Confirm Unit ID change",
+      confirmRenameSlugBody: (oldId, newId) =>
+        `Change Unit ID from "${oldId}" to "${newId}"? This requires fresh security verification and connected apps will need to update their sign-in URL.`,
+      confirmRenameSlugButton: "Confirm change",
+      decommissionButton: "Deactivate",
+      finalizeDecommissionButton: "Delete permanently",
+      confirmDecommissionTitle: "Confirm unit deactivation",
+      confirmDecommissionBody: (name) =>
+        `Submit a request to deactivate "${name}"? Once approved by another admin, sign-ins for this unit will stop.`,
+      confirmFinalizeTitle: "Confirm permanent unit deletion",
+      confirmFinalizeBody: (name) =>
+        `Permanently remove sign-in data and security keys for "${name}"? This cannot be undone.`,
+      approvalCreated: "Unit creation request submitted for approval",
+      updatedSuccess: "Unit updated successfully",
+      decommissionRequested: "Unit deactivation request submitted",
+      finalizedSuccess: "Unit deletion completed"
     },
     apps: {
-      title: "Applications & IP/CIDR Registry",
-      subtitle: "Register OIDC clients, execute one-time secret handoff, and cut over IP/CIDR safely.",
-      registerButton: "Register App",
-      registerTitle: "Request App Registration (APP_REGISTER)",
-      appCode: "App Code",
+      title: "Connected Applications",
+      subtitle: "Manage internal apps using QTS SSO sign-in and their server addresses.",
+      registerButton: "Connect app",
+      registerTitle: "Connect a new application",
+      appCode: "App code",
       environment: "Environment",
-      clientId: "Client ID (optional)",
-      displayName: "Display Name",
-      ownerEmail: "Owner Email",
-      fqdn: "FQDN",
-      redirectUris: "Redirect URIs (one per line)",
-      logoutUri: "Logout URI",
-      backchannelLogoutUri: "Back-channel Logout URI",
-      serviceCidrs: "Service CIDRs (comma-separated)",
-      egressCidrs: "Egress CIDRs (optional)",
-      port: "Port",
-      healthPath: "Health Path",
-      probeExemptNa: "Probe Exempt (N/A)",
-      sharedVipApproved: "Shared VIP Approved",
-      finalizeRegistration: "Finalize Registration",
-      promotePilot: "Promote Pilot",
+      clientId: "Client ID (auto if blank)",
+      displayName: "App name",
+      ownerEmail: "Owner email",
+      fqdn: "App domain",
+      redirectUris: "Sign-in callback URLs (one per line)",
+      logoutUri: "Post-logout URL",
+      backchannelLogoutUri: "Automatic logout endpoint",
+      serviceCidrs: "Server IP ranges (comma-separated)",
+      egressCidrs: "Outbound IP ranges (optional)",
+      port: "Service port",
+      healthPath: "Health check path",
+      probeExemptNa: "Skip automatic connection probe",
+      sharedVipApproved: "Shared load balancer IP",
+      advancedNetworkSection: "Advanced network & security settings (IT)",
+      finalizeRegistration: "Complete setup",
+      promotePilot: "Move to pilot",
       activate: "Activate",
-      secretHandoff: "One-Time Secret",
-      secretAlreadyHandedOff: "Secret Handed Off",
-      secretModalTitle: "One-Time Client Secret Handoff",
+      secretHandoff: "Get connection secret (1x)",
+      secretAlreadyHandedOff: "Secret retrieved",
+      secretModalTitle: "One-time connection secret",
       secretModalWarning:
-        "SECURITY WARNING: This client secret is displayed ONLY ONCE and cannot be retrieved again after closing this dialog. Copy and store it in your application Vault immediately.",
+        "Security notice: This secret is shown only once and cannot be retrieved after closing. Copy and store it in your application configuration immediately.",
       clientSecretLabel: "Client Secret",
-      issuerLabel: "OIDC Issuer",
-      ipChangeButton: "Change IP/CIDR",
-      ipChangeTitle: "Request IP/CIDR Change (APP_IP_CHANGE)",
-      activeIpLabel: "Active IP/CIDR",
-      stagedIpLabel: "Staged IP/CIDR",
-      cutoverButton: "Cutover",
-      rollbackButton: "Rollback",
-      offboardButton: "Request Offboard",
-      finalizeOffboardButton: "Finalize Offboard",
-      probeLabel: "Probe",
-      confirmCutoverTitle: "Confirm IP/CIDR cutover",
+      issuerLabel: "Sign-in URL (Issuer)",
+      ipChangeButton: "Update IP",
+      ipChangeTitle: "Request server IP change",
+      activeIpLabel: "Active IP",
+      stagedIpLabel: "Pending IP",
+      cutoverButton: "Apply new IP",
+      rollbackButton: "Keep current IP",
+      offboardButton: "Disconnect",
+      finalizeOffboardButton: "Remove connection",
+      probeLabel: "Check",
+      confirmCutoverTitle: "Confirm IP switch",
       confirmCutoverBody: (appName) =>
-        `Promote the STAGED IP/CIDR configuration to ACTIVE for "${appName}" and retire the current active range?`,
-      confirmRollbackTitle: "Confirm IP/CIDR rollback",
+        `Switch "${appName}" to the new server IP configuration and retire the old range?`,
+      confirmRollbackTitle: "Confirm IP rollback",
       confirmRollbackBody: (appName) =>
-        `Discard the STAGED IP/CIDR configuration for "${appName}" and keep the current ACTIVE configuration?`,
-      confirmOffboardTitle: "Confirm application offboard request",
+        `Discard the pending IP update for "${appName}" and keep the active configuration?`,
+      confirmOffboardTitle: "Confirm app disconnect",
       confirmOffboardBody: (appName) =>
-        `Submit a 4-eyes approval request to detach "${appName}" from Enterprise SSO?`,
-      confirmFinalizeOffboardTitle: "Confirm permanent application removal",
+        `Submit a request to disconnect "${appName}" from QTS SSO?`,
+      confirmFinalizeOffboardTitle: "Confirm permanent app removal",
       confirmFinalizeOffboardBody: (appName) =>
-        `Remove the OIDC client and secret for "${appName}"? Local application business data will remain untouched.`
+        `Remove the SSO connection and secret for "${appName}"? Business data inside the app remains untouched.`
     },
     users: {
       title: "User Directory",
-      subtitle:
-        "HRM is the authoritative source (read-only profile); only LOCAL exception accounts are directly editable.",
+      subtitle: "Manage user sign-in accounts, sign out active sessions, and reset two-step verification.",
       hrmNotice:
-        "HRM-sourced identities are synchronized automatically (email/name read-only). Admins can still revoke sessions, reset MFA, toggle legal hold, or request deletion.",
-      createLocalButton: "Create LOCAL User",
-      createLocalTitle: "Create LOCAL Exception Account",
-      employeeCode: "Employee Code",
-      email: "Email",
-      firstName: "First Name",
-      lastName: "Last Name",
-      fullName: "Full Name",
-      source: "Identity Source",
-      hrmReadOnlyBadge: "HRM · Read-only",
-      localEditableBadge: "LOCAL · Editable",
-      editProfile: "Edit Profile",
-      editProfileTitle: "Edit LOCAL Account Profile",
-      toggleLegalHold: "Toggle Legal Hold",
-      revokeSessions: "Revoke Sessions",
-      resetMfa: "Reset MFA",
-      requestDelete: "Request Delete",
-      finalizeDelete: "Finalize Delete",
-      sessionsRevoked: "All active sessions revoked",
-      mfaReset: "User MFA reset completed",
-      deleteRequested: "User deletion approval requested",
-      confirmRevokeTitle: "Confirm session revocation",
+        "Accounts synced from HR (HRM) update name and email automatically. You can still sign out sessions, reset two-step verification, or toggle the delete lock.",
+      createLocalButton: "Create user",
+      createLocalTitle: "Create standalone account",
+      employeeCode: "Employee ID",
+      email: "Work email",
+      firstName: "First name",
+      lastName: "Last name",
+      fullName: "Full name",
+      source: "Account source",
+      hrmReadOnlyBadge: "From HR (HRM)",
+      localEditableBadge: "Standalone",
+      editProfile: "Edit info",
+      editProfileTitle: "Edit account details",
+      toggleLegalHold: "Toggle delete lock",
+      revokeSessions: "Sign out everywhere",
+      resetMfa: "Reset 2-step auth",
+      requestDelete: "Request delete",
+      finalizeDelete: "Delete permanently",
+      sessionsRevoked: "Signed out across all active devices",
+      mfaReset: "Two-step verification has been reset",
+      deleteRequested: "Account deletion request submitted for approval",
+      confirmRevokeTitle: "Confirm sign out everywhere",
       confirmRevokeBody: (code) =>
-        `Immediately revoke all active SSO sessions for "${code}" and publish a SESSION_REVOKED event?`,
-      confirmResetMfaTitle: "Confirm MFA reset",
+        `Immediately end all active sessions for "${code}" across every connected app?`,
+      confirmResetMfaTitle: "Confirm 2-step auth reset",
       confirmResetMfaBody: (code) =>
-        `Reset MFA and revoke active sessions for "${code}"? The user will be required to re-enroll MFA on next login.`,
-      confirmDeleteTitle: "Confirm user deletion request",
+        `Reset two-step verification for "${code}"? They will scan a new QR code on next sign-in.`,
+      confirmDeleteTitle: "Confirm account deletion request",
       confirmDeleteBody: (code) =>
-        `Submit a 4-eyes approval request to delete "${code}" from SSO?`,
-      confirmFinalizeDeleteTitle: "Confirm permanent user deletion",
+        `Submit a request to delete "${code}" from QTS SSO?`,
+      confirmFinalizeDeleteTitle: "Confirm permanent account deletion",
       confirmFinalizeDeleteBody: (code) =>
-        `Permanently delete "${code}" in Keycloak and anonymize personal data in Management DB?`
+        `Permanently remove "${code}" and anonymize personal data? This cannot be undone.`
     },
     approvals: {
-      title: "Maker-Checker Approvals",
-      subtitle: "Separation of Duties (SoD) enforced: requesters cannot approve their own requests.",
+      title: "Approvals",
+      subtitle: "Important changes require confirmation by a second administrator before taking effect.",
       pendingTab: "Pending",
-      decidedTab: "Decided",
-      actionType: "Action Type",
-      requester: "Requester",
-      approver: "Approver",
-      operationId: "Operation ID",
-      payloadPreview: "Payload Preview (JSON)",
-      reasonLabel: "Approval / rejection reason",
-      reasonPlaceholder: "Enter approval or rejection reason...",
+      decidedTab: "Completed",
+      actionType: "Request type",
+      requester: "Requested by",
+      approver: "Reviewed by",
+      operationId: "Request ID",
+      payloadPreview: "Technical details",
+      reasonLabel: "Note / Reason",
+      reasonPlaceholder: "Enter an approval note or rejection reason",
       approveButton: "Approve",
       rejectButton: "Reject",
-      sodDisabledHint: "Disabled by Separation of Duties (SoD): you initiated this request.",
-      approvedSuccess: "Approval request approved",
-      rejectedSuccess: "Approval request rejected"
+      sodDisabledHint: "You submitted this request, so another administrator must approve it.",
+      approvedSuccess: "Request approved",
+      rejectedSuccess: "Request rejected"
     },
     auditDlq: {
-      title: "Audit Logs & Outbox / DLQ",
-      subtitle: "Trace actions by operationId/correlationId and inspect per-app delivery ACKs.",
-      auditTab: "Audit Logs",
-      outboxTab: "Outbox & DLQ",
-      operationIdLabel: "Operation ID",
-      correlationIdLabel: "Correlation ID",
-      operationIdPlaceholder: "Filter by Operation ID...",
-      correlationIdPlaceholder: "Filter by Correlation ID...",
+      title: "Activity & Sync",
+      subtitle: "Track administrator actions and synchronization status across connected apps.",
+      auditTab: "Activity log",
+      outboxTab: "App sync status",
+      operationIdLabel: "Request ID",
+      correlationIdLabel: "Trace ID",
+      operationIdPlaceholder: "Enter request ID",
+      correlationIdPlaceholder: "Enter trace ID",
       searchButton: "Search",
-      actor: "Actor",
+      actor: "Performed by",
       action: "Action",
       target: "Target",
       outcome: "Outcome",
-      timestamp: "Timestamp",
+      timestamp: "Time",
       eventId: "Event ID",
-      eventType: "Event Type",
+      eventType: "Update type",
       attempts: "Attempts",
-      deliveries: "Per-App Delivery ACKs",
+      deliveries: "App acknowledgements",
       retryButton: "Retry",
-      retriedSuccess: "Outbox event reset to PENDING",
+      retriedSuccess: "Queued for retry",
       statusFilter: "Status",
       allStatuses: "All"
     }

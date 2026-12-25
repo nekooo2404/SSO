@@ -108,7 +108,7 @@ public class TenantService {
         requireGlobalAdmin(requester, "TENANT_CREATE", null, cmd.operationId());
         stepUpMfaGuard.requireFreshMfa(requester);
 
-        String slug = cmd.slug() != null ? cmd.slug().trim() : "";
+        String slug = StringUtils.hasText(cmd.slug()) ? cmd.slug().trim() : generateNextUnitId();
         validateSlug(slug);
         if (!StringUtils.hasText(cmd.displayName())) {
             throw new IllegalArgumentException("displayName must not be blank");
@@ -432,6 +432,28 @@ public class TenantService {
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("Failed to serialize JSON", e);
         }
+    }
+
+    private String generateNextUnitId() {
+        int nextNumber = 1001;
+        for (TenantEntity existing : tenantRepository.findAll()) {
+            String s = existing.getSlug();
+            if (s != null && s.startsWith("dv-")) {
+                String suffix = s.substring(3);
+                if (suffix.matches("\\d{1,6}")) {
+                    int parsed = Integer.parseInt(suffix);
+                    if (parsed >= nextNumber) {
+                        nextNumber = parsed + 1;
+                    }
+                }
+            }
+        }
+        String candidate = "dv-" + nextNumber;
+        while (tenantRepository.existsBySlug(candidate)) {
+            nextNumber++;
+            candidate = "dv-" + nextNumber;
+        }
+        return candidate;
     }
 
     private static void validateSlug(String slug) {

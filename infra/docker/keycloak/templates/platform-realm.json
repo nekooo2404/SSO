@@ -172,14 +172,16 @@
       "redirectUris": [
         "https://admin.sso.local/login/oauth2/code/platform",
         "https://admin.sso.local/login/oauth2/code/admin-portal",
-        "https://admin.sso.local/callback"
+        "https://admin.sso.local/callback",
+        "https://sso.qtsgroup.vn/login/oauth2/code/platform"
       ],
       "webOrigins": [
-        "https://admin.sso.local"
+        "https://admin.sso.local",
+        "https://sso.qtsgroup.vn"
       ],
       "attributes": {
         "pkce.code.challenge.method": "S256",
-        "post.logout.redirect.uris": "https://admin.sso.local"
+        "post.logout.redirect.uris": "https://admin.sso.local/*##https://sso.qtsgroup.vn/*"
       },
       "defaultClientScopes": ["basic", "profile", "email", "acr"],
       "optionalClientScopes": [],

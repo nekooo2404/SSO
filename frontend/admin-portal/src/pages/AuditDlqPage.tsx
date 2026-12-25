@@ -2,7 +2,7 @@ import { type FormEvent, useCallback, useEffect, useId, useState } from "react";
 import { apiClient } from "../api/client";
 import type { AuditLogResponse, OutboxEventResponse } from "../api/types";
 import { RefreshArrowsIcon, SearchGlassIcon } from "../components/Icons";
-import { statusPillClass } from "../components/statusStyles";
+import { statusDotClass, statusLabel, statusPillClass } from "../components/statusStyles";
 import { messages, type Locale } from "../i18n/messages";
 
 interface AuditDlqPageProps {
@@ -42,7 +42,7 @@ export function AuditDlqPage({ locale }: AuditDlqPageProps) {
       setAuditLogs(logs);
       setOutboxEvents(events);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load audit & outbox");
+      setError(err instanceof Error ? err.message : "Failed to load activity logs");
     } finally {
       setLoading(false);
     }
@@ -71,48 +71,46 @@ export function AuditDlqPage({ locale }: AuditDlqPageProps) {
 
   return (
     <div className="wm-enter space-y-8">
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#EAEAEA] pb-5">
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
         <div>
-          <h1 className="font-editorial m-0 text-3xl font-semibold text-[#111111]">
+          <h1 className="font-editorial m-0 text-2xl font-semibold text-[var(--text-primary)] sm:text-3xl">
             {m.auditDlq.title}
           </h1>
-          <p className="mt-1.5 text-sm text-[#5F5E5B]">{m.auditDlq.subtitle}</p>
+          <p className="mt-1.5 mb-0 text-sm text-[var(--text-secondary)]">
+            {m.auditDlq.subtitle}
+          </p>
         </div>
         <button
           type="button"
           onClick={() => void loadAll(operationId, correlationId, statusFilter)}
           className="wm-btn-secondary"
         >
-          <RefreshArrowsIcon className={`h-4 w-4 text-[#5F5E5B] ${loading ? "animate-spin" : ""}`} />
+          <RefreshArrowsIcon
+            className={`h-4 w-4 text-[var(--text-secondary)] ${loading ? "animate-spin" : ""}`}
+          />
           {m.common.refresh}
         </button>
       </div>
 
       {error && (
-        <div
-          role="alert"
-          className="rounded-md border border-[#F5CFD1] bg-[#FDEBEC] px-4 py-3 text-sm text-[#8F2624]"
-        >
+        <div role="alert" className="wm-alert-error px-4 py-3 text-sm">
           {error}
         </div>
       )}
       {feedback && (
-        <div
-          role="status"
-          className="rounded-md border border-[#D2E3CF] bg-[#EDF3EC] px-4 py-3 text-sm text-[#27512B]"
-        >
+        <div role="status" className="wm-alert-success px-4 py-3 text-sm">
           {feedback}
         </div>
       )}
 
-      {/* Outbox & Per-App Delivery ACK Section */}
+      {/* Sync Events Section */}
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 id={outboxHeadingId} className="m-0 text-base font-semibold text-[#111111]">
+          <h2 id={outboxHeadingId} className="m-0 text-base font-semibold text-[var(--text-primary)]">
             {m.auditDlq.outboxTab}
           </h2>
           <div className="flex items-center gap-2 text-sm">
-            <label htmlFor={statusFilterId} className="text-xs font-medium text-[#5F5E5B]">
+            <label htmlFor={statusFilterId} className="text-xs font-medium text-[var(--text-secondary)]">
               {m.auditDlq.statusFilter}:
             </label>
             <select
@@ -126,16 +124,16 @@ export function AuditDlqPage({ locale }: AuditDlqPageProps) {
               className="wm-input w-auto py-1 px-2.5 text-xs"
             >
               <option value="">{m.auditDlq.allStatuses}</option>
-              <option value="PENDING">PENDING</option>
-              <option value="PUBLISHED">PUBLISHED</option>
-              <option value="FAILED">FAILED</option>
+              <option value="PENDING">{statusLabel("PENDING", locale)}</option>
+              <option value="PUBLISHED">{statusLabel("PUBLISHED", locale)}</option>
+              <option value="FAILED">{statusLabel("FAILED", locale)}</option>
             </select>
           </div>
         </div>
 
         <div tabIndex={0} role="region" aria-labelledby={outboxHeadingId} className="wm-table-region">
-          <table className="min-w-full divide-y divide-[#EAEAEA] text-sm">
-            <thead className="text-left text-xs font-medium text-[#5F5E5B]">
+          <table className="min-w-full text-sm">
+            <thead className="text-left text-xs font-medium">
               <tr>
                 <th scope="col" className="px-4 py-3">{m.auditDlq.eventId}</th>
                 <th scope="col" className="px-4 py-3">{m.auditDlq.eventType}</th>
@@ -145,45 +143,52 @@ export function AuditDlqPage({ locale }: AuditDlqPageProps) {
                 <th scope="col" className="px-4 py-3 text-right">{m.common.actions}</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#EAEAEA]">
+            <tbody>
               {outboxEvents.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center text-[#5F5E5B]">
+                  <td colSpan={6} className="px-4 py-8 text-center text-[var(--text-secondary)]">
                     {loading ? m.common.loading : m.common.noData}
                   </td>
                 </tr>
               ) : (
                 outboxEvents.map((ev) => (
-                  <tr key={ev.id} className="hover:bg-[#FBFBFA] transition-colors">
+                  <tr key={ev.id}>
                     <th
                       scope="row"
-                      className="px-4 py-3 text-left font-mono text-xs font-semibold text-[#111111]"
+                      className="px-4 py-3 text-left font-mono text-xs font-medium text-[var(--text-primary)]"
                     >
                       {ev.eventId}
-                      <div className="font-normal text-[#5F5E5B]">{ev.tenantSlug}</div>
+                      <div className="font-normal text-[var(--text-muted)]">{ev.tenantSlug}</div>
                     </th>
-                    <td className="px-4 py-3 font-mono text-xs text-[#2F3437] tabular-nums">
+                    <td className="px-4 py-3 font-mono text-xs text-[var(--text-body)] tabular-nums">
                       {ev.eventType} (v{ev.eventVersion})
                     </td>
                     <td className="px-4 py-3">
-                      <span className={`wm-pill ${statusPillClass(ev.status)}`}>{ev.status}</span>
+                      <span
+                        title={ev.status}
+                        data-status={ev.status}
+                        className={`wm-pill ${statusPillClass(ev.status)}`}
+                      >
+                        <span className={`wm-dot ${statusDotClass(ev.status)}`} aria-hidden="true" />
+                        {statusLabel(ev.status, locale)}
+                      </span>
                     </td>
-                    <td className="px-4 py-3 text-xs text-[#2F3437] tabular-nums">
+                    <td className="px-4 py-3 text-xs text-[var(--text-body)] tabular-nums">
                       {ev.attempts}
                     </td>
                     <td className="px-4 py-3 text-xs">
                       {ev.deliveries.length === 0 ? (
-                        <span className="text-[#5F5E5B]">—</span>
+                        <span className="text-[var(--text-muted)]">—</span>
                       ) : (
                         <div className="flex flex-wrap gap-1.5">
                           {ev.deliveries.map((d) => (
                             <span
                               key={d.id}
-                              className={`wm-pill font-mono tabular-nums ${statusPillClass(
-                                d.status
-                              )}`}
+                              title={d.status}
+                              className={`wm-pill tabular-nums ${statusPillClass(d.status)}`}
                             >
-                              {d.applicationId.slice(0, 8)}:{d.status} ({d.attempts})
+                              <span className={`wm-dot ${statusDotClass(d.status)}`} aria-hidden="true" />
+                              {statusLabel(d.status, locale)} ({d.attempts})
                             </span>
                           ))}
                         </div>
@@ -209,16 +214,19 @@ export function AuditDlqPage({ locale }: AuditDlqPageProps) {
         </div>
       </section>
 
-      {/* Audit Logs Section */}
+      {/* Activity Logs Section */}
       <section className="space-y-3">
         <div className="flex flex-wrap items-end justify-between gap-3">
-          <h2 id={auditHeadingId} className="m-0 text-base font-semibold text-[#111111]">
+          <h2 id={auditHeadingId} className="m-0 text-base font-semibold text-[var(--text-primary)]">
             {m.auditDlq.auditTab}
           </h2>
           <div role="search">
             <form onSubmit={handleSearch} className="flex flex-wrap items-end gap-2">
               <div>
-                <label htmlFor={opInputId} className="mb-1 block text-[11px] font-medium text-[#5F5E5B]">
+                <label
+                  htmlFor={opInputId}
+                  className="mb-1 block text-xs font-medium text-[var(--text-secondary)]"
+                >
                   {m.auditDlq.operationIdLabel}
                 </label>
                 <input
@@ -235,7 +243,10 @@ export function AuditDlqPage({ locale }: AuditDlqPageProps) {
                 />
               </div>
               <div>
-                <label htmlFor={corrInputId} className="mb-1 block text-[11px] font-medium text-[#5F5E5B]">
+                <label
+                  htmlFor={corrInputId}
+                  className="mb-1 block text-xs font-medium text-[var(--text-secondary)]"
+                >
                   {m.auditDlq.correlationIdLabel}
                 </label>
                 <input
@@ -260,45 +271,49 @@ export function AuditDlqPage({ locale }: AuditDlqPageProps) {
         </div>
 
         <div tabIndex={0} role="region" aria-labelledby={auditHeadingId} className="wm-table-region">
-          <table className="min-w-full divide-y divide-[#EAEAEA] text-sm">
-            <thead className="text-left text-xs font-medium text-[#5F5E5B]">
+          <table className="min-w-full text-sm">
+            <thead className="text-left text-xs font-medium">
               <tr>
                 <th scope="col" className="px-4 py-3">{m.auditDlq.timestamp}</th>
                 <th scope="col" className="px-4 py-3">{m.auditDlq.actor}</th>
                 <th scope="col" className="px-4 py-3">{m.auditDlq.action}</th>
                 <th scope="col" className="px-4 py-3">{m.auditDlq.target}</th>
                 <th scope="col" className="px-4 py-3">{m.auditDlq.outcome}</th>
-                <th scope="col" className="px-4 py-3">Correlation / Operation</th>
+                <th scope="col" className="px-4 py-3">{m.auditDlq.operationIdLabel}</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#EAEAEA] text-xs">
+            <tbody className="text-xs">
               {auditLogs.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center text-[#5F5E5B]">
+                  <td colSpan={6} className="px-4 py-8 text-center text-[var(--text-secondary)]">
                     {loading ? m.common.loading : m.common.noData}
                   </td>
                 </tr>
               ) : (
                 auditLogs.map((log) => (
-                  <tr key={log.id} className="hover:bg-[#FBFBFA] transition-colors">
-                    <td className="px-4 py-3 font-mono text-[#5F5E5B] tabular-nums">
+                  <tr key={log.id}>
+                    <td className="px-4 py-3 font-mono text-[var(--text-muted)] tabular-nums">
                       {log.createdAt}
                     </td>
-                    <td className="px-4 py-3 font-mono text-[#2F3437]">{log.actorSub}</td>
-                    <th scope="row" className="px-4 py-3 text-left font-semibold text-[#111111]">
+                    <td className="px-4 py-3 font-mono text-[var(--text-body)]">{log.actorSub}</td>
+                    <th scope="row" className="px-4 py-3 text-left font-medium text-[var(--text-primary)]">
                       {log.action}
                     </th>
-                    <td className="px-4 py-3 font-mono text-[#2F3437]">
+                    <td className="px-4 py-3 font-mono text-[var(--text-body)]">
                       {log.targetType ?? "—"} {log.targetId ? `(${log.targetId})` : ""}
                     </td>
                     <td className="px-4 py-3">
-                      <span className={`wm-pill ${statusPillClass(log.outcome)}`}>
-                        {log.outcome}
+                      <span
+                        title={log.outcome}
+                        className={`wm-pill ${statusPillClass(log.outcome)}`}
+                      >
+                        <span className={`wm-dot ${statusDotClass(log.outcome)}`} aria-hidden="true" />
+                        {statusLabel(log.outcome, locale)}
                       </span>
                     </td>
-                    <td className="px-4 py-3 font-mono text-[11px] text-[#5F5E5B]">
-                      <div>corr: {log.correlationId ?? "—"}</div>
-                      <div>op: {log.operationId ?? "—"}</div>
+                    <td className="px-4 py-3 font-mono text-[11px] text-[var(--text-muted)]">
+                      <div>{log.operationId ?? "—"}</div>
+                      {log.correlationId && <div>{log.correlationId}</div>}
                     </td>
                   </tr>
                 ))

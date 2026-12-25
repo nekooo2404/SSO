@@ -114,7 +114,7 @@ public class TenantController {
     }
 
     public record CreateTenantRequest(
-            @NotBlank String slug,
+            String slug,
             @NotBlank String displayName,
             IsolationMode isolationMode,
             @NotBlank String initialAdminUsername,

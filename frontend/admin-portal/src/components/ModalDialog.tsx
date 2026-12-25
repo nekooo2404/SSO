@@ -74,19 +74,19 @@ export function ModalDialog({
       }}
       className={`wm-dialog ${SIZE_CLASS[size]}`}
     >
-      <div className="flex items-start justify-between gap-4 border-b border-[#EAEAEA] bg-[#FBFBFA] px-6 py-4 shrink-0">
+      <div className="flex items-start justify-between gap-4 border-b border-[var(--border-subtle)] bg-[var(--surface-inset)] px-6 py-4 shrink-0">
         <div className="min-w-0">
-          <h2 id={titleId} className="m-0 text-base font-semibold text-[#111111] tabular-nums">
+          <h2 id={titleId} className="m-0 text-base font-semibold text-[var(--text-primary)] tabular-nums">
             {title}
           </h2>
-          {subtitle && <p className="mt-0.5 mb-0 text-xs text-[#5F5E5B]">{subtitle}</p>}
+          {subtitle && <p className="mt-0.5 mb-0 text-xs text-[var(--text-secondary)]">{subtitle}</p>}
         </div>
         <button
           type="button"
           onClick={onClose}
           aria-label={closeLabel}
           data-testid={testId ? `${testId}-close` : undefined}
-          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-transparent text-[#5F5E5B] hover:border-[#EAEAEA] hover:bg-[#F2F1ED] hover:text-[#111111] transition-colors cursor-pointer"
+          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-transparent text-[var(--text-secondary)] hover:border-[var(--border-subtle)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
         >
           <CloseMarkIcon className="h-4 w-4" />
         </button>

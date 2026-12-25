@@ -2,14 +2,13 @@ import { type FormEvent, useCallback, useEffect, useId, useState } from "react";
 import { apiClient } from "../api/client";
 import type { AdminMeResponse, TenantResponse, UserResponse } from "../api/types";
 import { ConfirmDialog } from "../components/ConfirmDialog";
-import { ModalDialog } from "../components/ModalDialog";
 import {
-  AlertMarkIcon,
   LockMarkIcon,
   PlusMarkIcon,
   RefreshArrowsIcon
 } from "../components/Icons";
-import { statusPillClass } from "../components/statusStyles";
+import { ModalDialog } from "../components/ModalDialog";
+import { statusDotClass, statusLabel, statusPillClass } from "../components/statusStyles";
 import { messages, type Locale } from "../i18n/messages";
 
 interface UsersPageProps {
@@ -90,7 +89,7 @@ export function UsersPage({ locale, currentUser }: UsersPageProps) {
       setLastName("");
       await load(selectedTenantFilter);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to create local user");
+      setError(err instanceof Error ? err.message : "Failed to create account");
     }
   }
 
@@ -122,7 +121,7 @@ export function UsersPage({ locale, currentUser }: UsersPageProps) {
       setEditingUser(null);
       await load(selectedTenantFilter);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to update local user");
+      setError(err instanceof Error ? err.message : "Failed to update account");
     }
   }
 
@@ -151,12 +150,15 @@ export function UsersPage({ locale, currentUser }: UsersPageProps) {
 
   return (
     <div className="wm-enter space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#EAEAEA] pb-5">
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
         <div>
-          <h1 id={headingId} className="font-editorial m-0 text-3xl font-semibold text-[#111111]">
+          <h1
+            id={headingId}
+            className="font-editorial m-0 text-2xl font-semibold text-[var(--text-primary)] sm:text-3xl"
+          >
             {m.users.title}
           </h1>
-          <p className="mt-1.5 text-sm text-[#5F5E5B]">{m.users.subtitle}</p>
+          <p className="mt-1.5 mb-0 text-sm text-[var(--text-secondary)]">{m.users.subtitle}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {currentUser?.global && tenants.length > 0 && (
@@ -184,7 +186,9 @@ export function UsersPage({ locale, currentUser }: UsersPageProps) {
             onClick={() => void load(selectedTenantFilter)}
             className="wm-btn-secondary"
           >
-            <RefreshArrowsIcon className={`h-4 w-4 text-[#5F5E5B] ${loading ? "animate-spin" : ""}`} />
+            <RefreshArrowsIcon
+              className={`h-4 w-4 text-[var(--text-secondary)] ${loading ? "animate-spin" : ""}`}
+            />
             {m.common.refresh}
           </button>
           <button
@@ -204,24 +208,18 @@ export function UsersPage({ locale, currentUser }: UsersPageProps) {
         </div>
       </div>
 
-      <div className="flex items-start gap-2.5 rounded-md border border-[#C2E2F7] bg-[#E1F3FE]/70 px-4 py-3 text-xs leading-relaxed text-[#185882]">
-        <LockMarkIcon className="mt-0.5 h-4 w-4 shrink-0 text-[#185882]" />
+      <div className="wm-alert-info flex items-start gap-2.5 px-4 py-3 text-xs leading-relaxed">
+        <LockMarkIcon className="mt-0.5 h-4 w-4 shrink-0" />
         <span>{m.users.hrmNotice}</span>
       </div>
 
       {error && !showCreate && !editingUser && (
-        <div
-          role="alert"
-          className="rounded-md border border-[#F5CFD1] bg-[#FDEBEC] px-4 py-3 text-sm text-[#8F2624]"
-        >
+        <div role="alert" className="wm-alert-error px-4 py-3 text-sm">
           {error}
         </div>
       )}
       {feedback && (
-        <div
-          role="status"
-          className="rounded-md border border-[#D2E3CF] bg-[#EDF3EC] px-4 py-3 text-sm text-[#27512B]"
-        >
+        <div role="status" className="wm-alert-success px-4 py-3 text-sm">
           {feedback}
         </div>
       )}
@@ -239,17 +237,14 @@ export function UsersPage({ locale, currentUser }: UsersPageProps) {
       >
         <form onSubmit={(e) => void handleCreateLocal(e)} className="space-y-5">
           {error && (
-            <div
-              role="alert"
-              className="rounded-md border border-[#F5CFD1] bg-[#FDEBEC] px-4 py-3 text-sm text-[#8F2624]"
-            >
+            <div role="alert" className="wm-alert-error px-4 py-3 text-sm">
               {error}
             </div>
           )}
           <div className="grid gap-4 md:grid-cols-2">
             {currentUser?.global && (
               <label className="block text-sm md:col-span-2">
-                <span className="font-medium text-[#111111]">{m.common.tenant}</span>
+                <span className="font-medium text-[var(--text-primary)]">{m.common.tenant}</span>
                 <select
                   required
                   value={tenantId}
@@ -266,7 +261,7 @@ export function UsersPage({ locale, currentUser }: UsersPageProps) {
               </label>
             )}
             <label className="block text-sm">
-              <span className="font-medium text-[#111111]">{m.users.employeeCode}</span>
+              <span className="font-medium text-[var(--text-primary)]">{m.users.employeeCode}</span>
               <input
                 required
                 autoCorrect="off"
@@ -274,12 +269,12 @@ export function UsersPage({ locale, currentUser }: UsersPageProps) {
                 spellCheck={false}
                 value={employeeCode}
                 onChange={(e) => setEmployeeCode(e.target.value)}
-                placeholder="EXT-010"
+                placeholder="NV-010"
                 className="wm-input mt-1.5 font-mono"
               />
             </label>
             <label className="block text-sm">
-              <span className="font-medium text-[#111111]">{m.users.email}</span>
+              <span className="font-medium text-[var(--text-primary)]">{m.users.email}</span>
               <input
                 required
                 type="email"
@@ -289,11 +284,12 @@ export function UsersPage({ locale, currentUser }: UsersPageProps) {
                 spellCheck={false}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
+                placeholder="nhanvien@qtsgroup.vn"
                 className="wm-input mt-1.5"
               />
             </label>
             <label className="block text-sm">
-              <span className="font-medium text-[#111111]">{m.users.firstName}</span>
+              <span className="font-medium text-[var(--text-primary)]">{m.users.firstName}</span>
               <input
                 required
                 value={firstName}
@@ -302,7 +298,7 @@ export function UsersPage({ locale, currentUser }: UsersPageProps) {
               />
             </label>
             <label className="block text-sm">
-              <span className="font-medium text-[#111111]">{m.users.lastName}</span>
+              <span className="font-medium text-[var(--text-primary)]">{m.users.lastName}</span>
               <input
                 required
                 value={lastName}
@@ -311,7 +307,7 @@ export function UsersPage({ locale, currentUser }: UsersPageProps) {
               />
             </label>
           </div>
-          <div className="flex justify-end gap-2 border-t border-[#EAEAEA] pt-4">
+          <div className="flex justify-end gap-2 border-t border-[var(--border-subtle)] pt-4">
             <button
               type="button"
               onClick={() => {
@@ -331,16 +327,7 @@ export function UsersPage({ locale, currentUser }: UsersPageProps) {
 
       <ModalDialog
         open={editingUser !== null}
-        title={
-          editingUser ? (
-            <>
-              {m.users.editProfileTitle}:{" "}
-              <span className="font-mono">{editingUser.employeeCode}</span>
-            </>
-          ) : (
-            m.users.editProfileTitle
-          )
-        }
+        title={editingUser ? `${m.users.editProfileTitle}: ${editingUser.employeeCode}` : m.users.editProfileTitle}
         size="md"
         closeLabel={m.common.close}
         testId="edit-local-user-modal"
@@ -352,16 +339,13 @@ export function UsersPage({ locale, currentUser }: UsersPageProps) {
         {editingUser && (
           <form onSubmit={(e) => void handleSaveLocal(e)} className="space-y-5">
             {error && (
-              <div
-                role="alert"
-                className="rounded-md border border-[#F5CFD1] bg-[#FDEBEC] px-4 py-3 text-sm text-[#8F2624]"
-              >
+              <div role="alert" className="wm-alert-error px-4 py-3 text-sm">
                 {error}
               </div>
             )}
             <div className="grid gap-4 md:grid-cols-2">
               <label className="block text-sm md:col-span-2">
-                <span className="font-medium text-[#111111]">{m.users.email}</span>
+                <span className="font-medium text-[var(--text-primary)]">{m.users.email}</span>
                 <input
                   required
                   type="email"
@@ -375,7 +359,7 @@ export function UsersPage({ locale, currentUser }: UsersPageProps) {
                 />
               </label>
               <label className="block text-sm">
-                <span className="font-medium text-[#111111]">{m.users.firstName}</span>
+                <span className="font-medium text-[var(--text-primary)]">{m.users.firstName}</span>
                 <input
                   required
                   value={editFirstName}
@@ -384,7 +368,7 @@ export function UsersPage({ locale, currentUser }: UsersPageProps) {
                 />
               </label>
               <label className="block text-sm">
-                <span className="font-medium text-[#111111]">{m.users.lastName}</span>
+                <span className="font-medium text-[var(--text-primary)]">{m.users.lastName}</span>
                 <input
                   value={editLastName}
                   onChange={(e) => setEditLastName(e.target.value)}
@@ -392,7 +376,7 @@ export function UsersPage({ locale, currentUser }: UsersPageProps) {
                 />
               </label>
             </div>
-            <div className="flex justify-end gap-2 border-t border-[#EAEAEA] pt-4">
+            <div className="flex justify-end gap-2 border-t border-[var(--border-subtle)] pt-4">
               <button
                 type="button"
                 onClick={() => {
@@ -412,8 +396,8 @@ export function UsersPage({ locale, currentUser }: UsersPageProps) {
       </ModalDialog>
 
       <div tabIndex={0} role="region" aria-labelledby={headingId} className="wm-table-region">
-        <table className="min-w-full divide-y divide-[#EAEAEA] text-sm">
-          <thead className="text-left text-xs font-medium text-[#5F5E5B]">
+        <table className="min-w-full text-sm">
+          <thead className="text-left text-xs font-medium">
             <tr>
               <th scope="col" className="px-4 py-3">{m.users.employeeCode}</th>
               <th scope="col" className="px-4 py-3">{m.users.fullName}</th>
@@ -423,10 +407,10 @@ export function UsersPage({ locale, currentUser }: UsersPageProps) {
               <th scope="col" className="px-4 py-3 text-right">{m.common.actions}</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-[#EAEAEA]">
+          <tbody>
             {users.length === 0 ? (
               <tr>
-                <td colSpan={6} className="px-4 py-10 text-center text-[#5F5E5B]">
+                <td colSpan={6} className="px-4 py-10 text-center text-[var(--text-secondary)]">
                   {loading ? m.common.loading : m.common.noData}
                 </td>
               </tr>
@@ -435,26 +419,22 @@ export function UsersPage({ locale, currentUser }: UsersPageProps) {
                 const isHrm = user.identitySource === "HRM";
                 const isLocal = user.identitySource === "LOCAL";
                 return (
-                  <tr
-                    key={user.id}
-                    data-testid={`user-row-${user.employeeCode}`}
-                    className="hover:bg-[#FBFBFA] transition-colors"
-                  >
+                  <tr key={user.id} data-testid={`user-row-${user.employeeCode}`}>
                     <th
                       scope="row"
-                      className="px-4 py-3.5 text-left font-mono text-xs font-semibold text-[#111111] tabular-nums"
+                      className="px-4 py-3.5 text-left font-mono text-xs font-medium text-[var(--text-primary)] tabular-nums"
                     >
                       {user.employeeCode}
                     </th>
                     <td className="px-4 py-3.5">
-                      <div className="font-medium text-[#111111]">{user.fullName}</div>
-                      <div className="text-xs text-[#5F5E5B]">{user.email}</div>
+                      <div className="font-medium text-[var(--text-primary)]">{user.fullName}</div>
+                      <div className="text-xs text-[var(--text-secondary)]">{user.email}</div>
                     </td>
                     <td className="px-4 py-3.5">
                       {isHrm ? (
                         <span
                           data-testid="badge-hrm-readonly"
-                          className="wm-pill border border-[#C2E2F7] bg-[#E1F3FE] text-[#185882]"
+                          className="wm-pill wm-pill-blue"
                         >
                           <LockMarkIcon className="h-3 w-3" />
                           {m.users.hrmReadOnlyBadge}
@@ -462,19 +442,21 @@ export function UsersPage({ locale, currentUser }: UsersPageProps) {
                       ) : isLocal ? (
                         <span
                           data-testid="badge-local-editable"
-                          className="wm-pill border border-[#D2E3CF] bg-[#EDF3EC] text-[#27512B]"
+                          className="wm-pill wm-pill-green"
                         >
                           {m.users.localEditableBadge}
                         </span>
                       ) : (
-                        <span className="wm-pill border border-[#E3E2DD] bg-[#F2F1ED] text-[#37352F]">
-                          {user.identitySource}
-                        </span>
+                        <span className="wm-pill wm-pill-neutral">{user.identitySource}</span>
                       )}
                     </td>
                     <td className="px-4 py-3.5">
-                      <span className={`wm-pill ${statusPillClass(user.status)}`}>
-                        {user.status}
+                      <span
+                        title={user.status}
+                        className={`wm-pill ${statusPillClass(user.status)}`}
+                      >
+                        <span className={`wm-dot ${statusDotClass(user.status)}`} aria-hidden="true" />
+                        {statusLabel(user.status, locale)}
                       </span>
                     </td>
                     <td className="px-4 py-3.5">
@@ -491,13 +473,14 @@ export function UsersPage({ locale, currentUser }: UsersPageProps) {
                             m.users.toggleLegalHold
                           )
                         }
-                        className={`wm-pill transition-colors cursor-pointer ${
-                          user.legalHold
-                            ? "border border-[#EFE0B2] bg-[#FBF3DB] text-[#7A5100] hover:bg-[#f5e7bd]"
-                            : "border border-[#EAEAEA] bg-[#FFFFFF] text-[#5F5E5B] hover:bg-[#F2F1ED] hover:text-[#111111]"
+                        className={`wm-pill cursor-pointer transition-colors ${
+                          user.legalHold ? "wm-pill-amber" : "wm-pill-neutral"
                         }`}
                       >
-                        <AlertMarkIcon className="h-3 w-3" />
+                        <span
+                          className={`wm-dot ${user.legalHold ? "wm-dot-amber" : "wm-dot-neutral"}`}
+                          aria-hidden="true"
+                        />
                         {user.legalHold ? m.common.yes : m.common.no}
                       </button>
                     </td>

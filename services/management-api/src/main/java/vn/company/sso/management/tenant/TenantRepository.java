@@ -14,6 +14,8 @@ public interface TenantRepository extends JpaRepository<TenantEntity, UUID> {
 
     List<TenantEntity> findAllByOrderByCreatedAtDesc();
 
+    List<TenantEntity> findByStatusOrderByDisplayNameAsc(TenantStatus status);
+
     long countByStatus(TenantStatus status);
 
     long countByStatusNot(TenantStatus status);

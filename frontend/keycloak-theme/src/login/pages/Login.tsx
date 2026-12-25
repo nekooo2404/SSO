@@ -10,7 +10,7 @@ function EyeIcon({ open }: { open: boolean }) {
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.85"
+      strokeWidth="1.6"
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
@@ -25,7 +25,7 @@ function EyeIcon({ open }: { open: boolean }) {
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.85"
+      strokeWidth="1.6"
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
@@ -56,10 +56,7 @@ export function Login({ kcContext }: { kcContext: any }) {
       hideGlobalAlert={hasAuthError}
     >
       {hasAuthError && (
-        <div
-          role="alert"
-          className="mb-5 rounded-md border border-[#F5CFD1] bg-[#FDEBEC] px-4 py-3 text-sm text-[#8F2624]"
-        >
+        <div role="alert" className="mb-5 sso-alert-error">
           {t.genericAuthError}
         </div>
       )}
@@ -73,7 +70,10 @@ export function Login({ kcContext }: { kcContext: any }) {
       >
         {!kcContext.usernameHidden && (
           <div>
-            <label htmlFor="username" className="block text-sm font-medium text-[#111111] mb-1.5">
+            <label
+              htmlFor="username"
+              className="block text-sm font-medium text-[var(--text-primary)] mb-1.5"
+            >
               {t.usernameLabel}
             </label>
             <input
@@ -96,14 +96,14 @@ export function Login({ kcContext }: { kcContext: any }) {
 
         <div>
           <div className="flex items-center justify-between gap-2 mb-1.5">
-            <label htmlFor="password" className="block text-sm font-medium text-[#111111]">
+            <label
+              htmlFor="password"
+              className="block text-sm font-medium text-[var(--text-primary)]"
+            >
               {t.passwordLabel}
             </label>
             {kcContext.realm?.resetPasswordAllowed && kcContext.url?.loginResetCredentialsUrl && (
-              <a
-                href={kcContext.url.loginResetCredentialsUrl}
-                className="text-xs font-medium text-[#5F5E5B] hover:text-[#111111] underline underline-offset-2"
-              >
+              <a href={kcContext.url.loginResetCredentialsUrl} className="text-xs font-medium sso-link">
                 {t.forgotPassword}
               </a>
             )}
@@ -124,7 +124,7 @@ export function Login({ kcContext }: { kcContext: any }) {
               onClick={() => setShowPassword((prev) => !prev)}
               aria-label={showPassword ? t.hidePassword : t.showPassword}
               aria-pressed={showPassword}
-              className="absolute inset-y-0 right-0 flex items-center px-3 text-[#5F5E5B] hover:text-[#111111] bg-transparent border-0 cursor-pointer"
+              className="absolute inset-y-0 right-0 flex items-center px-3 text-[var(--text-secondary)] hover:text-[var(--text-primary)] bg-transparent border-0 cursor-pointer"
             >
               <EyeIcon open={showPassword} />
             </button>
@@ -153,37 +153,41 @@ export function Login({ kcContext }: { kcContext: any }) {
 
       {Array.isArray(kcContext.social?.providers) && kcContext.social.providers.length > 0 && (
         <div id="kc-social-providers" className="mt-5">
-          <div className="my-4 flex items-center gap-3 text-xs text-[#787774]">
-            <div className="h-px flex-1 bg-[#EAEAEA]" />
+          <div className="my-4 flex items-center gap-3 text-xs text-[var(--text-muted)]">
+            <div className="h-px flex-1 bg-[var(--border-subtle)]" />
             <span>{t.idpDivider}</span>
-            <div className="h-px flex-1 bg-[#EAEAEA]" />
+            <div className="h-px flex-1 bg-[var(--border-subtle)]" />
           </div>
           <div className="space-y-2.5">
             {kcContext.social.providers.map(
-              (p: { alias: string; displayName: string; loginUrl: string }) => (
-                <a
-                  key={p.alias}
-                  id={`social-${p.alias}`}
-                  href={p.loginUrl}
-                  className="sso-btn-secondary w-full py-2.5 text-sm no-underline"
-                >
-                  <svg
-                    width="15"
-                    height="15"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.85"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
+              (p: { alias: string; displayName: string; loginUrl: string }) => {
+                const label =
+                  p.alias === "platform-sso" ? t.platformAdminSsoLabel : p.displayName;
+                return (
+                  <a
+                    key={p.alias}
+                    id={`social-${p.alias}`}
+                    href={p.loginUrl}
+                    className="sso-btn-secondary w-full py-2.5 text-sm"
                   >
-                    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-                    <path d="m9 12 2 2 4-4" />
-                  </svg>
-                  <span>{p.displayName}</span>
-                </a>
-              )
+                    <svg
+                      width="15"
+                      height="15"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.6"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                      <path d="m9 12 2 2 4-4" />
+                    </svg>
+                    <span>{label}</span>
+                  </a>
+                );
+              }
             )}
           </div>
         </div>

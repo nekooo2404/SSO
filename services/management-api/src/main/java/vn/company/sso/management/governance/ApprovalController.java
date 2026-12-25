@@ -11,6 +11,8 @@ import org.springframework.web.bind.annotation.RestController;
 import vn.company.sso.management.security.AdminPrincipal;
 import vn.company.sso.management.security.AdminPrincipalResolver;
 import vn.company.sso.management.security.AdminRole;
+import vn.company.sso.management.tenant.TenantRepository;
+import vn.company.sso.management.tenant.TenantStatus;
 
 import java.time.Instant;
 import java.util.List;
@@ -21,13 +23,23 @@ public class ApprovalController {
 
     private final ApprovalService approvalService;
     private final AdminPrincipalResolver adminPrincipalResolver;
+    private final TenantRepository tenantRepository;
 
     public ApprovalController(
             ApprovalService approvalService,
-            AdminPrincipalResolver adminPrincipalResolver
+            AdminPrincipalResolver adminPrincipalResolver,
+            TenantRepository tenantRepository
     ) {
         this.approvalService = approvalService;
         this.adminPrincipalResolver = adminPrincipalResolver;
+        this.tenantRepository = tenantRepository;
+    }
+
+    @GetMapping("/api/v1/auth/tenants")
+    public List<PublicTenantOption> listActiveTenantsForLogin() {
+        return tenantRepository.findByStatusOrderByDisplayNameAsc(TenantStatus.ACTIVE).stream()
+                .map(t -> new PublicTenantOption(t.getId(), t.getSlug(), t.getDisplayName()))
+                .toList();
     }
 
     @GetMapping("/api/v1/auth/me")
@@ -77,6 +89,13 @@ public class ApprovalController {
     public record ApprovalDecisionRequest(
             @NotNull Long expectedVersion,
             String reason
+    ) {
+    }
+
+    public record PublicTenantOption(
+            UUID id,
+            String unitCode,
+            String displayName
     ) {
     }
 

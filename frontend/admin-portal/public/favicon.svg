@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <rect width="32" height="32" rx="8" fill="#091423" />
+  <path d="M7 7h18v13c0 3.4-3.9 7.1-9 9-5.1-1.9-9-5.6-9-9V7Z" fill="#618DC9" opacity=".94" />
+  <text x="16" y="22" text-anchor="middle" font-family="'Be Vietnam Pro', system-ui, sans-serif" font-size="13" font-weight="700" fill="#091423">Q</text>
+</svg>

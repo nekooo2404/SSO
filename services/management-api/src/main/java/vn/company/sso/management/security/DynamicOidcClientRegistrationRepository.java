@@ -16,6 +16,7 @@ import vn.company.sso.management.tenant.TenantStatus;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.UUID;
 
 public class DynamicOidcClientRegistrationRepository implements ClientRegistrationRepository {
 
@@ -48,11 +49,18 @@ public class DynamicOidcClientRegistrationRepository implements ClientRegistrati
             return buildRegistration(PLATFORM_REGISTRATION_ID, "Platform Admin Portal", issuer, PLATFORM_SECRET_PATH);
         }
 
-        if (!TenantService.SLUG_PATTERN.matcher(normalized).matches()) {
-            return null;
+        Optional<TenantEntity> tenantOpt = Optional.empty();
+        if (TenantService.SLUG_PATTERN.matcher(normalized).matches()) {
+            tenantOpt = tenantRepository.findBySlug(normalized);
         }
-
-        Optional<TenantEntity> tenantOpt = tenantRepository.findBySlug(normalized);
+        if (tenantOpt.isEmpty()) {
+            try {
+                UUID tenantUuid = UUID.fromString(normalized);
+                tenantOpt = tenantRepository.findById(tenantUuid);
+            } catch (IllegalArgumentException ignored) {
+                // Not a UUID
+            }
+        }
         if (tenantOpt.isEmpty() || tenantOpt.get().getStatus() != TenantStatus.ACTIVE) {
             return null;
         }
@@ -61,7 +69,7 @@ public class DynamicOidcClientRegistrationRepository implements ClientRegistrati
         String issuer = stripTrailingSlashes(tenant.getIssuerUrl());
         String secretPath = StringUtils.hasText(tenant.getVaultSecretPath())
                 ? tenant.getVaultSecretPath()
-                : LogicalRealmProvisioner.adminPortalSecretPath(normalized);
+                : LogicalRealmProvisioner.adminPortalSecretPath(tenant.getSlug());
         return buildRegistration(normalized, tenant.getDisplayName() + " Admin Portal", issuer, secretPath);
     }
 

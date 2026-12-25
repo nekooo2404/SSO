@@ -7,7 +7,12 @@ import {
   CloseMarkIcon,
   RefreshArrowsIcon
 } from "../components/Icons";
-import { statusPillClass } from "../components/statusStyles";
+import {
+  actionTypeLabel,
+  statusDotClass,
+  statusLabel,
+  statusPillClass
+} from "../components/statusStyles";
 import { messages, type Locale } from "../i18n/messages";
 
 interface ApprovalsPageProps {
@@ -61,10 +66,10 @@ export function ApprovalsPage({ locale, currentUser }: ApprovalsPageProps) {
       };
       if (decision === "approve") {
         await apiClient.approveRequest(req.id, body);
-        setFeedback(`${m.approvals.approvedSuccess}: ${req.operationId}`);
+        setFeedback(`${m.approvals.approvedSuccess}: ${actionTypeLabel(req.actionType, locale)}`);
       } else {
         await apiClient.rejectRequest(req.id, body);
-        setFeedback(`${m.approvals.rejectedSuccess}: ${req.operationId}`);
+        setFeedback(`${m.approvals.rejectedSuccess}: ${actionTypeLabel(req.actionType, locale)}`);
       }
       await load();
     } catch (err) {
@@ -80,15 +85,19 @@ export function ApprovalsPage({ locale, currentUser }: ApprovalsPageProps) {
 
   return (
     <div className="wm-enter space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#EAEAEA] pb-5">
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
         <div>
-          <h1 className="font-editorial m-0 text-3xl font-semibold text-[#111111]">
+          <h1 className="font-editorial m-0 text-2xl font-semibold text-[var(--text-primary)] sm:text-3xl">
             {m.approvals.title}
           </h1>
-          <p className="mt-1.5 text-sm text-[#5F5E5B]">{m.approvals.subtitle}</p>
+          <p className="mt-1.5 mb-0 text-sm text-[var(--text-secondary)]">
+            {m.approvals.subtitle}
+          </p>
         </div>
         <button type="button" onClick={() => void load()} className="wm-btn-secondary">
-          <RefreshArrowsIcon className={`h-4 w-4 text-[#5F5E5B] ${loading ? "animate-spin" : ""}`} />
+          <RefreshArrowsIcon
+            className={`h-4 w-4 text-[var(--text-secondary)] ${loading ? "animate-spin" : ""}`}
+          />
           {m.common.refresh}
         </button>
       </div>
@@ -96,17 +105,17 @@ export function ApprovalsPage({ locale, currentUser }: ApprovalsPageProps) {
       <div
         role="tablist"
         aria-label={m.approvals.title}
-        className="inline-flex items-center gap-1 rounded-md border border-[#EAEAEA] bg-[#FFFFFF] p-1"
+        className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-1"
       >
         <button
           type="button"
           role="tab"
           aria-selected={tab === "pending"}
           onClick={() => setTab("pending")}
-          className={`rounded px-3.5 py-1.5 text-sm font-medium transition-colors tabular-nums cursor-pointer ${
+          className={`rounded-md px-3.5 py-1.5 text-sm font-medium transition-colors tabular-nums cursor-pointer ${
             tab === "pending"
-              ? "bg-[#111111] text-[#FFFFFF]"
-              : "text-[#5F5E5B] hover:bg-[#F2F1ED] hover:text-[#111111]"
+              ? "bg-[var(--accent-primary)] text-white"
+              : "text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
           }`}
         >
           {m.approvals.pendingTab} ({pendingList.length})
@@ -116,10 +125,10 @@ export function ApprovalsPage({ locale, currentUser }: ApprovalsPageProps) {
           role="tab"
           aria-selected={tab === "decided"}
           onClick={() => setTab("decided")}
-          className={`rounded px-3.5 py-1.5 text-sm font-medium transition-colors tabular-nums cursor-pointer ${
+          className={`rounded-md px-3.5 py-1.5 text-sm font-medium transition-colors tabular-nums cursor-pointer ${
             tab === "decided"
-              ? "bg-[#111111] text-[#FFFFFF]"
-              : "text-[#5F5E5B] hover:bg-[#F2F1ED] hover:text-[#111111]"
+              ? "bg-[var(--accent-primary)] text-white"
+              : "text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
           }`}
         >
           {m.approvals.decidedTab} ({decidedList.length})
@@ -127,24 +136,18 @@ export function ApprovalsPage({ locale, currentUser }: ApprovalsPageProps) {
       </div>
 
       {error && (
-        <div
-          role="alert"
-          className="rounded-md border border-[#F5CFD1] bg-[#FDEBEC] px-4 py-3 text-sm text-[#8F2624]"
-        >
+        <div role="alert" className="wm-alert-error px-4 py-3 text-sm">
           {error}
         </div>
       )}
       {feedback && (
-        <div
-          role="status"
-          className="rounded-md border border-[#D2E3CF] bg-[#EDF3EC] px-4 py-3 text-sm text-[#27512B]"
-        >
+        <div role="status" className="wm-alert-success px-4 py-3 text-sm">
           {feedback}
         </div>
       )}
 
       {visibleList.length === 0 ? (
-        <div className="wm-card p-10 text-center text-sm text-[#5F5E5B]">
+        <div className="wm-card p-10 text-center text-sm text-[var(--text-secondary)]">
           {loading ? m.common.loading : m.common.noData}
         </div>
       ) : (
@@ -165,52 +168,58 @@ export function ApprovalsPage({ locale, currentUser }: ApprovalsPageProps) {
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="wm-pill border border-[#C2E2F7] bg-[#E1F3FE] text-[#185882] font-mono">
-                        {req.actionType}
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <h2 className="m-0 text-base font-semibold text-[var(--text-primary)]">
+                        {actionTypeLabel(req.actionType, locale)}
+                      </h2>
+                      <span
+                        title={req.status}
+                        className={`wm-pill ${statusPillClass(req.status)}`}
+                      >
+                        <span className={`wm-dot ${statusDotClass(req.status)}`} aria-hidden="true" />
+                        {statusLabel(req.status, locale)}
                       </span>
-                      <span className={`wm-pill ${statusPillClass(req.status)}`}>
-                        {req.status}
-                      </span>
-                      <span className="font-mono text-xs text-[#5F5E5B] tabular-nums">
-                        {m.approvals.operationId}: {req.operationId} · v{req.version}
+                      <span className="font-mono text-xs text-[var(--text-muted)] tabular-nums">
+                        {req.operationId}
                       </span>
                     </div>
-                    <div className="mt-2.5 text-xs text-[#5F5E5B]">
+                    <div className="mt-2 text-xs text-[var(--text-secondary)]">
                       <span>
                         {m.approvals.requester}:{" "}
-                        <strong className="font-mono text-[#111111]">{req.requesterSub}</strong>
+                        <span className="font-mono text-[var(--text-primary)]">
+                          {req.requesterSub}
+                        </span>
                       </span>
                       {req.approverSub && (
                         <span className="ml-4">
                           {m.approvals.approver}:{" "}
-                          <strong className="font-mono text-[#111111]">{req.approverSub}</strong>
+                          <span className="font-mono text-[var(--text-primary)]">
+                            {req.approverSub}
+                          </span>
                         </span>
                       )}
                     </div>
                   </div>
                 </div>
 
-                <div>
-                  <div className="mb-1.5 text-xs font-medium text-[#5F5E5B]">
-                    {m.approvals.payloadPreview}
-                  </div>
-                  <pre className="m-0 max-h-48 overflow-auto rounded-md border border-[#EAEAEA] bg-[#F7F6F3] p-3.5 font-mono text-xs text-[#2F3437]">
+                <details className="qts-details">
+                  <summary>{m.approvals.payloadPreview}</summary>
+                  <pre className="m-0 max-h-48 overflow-auto font-mono text-xs text-[var(--text-body)]">
                     {formatJson(req.payloadJson)}
                   </pre>
-                </div>
+                </details>
 
                 {req.decisionReason && (
-                  <div className="rounded-md border border-[#EAEAEA] bg-[#FBFBFA] px-3.5 py-2 text-xs text-[#2F3437]">
+                  <div className="qts-inset rounded-lg px-3.5 py-2 text-xs text-[var(--text-body)]">
                     {req.decisionReason}
                   </div>
                 )}
 
                 {isPending && (
-                  <div className="space-y-3 border-t border-[#EAEAEA] pt-4">
+                  <div className="space-y-3 border-t border-[var(--border-subtle)] pt-4">
                     {isSelfRequest && (
-                      <div className="flex items-center gap-2 rounded-md border border-[#EFE0B2] bg-[#FBF3DB] px-3.5 py-2 text-xs text-[#7A5100]">
-                        <AlertMarkIcon className="h-4 w-4 shrink-0 text-[#7A5100]" />
+                      <div className="wm-alert-warning flex items-center gap-2 px-3.5 py-2 text-xs">
+                        <AlertMarkIcon className="h-4 w-4 shrink-0" />
                         <span>{m.approvals.sodDisabledHint}</span>
                       </div>
                     )}
@@ -218,7 +227,7 @@ export function ApprovalsPage({ locale, currentUser }: ApprovalsPageProps) {
                       <div className="min-w-60 flex-1">
                         <label
                           htmlFor={reasonInputId}
-                          className="mb-1 block text-xs font-medium text-[#5F5E5B]"
+                          className="mb-1 block text-xs font-medium text-[var(--text-secondary)]"
                         >
                           {m.approvals.reasonLabel}
                         </label>

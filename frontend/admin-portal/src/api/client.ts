@@ -15,8 +15,10 @@ import type {
   FinalizeOffboardResponse,
   FinalizeUserDeleteResponse,
   IpChangeRequest,
+  LogoutResponse,
   OffboardRequest,
   OutboxEventResponse,
+  PublicTenantOption,
   RegisterAppRequest,
   ResetMfaResult,
   RevokeSessionsResult,
@@ -187,10 +189,15 @@ class AdminApiClient {
     return this.request<AdminMeResponse>("/api/v1/auth/me");
   }
 
-  logout(): Promise<void> {
-    return this.request<void>("/api/v1/auth/logout", {
+  listPublicTenants(): Promise<PublicTenantOption[]> {
+    return this.request<PublicTenantOption[]>("/api/v1/auth/tenants");
+  }
+
+  async logout(): Promise<LogoutResponse> {
+    const res = await this.request<LogoutResponse | undefined>("/api/v1/auth/logout", {
       method: "POST"
     });
+    return res ?? {};
   }
 
   getDashboardSummary(): Promise<DashboardSummaryResponse> {

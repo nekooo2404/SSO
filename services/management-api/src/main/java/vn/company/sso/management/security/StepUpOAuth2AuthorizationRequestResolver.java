@@ -58,22 +58,34 @@ public class StepUpOAuth2AuthorizationRequestResolver implements OAuth2Authoriza
             return authRequest;
         }
         String rawMaxAge = request.getParameter("max_age");
-        if (rawMaxAge == null || rawMaxAge.isBlank()) {
+        String rawPrompt = request.getParameter("prompt");
+        boolean hasValidMaxAge = rawMaxAge != null && !rawMaxAge.isBlank()
+                && DIGITS_ONLY.matcher(rawMaxAge.trim()).matches();
+        boolean forceLoginPrompt = rawPrompt != null && "login".equals(rawPrompt.trim());
+
+        if (!hasValidMaxAge && !forceLoginPrompt) {
             return authRequest;
         }
-        String trimmed = rawMaxAge.trim();
-        if (!DIGITS_ONLY.matcher(trimmed).matches()) {
-            return authRequest;
+        long capped = -1;
+        if (hasValidMaxAge) {
+            long parsed;
+            try {
+                parsed = Long.parseLong(rawMaxAge.trim());
+            } catch (NumberFormatException ignored) {
+                parsed = MAX_ALLOWED_MAX_AGE_SECONDS;
+            }
+            capped = Math.min(parsed, MAX_ALLOWED_MAX_AGE_SECONDS);
         }
-        long parsed;
-        try {
-            parsed = Long.parseLong(trimmed);
-        } catch (NumberFormatException ignored) {
-            parsed = MAX_ALLOWED_MAX_AGE_SECONDS;
-        }
-        long capped = Math.min(parsed, MAX_ALLOWED_MAX_AGE_SECONDS);
+        final long finalMaxAge = capped;
         return OAuth2AuthorizationRequest.from(authRequest)
-                .additionalParameters(params -> params.put("max_age", String.valueOf(capped)))
+                .additionalParameters(params -> {
+                    if (finalMaxAge >= 0) {
+                        params.put("max_age", String.valueOf(finalMaxAge));
+                    }
+                    if (forceLoginPrompt) {
+                        params.put("prompt", "login");
+                    }
+                })
                 .build();
     }
 }

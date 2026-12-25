@@ -840,13 +840,27 @@ class GovernanceSecurityTest {
                 .andExpect(status().isForbidden());
 
         mockMvc.perform(post("/api/v1/auth/logout")
+                        .header("X-Forwarded-Proto", "https")
+                        .header("X-Forwarded-Host", "sso.qtsgroup.vn")
                         .with(oidcLogin().oidcUser(oidcUser))
                         .with(csrf()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("logged_out"))
+                .andExpect(jsonPath("$.ssoLogoutUrl").value(org.hamcrest.Matchers.allOf(
+                        org.hamcrest.Matchers.startsWith(PLATFORM_ISS + "/protocol/openid-connect/logout"),
+                        org.hamcrest.Matchers.containsString("client_id=admin-portal"),
+                        org.hamcrest.Matchers.containsString("id_token_hint="),
+                        org.hamcrest.Matchers.containsString("post_logout_redirect_uri=https%3A%2F%2Fsso.qtsgroup.vn%2F%3Flogged_out%3D1")
+                )));
+
+        // 4b. Public active tenants list for unified login selector is accessible without auth
+        mockMvc.perform(get("/api/v1/auth/tenants"))
                 .andExpect(status().isOk());
 
-        // 5. /oauth2/authorization/platform redirects 302 to Keycloak with PKCE S256 & capped max_age
+        // 5. /oauth2/authorization/platform redirects 302 to Keycloak with PKCE S256, capped max_age & prompt=login
         var platformRedirect = mockMvc.perform(get("/oauth2/authorization/platform")
                         .param("max_age", "900")
+                        .param("prompt", "login")
                         .header("X-Forwarded-Proto", "https")
                         .header("X-Forwarded-Host", "admin.sso.local")
                         .header("X-Forwarded-Port", "443"))
@@ -857,6 +871,7 @@ class GovernanceSecurityTest {
                 .startsWith(PLATFORM_ISS + "/protocol/openid-connect/auth")
                 .contains("code_challenge_method=S256")
                 .contains("max_age=900")
+                .contains("prompt=login")
                 .contains("redirect_uri=https://admin.sso.local/login/oauth2/code/platform");
 
         // 6. Excessively large max_age is capped to 3600

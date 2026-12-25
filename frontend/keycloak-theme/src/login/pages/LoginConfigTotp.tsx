@@ -26,8 +26,8 @@ export function LoginConfigTotp({ kcContext }: { kcContext: any }) {
     <Template kcContext={kcContext} title={t.totpSetupTitle} subtitle={t.totpSetupSubtitle}>
       <div className="space-y-5">
         <div className="space-y-3">
-          <div className="flex items-start gap-2.5 text-sm font-medium text-[#111111]">
-            <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded border border-[#EAEAEA] bg-[#F7F6F3] font-mono text-[11px] font-semibold text-[#111111] tabular-nums">
+          <div className="flex items-start gap-2.5 text-sm font-medium text-[var(--text-primary)]">
+            <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded border border-[var(--border-subtle)] bg-[var(--surface-inset)] font-mono text-[11px] font-semibold text-[var(--text-primary)] tabular-nums">
               01
             </span>
             <span>{t.totpStep1}</span>
@@ -35,8 +35,8 @@ export function LoginConfigTotp({ kcContext }: { kcContext: any }) {
 
           {totp?.totpSecretQrCode && (
             <div className="flex justify-center py-2">
-              {/* High-contrast pure white quiet zone ensures reliable mobile camera QR scanning */}
-              <div className="rounded-lg bg-[#FFFFFF] p-3.5 border border-[#EAEAEA]">
+              {/* High-contrast pure white quiet zone ensures reliable mobile camera QR scanning in both light and dark modes */}
+              <div className="rounded-lg bg-[#FFFFFF] p-3.5 border border-[var(--border-subtle)]">
                 <img
                   id="kc-totp-secret-qr-code"
                   src={`data:image/png;base64,${totp.totpSecretQrCode}`}
@@ -48,9 +48,9 @@ export function LoginConfigTotp({ kcContext }: { kcContext: any }) {
           )}
 
           {totp?.totpSecretEncoded && (
-            <div className="rounded-md border border-[#EAEAEA] bg-[#F7F6F3] p-3.5">
+            <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-3.5">
               <div className="flex items-center justify-between gap-2 mb-1.5">
-                <span className="text-xs text-[#5F5E5B]">{t.totpManualKey}</span>
+                <span className="text-xs text-[var(--text-secondary)]">{t.totpManualKey}</span>
                 <button
                   type="button"
                   onClick={() => void handleCopyKey()}
@@ -61,7 +61,7 @@ export function LoginConfigTotp({ kcContext }: { kcContext: any }) {
               </div>
               <code
                 id="kc-totp-secret-key"
-                className="block font-mono text-sm font-semibold tracking-wider text-[#111111] break-all select-all tabular-nums"
+                className="block font-mono text-sm font-semibold tracking-wider text-[var(--text-primary)] break-all select-all tabular-nums"
               >
                 {totp.totpSecretEncoded}
               </code>
@@ -77,17 +77,20 @@ export function LoginConfigTotp({ kcContext }: { kcContext: any }) {
           action={kcContext.url.loginAction}
           method="post"
           onSubmit={() => setSubmitting(true)}
-          className="space-y-4 border-t border-[#EAEAEA] pt-5"
+          className="space-y-4 border-t border-[var(--border-subtle)] pt-5"
         >
-          <div className="flex items-start gap-2.5 text-sm font-medium text-[#111111]">
-            <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded border border-[#EAEAEA] bg-[#F7F6F3] font-mono text-[11px] font-semibold text-[#111111] tabular-nums">
+          <div className="flex items-start gap-2.5 text-sm font-medium text-[var(--text-primary)]">
+            <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded border border-[var(--border-subtle)] bg-[var(--surface-inset)] font-mono text-[11px] font-semibold text-[var(--text-primary)] tabular-nums">
               02
             </span>
             <span>{t.totpStep2}</span>
           </div>
 
           <div>
-            <label htmlFor="totp" className="block text-sm font-medium text-[#111111] mb-1.5">
+            <label
+              htmlFor="totp"
+              className="block text-sm font-medium text-[var(--text-primary)] mb-1.5"
+            >
               {t.otpLabel}
             </label>
             <input
@@ -107,14 +110,21 @@ export function LoginConfigTotp({ kcContext }: { kcContext: any }) {
               className="sso-input text-center text-lg tracking-[0.35em] font-mono tabular-nums"
             />
             {totpError && (
-              <p id="totp-field-error" role="alert" className="mt-1.5 text-xs text-[#8F2624]">
+              <p
+                id="totp-field-error"
+                role="alert"
+                className="mt-1.5 text-xs text-[var(--danger-text)]"
+              >
                 {totpError}
               </p>
             )}
           </div>
 
           <div>
-            <label htmlFor="userLabel" className="block text-sm font-medium text-[#111111] mb-1.5">
+            <label
+              htmlFor="userLabel"
+              className="block text-sm font-medium text-[var(--text-primary)] mb-1.5"
+            >
               {t.totpDeviceNameLabel}
             </label>
             <input

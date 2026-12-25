@@ -95,7 +95,7 @@ export function WebauthnAuthenticate({ kcContext }: { kcContext: any }) {
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
-            strokeWidth="1.85"
+            strokeWidth="1.6"
             strokeLinecap="round"
             strokeLinejoin="round"
             aria-hidden="true"
@@ -112,13 +112,13 @@ export function WebauthnAuthenticate({ kcContext }: { kcContext: any }) {
           id="kc-select-try-another-way-form"
           action={kcContext.url.loginAction}
           method="post"
-          className="mt-5 border-t border-[#EAEAEA] pt-4 text-center"
+          className="mt-5 border-t border-[var(--border-subtle)] pt-4 text-center"
         >
           <input type="hidden" name="tryAnotherWay" value="on" />
           <button
             id="try-another-way"
             type="submit"
-            className="text-sm font-medium text-[#5F5E5B] hover:text-[#111111] underline underline-offset-2 bg-transparent border-0 cursor-pointer"
+            className="text-sm font-medium sso-link bg-transparent border-0 cursor-pointer"
           >
             {t.tryAnotherWay}
           </button>

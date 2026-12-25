@@ -578,11 +578,10 @@ describe("Custom Admin Portal", () => {
     expect(optionValues).not.toContain("DELIVERED");
 
     const row = screen.getByText("evt-pub-01").closest("tr")!;
-    const badge = within(row).getByText("PUBLISHED");
-    expect(badge.className).toContain("bg-[#EDF3EC]");
-    expect(badge.className).toContain("text-[#27512B]");
-    expect(screen.getByLabelText(/Operation ID/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/Correlation ID/i)).toBeInTheDocument();
+    const badge = within(row).getByText("Synced");
+    expect(badge.className).toContain("wm-pill-green");
+    expect(screen.getByLabelText(/Request ID/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Trace ID/i)).toBeInTheDocument();
   });
 
   it("UsersPage initializes lastName as empty string when editing a LOCAL user with single-word fullName", async () => {
@@ -655,18 +654,26 @@ describe("Custom Admin Portal", () => {
     expect(screen.queryByText(/Disabled by Separation of Duties/i)).not.toBeInTheDocument();
   });
 
-  it("App renders Sign-In card on 401 with platform and tenant slug login actions", async () => {
+  it("App renders unified QTS SSO Sign-In card on 401 with workspace dropdown and ?logged_out=1 prompt=login", async () => {
     const assignSpy = vi.fn();
     const originalLocation = window.location;
     Object.defineProperty(window, "location", {
       configurable: true,
-      value: { ...originalLocation, search: "?auth_error=1", assign: assignSpy }
+      value: { ...originalLocation, search: "?logged_out=1", assign: assignSpy }
     });
 
     try {
       const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL) => {
-        if (String(input).includes("/api/v1/auth/me")) {
+        const url = String(input);
+        if (url.includes("/api/v1/auth/me")) {
           return Promise.resolve(jsonResponse({ error: "UNAUTHORIZED" }, 401));
+        }
+        if (url.includes("/api/v1/auth/tenants")) {
+          return Promise.resolve(
+            jsonResponse([
+              { id: TENANT_ID, unitCode: "cty-b", displayName: "Công ty B" }
+            ])
+          );
         }
         return Promise.resolve(jsonResponse({}));
       });
@@ -678,14 +685,19 @@ describe("Custom Admin Portal", () => {
       await waitFor(() => {
         expect(screen.getByTestId("login-view")).toBeInTheDocument();
       });
-      expect(screen.getByTestId("login-auth-error")).toBeInTheDocument();
+      expect(screen.getByTestId("login-logged-out-notice")).toBeInTheDocument();
 
+      // Default workspace = platform; ?logged_out=1 appends prompt=login
       await user.click(screen.getByTestId("login-platform-btn"));
-      expect(assignSpy).toHaveBeenCalledWith("/oauth2/authorization/platform");
+      expect(assignSpy).toHaveBeenCalledWith("/oauth2/authorization/platform?prompt=login");
 
-      await user.type(screen.getByTestId("tenant-slug-input"), "cty-b");
-      await user.click(screen.getByTestId("login-tenant-btn"));
-      expect(assignSpy).toHaveBeenCalledWith("/oauth2/authorization/cty-b");
+      // Select unit from public tenants dropdown without typing raw slug
+      await waitFor(() => {
+        expect(screen.getByRole("option", { name: /Công ty B/i })).toBeInTheDocument();
+      });
+      await user.selectOptions(screen.getByTestId("login-workspace-select"), "cty-b");
+      await user.click(screen.getByTestId("login-platform-btn"));
+      expect(assignSpy).toHaveBeenCalledWith("/oauth2/authorization/cty-b?prompt=login");
     } finally {
       Object.defineProperty(window, "location", {
         configurable: true,
@@ -694,7 +706,7 @@ describe("Custom Admin Portal", () => {
     }
   });
 
-  it("App Step-Up MFA banner redirects to dynamic realm slug from issuer and Logout posts to /api/v1/auth/logout", async () => {
+  it("App Step-Up MFA banner redirects to dynamic realm slug, theme toggle works, and Logout redirects to Keycloak RP-Initiated end_session_endpoint", async () => {
     const assignSpy = vi.fn();
     const originalLocation = window.location;
     Object.defineProperty(window, "location", {
@@ -710,6 +722,8 @@ describe("Custom Admin Portal", () => {
         tenantId: TENANT_ID,
         global: false
       };
+      const expectedSsoLogoutUrl =
+        "https://sso.qtsgroup.vn/realms/cty-b/protocol/openid-connect/logout?client_id=admin-portal&post_logout_redirect_uri=https%3A%2F%2Fsso.qtsgroup.vn%2F%3Flogged_out%3D1";
 
       const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
@@ -717,7 +731,9 @@ describe("Custom Admin Portal", () => {
           return Promise.resolve(jsonResponse(tenantUser));
         }
         if (url.includes("/api/v1/auth/logout") && init?.method === "POST") {
-          return Promise.resolve(new Response(null, { status: 200 }));
+          return Promise.resolve(
+            jsonResponse({ status: "logged_out", ssoLogoutUrl: expectedSsoLogoutUrl })
+          );
         }
         if (url.includes("/api/v1/admin/dashboard/summary")) {
           return Promise.resolve(jsonResponse(SAMPLE_SUMMARY));
@@ -739,6 +755,10 @@ describe("Custom Admin Portal", () => {
         expect(screen.getByTestId("session-badge")).toBeInTheDocument();
       });
 
+      // Toggle Light -> Dark mode
+      await user.click(screen.getByTestId("theme-switcher"));
+      expect(document.documentElement.dataset.theme).toBe("dark");
+
       await user.click(screen.getByTestId("nav-approvals"));
       await waitFor(() => {
         expect(screen.getByTestId("approve-btn-op-other-02")).toBeEnabled();
@@ -753,7 +773,7 @@ describe("Custom Admin Portal", () => {
 
       await user.click(screen.getByTestId("logout-btn"));
       await waitFor(() => {
-        expect(screen.getByTestId("login-view")).toBeInTheDocument();
+        expect(assignSpy).toHaveBeenCalledWith(expectedSsoLogoutUrl);
       });
       expect(
         fetchMock.mock.calls.some(
@@ -889,5 +909,50 @@ describe("Custom Admin Portal", () => {
     await user.click(screen.getByTestId("create-local-user-modal-close"));
     expect(screen.queryByTestId("create-local-user-modal")).not.toBeInTheDocument();
     uView.unmount();
+  });
+
+  it("TenantsPage creates a unit with only Display Name (auto-generating Unit ID on server)", async () => {
+    const createdTenant: TenantResponse = {
+      ...SAMPLE_TENANT,
+      id: "99999999-9999-9999-9999-999999999999",
+      slug: "dv-1001",
+      displayName: "Chi nhánh Đà Nẵng"
+    };
+
+    const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/admin/tenants") && init?.method === "POST") {
+        return Promise.resolve(jsonResponse(createdTenant, 201));
+      }
+      if (url.endsWith("/api/v1/admin/tenants")) {
+        return Promise.resolve(jsonResponse([SAMPLE_TENANT]));
+      }
+      return Promise.resolve(jsonResponse({}));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const user = userEvent.setup();
+    render(<TenantsPage locale="vi" />);
+
+    await waitFor(() => expect(screen.getByTestId("open-create-tenant-btn")).toBeEnabled());
+    await user.click(screen.getByTestId("open-create-tenant-btn"));
+
+    const modal = screen.getByTestId("create-tenant-modal");
+    await user.type(within(modal).getByLabelText(/Tên đơn vị/i), "Chi nhánh Đà Nẵng");
+    await user.type(within(modal).getByLabelText(/Tên đăng nhập quản trị/i), "admin.dn");
+    await user.type(within(modal).getByLabelText(/Email quản trị/i), "admin.dn@qtsgroup.vn");
+    await user.click(within(modal).getByRole("button", { name: /Gửi yêu cầu/i }));
+
+    await waitFor(() => {
+      const postCall = fetchMock.mock.calls.find(
+        ([url, init]) => String(url).endsWith("/api/v1/admin/tenants") && init?.method === "POST"
+      );
+      expect(postCall).toBeDefined();
+      const body = JSON.parse(String(postCall?.[1]?.body));
+      expect(body.displayName).toBe("Chi nhánh Đà Nẵng");
+      expect(body.initialAdminUsername).toBe("admin.dn");
+      expect(body.initialAdminEmail).toBe("admin.dn@qtsgroup.vn");
+      expect(body.slug).toBeUndefined();
+    });
   });
 });

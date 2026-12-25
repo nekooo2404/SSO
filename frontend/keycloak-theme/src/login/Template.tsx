@@ -1,4 +1,5 @@
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import qtsLogo from "../assets/qts-logo.png";
 import { getMessages, localizeKeycloakMessage, resolveLang } from "./i18n";
 
 interface TemplateProps {
@@ -9,21 +10,39 @@ interface TemplateProps {
   hideGlobalAlert?: boolean;
 }
 
-function ShieldMark() {
+function SunIcon() {
   return (
     <svg
-      width="18"
-      height="18"
+      width="14"
+      height="14"
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.85"
+      strokeWidth="1.6"
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
     >
-      <path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6l-7-3Z" />
-      <path d="m9.5 12 1.8 1.8 3.7-3.8" />
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+    </svg>
+  );
+}
+
+function MoonIcon() {
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
     </svg>
   );
 }
@@ -38,6 +57,9 @@ export function Template({
   const currentTag = kcContext.locale?.currentLanguageTag ?? "vi";
   const lang = resolveLang(currentTag);
   const t = getMessages(currentTag);
+  const [theme, setTheme] = useState<"light" | "dark">("light");
+  const [logoFailed, setLogoFailed] = useState(false);
+
   const supportedLocales: Array<{ languageTag: string; label: string; url: string }> =
     kcContext.locale?.supported ?? [
       { languageTag: "vi", label: "Tiếng Việt", url: "?kc_locale=vi" },
@@ -47,74 +69,97 @@ export function Template({
   useEffect(() => {
     if (typeof document !== "undefined") {
       document.documentElement.lang = lang;
+      document.documentElement.dataset.theme = theme;
     }
-  }, [lang]);
+  }, [lang, theme]);
 
-  const realmLabel = kcContext.realm?.displayName || kcContext.realm?.name || "Enterprise SSO";
-  const realmSlug = kcContext.realm?.name || "sso";
+  const rawRealmName = String(kcContext.realm?.name ?? "").toLowerCase();
+  const realmLabel =
+    rawRealmName === "platform" || !kcContext.realm?.displayName
+      ? rawRealmName === "platform"
+        ? t.platformWorkspaceLabel
+        : kcContext.realm?.displayName || kcContext.realm?.name || t.brandName
+      : kcContext.realm.displayName;
+
   const message = kcContext.message;
   const localizedSummary = message?.summary
     ? localizeKeycloakMessage(String(message.summary), lang)
     : "";
 
   return (
-    <div className="min-h-screen bg-[#F7F6F3] text-[#2F3437] flex flex-col justify-center px-4 py-8 sm:px-6">
-      <div className="w-full max-w-[460px] mx-auto">
-        {/* Top bar: Brand + Language switcher */}
+    <div className="min-h-screen bg-[var(--surface-canvas)] text-[var(--text-body)] flex flex-col justify-center px-4 py-8 sm:px-6">
+      <div className="w-full max-w-[440px] mx-auto">
+        {/* Top bar: Official QTS Brand + Theme + Language switcher */}
         <div className="mb-5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-[#EAEAEA] bg-[#FFFFFF] text-[#111111]">
-              <ShieldMark />
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#091423] border border-[#1E3350] overflow-hidden">
+              {!logoFailed ? (
+                <img
+                  src={qtsLogo}
+                  alt="QTS"
+                  className="h-7 w-7 object-contain"
+                  onError={() => setLogoFailed(true)}
+                />
+              ) : (
+                <span className="text-sm font-semibold text-[#618DC9]">Q</span>
+              )}
             </div>
             <div className="min-w-0">
-              <div className="truncate text-sm font-semibold text-[#111111] leading-tight">
-                Enterprise SSO
+              <div className="truncate text-sm font-semibold text-[var(--text-primary)] leading-tight">
+                {t.brandName}
               </div>
-              <div className="truncate text-xs text-[#5F5E5B]">{realmLabel}</div>
+              <div className="truncate text-xs text-[var(--text-secondary)]">{realmLabel}</div>
             </div>
           </div>
 
-          <nav
-            aria-label="Language switcher"
-            className="inline-flex shrink-0 items-center gap-0.5 rounded-md border border-[#EAEAEA] bg-[#FFFFFF] p-0.5 text-xs"
-          >
-            {supportedLocales.map((loc) => {
-              const active = loc.languageTag.toLowerCase().startsWith(lang);
-              return (
-                <a
-                  key={loc.languageTag}
-                  href={loc.url}
-                  aria-current={active ? "true" : undefined}
-                  className={
-                    active
-                      ? "px-2.5 py-1 rounded bg-[#111111] text-[#FFFFFF] font-medium no-underline"
-                      : "px-2.5 py-1 rounded text-[#5F5E5B] hover:text-[#111111] hover:bg-[#F2F1ED] no-underline transition-colors"
-                  }
-                >
-                  {loc.label}
-                </a>
-              );
-            })}
-          </nav>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              data-testid="kc-theme-switcher"
+              onClick={() => setTheme((prev) => (prev === "light" ? "dark" : "light"))}
+              aria-label={theme === "light" ? t.themeDark : t.themeLight}
+              title={theme === "light" ? t.themeDark : t.themeLight}
+              className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] cursor-pointer transition-colors"
+            >
+              {theme === "light" ? <MoonIcon /> : <SunIcon />}
+            </button>
+
+            <nav
+              aria-label="Language switcher"
+              className="inline-flex items-center gap-0.5 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-card)] p-0.5 text-xs"
+            >
+              {supportedLocales.map((loc) => {
+                const active = loc.languageTag.toLowerCase().startsWith(lang);
+                return (
+                  <a
+                    key={loc.languageTag}
+                    href={loc.url}
+                    aria-current={active ? "true" : undefined}
+                    className={
+                      active
+                        ? "px-2 py-1 rounded bg-[var(--accent-primary)] text-white font-medium no-underline"
+                        : "px-2 py-1 rounded text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] no-underline transition-colors"
+                    }
+                  >
+                    {loc.label}
+                  </a>
+                );
+              })}
+            </nav>
+          </div>
         </div>
 
         {/* Focused single-column auth card */}
-        <main className="sso-enter rounded-[10px] border border-[#EAEAEA] bg-[#FFFFFF] p-6 sm:p-8">
-          <div className="mb-6 flex items-start justify-between gap-3 border-b border-[#EAEAEA] pb-5">
-            <div className="min-w-0">
-              <h1 className="font-editorial text-2xl font-semibold text-[#111111] m-0">
-                {title}
-              </h1>
-              {subtitle && (
-                <p className="mt-1.5 text-sm leading-relaxed text-[#5F5E5B] m-0">{subtitle}</p>
-              )}
-            </div>
-            <span
-              title={t.realmLabel}
-              className="mt-1 shrink-0 rounded-full border border-[#C2E2F7] bg-[#E1F3FE] px-2.5 py-0.5 font-mono text-[11px] font-medium text-[#185882]"
-            >
-              {realmSlug}
-            </span>
+        <main className="sso-enter sso-card p-6 sm:p-8">
+          <div className="mb-6 border-b border-[var(--border-subtle)] pb-4">
+            <h1 className="text-xl font-semibold tracking-tight text-[var(--text-primary)] m-0">
+              {title}
+            </h1>
+            {subtitle && (
+              <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)] m-0">
+                {subtitle}
+              </p>
+            )}
           </div>
 
           {!hideGlobalAlert && message && localizedSummary && (
@@ -122,10 +167,10 @@ export function Template({
               role="alert"
               className={
                 message.type === "error"
-                  ? "mb-5 rounded-md border border-[#F5CFD1] bg-[#FDEBEC] px-4 py-3 text-sm text-[#8F2624]"
+                  ? "mb-5 sso-alert-error"
                   : message.type === "warning"
-                  ? "mb-5 rounded-md border border-[#EFE0B2] bg-[#FBF3DB] px-4 py-3 text-sm text-[#7A5100]"
-                  : "mb-5 rounded-md border border-[#C2E2F7] bg-[#E1F3FE] px-4 py-3 text-sm text-[#185882]"
+                  ? "mb-5 sso-alert-warning"
+                  : "mb-5 sso-alert-info"
               }
             >
               {localizedSummary}
@@ -134,6 +179,10 @@ export function Template({
 
           {children}
         </main>
+
+        <p className="mt-5 text-center text-xs text-[var(--text-muted)] m-0">
+          {t.footerNotice}
+        </p>
       </div>
     </div>
   );

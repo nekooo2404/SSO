@@ -18,11 +18,13 @@ import org.springframework.security.config.annotation.web.configurers.AbstractHt
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.OAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
+import org.springframework.security.oauth2.core.oidc.user.OidcUser;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtDecoders;
@@ -36,12 +38,13 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtIss
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
-import org.springframework.security.web.authentication.logout.HttpStatusReturningLogoutSuccessHandler;
+import org.springframework.security.web.authentication.logout.LogoutSuccessHandler;
 import org.springframework.security.web.authentication.www.BasicAuthenticationFilter;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.util.UriComponentsBuilder;
 import vn.company.sso.management.audit.AuditService;
 import vn.company.sso.management.secret.SecretStore;
 import vn.company.sso.management.security.DynamicOidcClientRegistrationRepository;
@@ -51,8 +54,11 @@ import vn.company.sso.management.security.StepUpOAuth2AuthorizationRequestResolv
 import vn.company.sso.management.tenant.TenantRepository;
 
 import java.io.IOException;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -104,7 +110,8 @@ public class SecurityConfig {
             HttpSecurity http,
             SecurityProperties securityProperties,
             JdbcTemplate jdbcTemplate,
-            ClientRegistrationRepository clientRegistrationRepository
+            ClientRegistrationRepository clientRegistrationRepository,
+            ObjectMapper objectMapper
     ) throws Exception {
         JwtIssuerAuthenticationManagerResolver resolver =
                 buildMultiIssuerResolver(securityProperties, jdbcTemplate);
@@ -131,7 +138,7 @@ public class SecurityConfig {
                 .addFilterAfter(new CsrfCookieFilter(), BasicAuthenticationFilter.class)
                 .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED))
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/prometheus", "/oauth2/**", "/login/oauth2/**").permitAll()
+                        .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/prometheus", "/oauth2/**", "/login/oauth2/**", "/api/v1/auth/tenants").permitAll()
                         .requestMatchers("/api/v1/admin/**", "/api/v1/auth/me", "/api/v1/auth/logout").authenticated()
                         .anyRequest().denyAll()
                 )
@@ -151,13 +158,71 @@ public class SecurityConfig {
                         .invalidateHttpSession(true)
                         .clearAuthentication(true)
                         .deleteCookies("JSESSIONID", "XSRF-TOKEN")
-                        .logoutSuccessHandler(new HttpStatusReturningLogoutSuccessHandler(HttpStatus.OK))
+                        .logoutSuccessHandler(oidcRpInitiatedLogoutSuccessHandler(objectMapper))
                 )
                 .oauth2ResourceServer(oauth2 -> oauth2
                         .authenticationManagerResolver(resolver)
                 );
 
         return http.build();
+    }
+
+    private LogoutSuccessHandler oidcRpInitiatedLogoutSuccessHandler(ObjectMapper objectMapper) {
+        return (request, response, authentication) -> {
+            String ssoLogoutUrl = buildOidcLogoutUrl(request, authentication);
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("status", "logged_out");
+            if (ssoLogoutUrl != null) {
+                body.put("ssoLogoutUrl", ssoLogoutUrl);
+            }
+            response.setStatus(HttpStatus.OK.value());
+            response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+            response.setContentType("application/json");
+            objectMapper.writeValue(response.getWriter(), body);
+        };
+    }
+
+    private String buildOidcLogoutUrl(HttpServletRequest request, Authentication authentication) {
+        if (!(authentication instanceof OAuth2AuthenticationToken oauth2Auth)
+                || !(oauth2Auth.getPrincipal() instanceof OidcUser oidcUser)) {
+            return null;
+        }
+        String issuer = oidcUser.getIssuer() != null
+                ? oidcUser.getIssuer().toString()
+                : oidcUser.getClaimAsString("iss");
+        if (issuer == null || issuer.isBlank()) {
+            return null;
+        }
+        String trimmedIssuer = issuer.endsWith("/") ? issuer.substring(0, issuer.length() - 1) : issuer;
+        String postLogoutRedirectUri = resolveOrigin(request) + "/?logged_out=1";
+        StringBuilder url = new StringBuilder(trimmedIssuer)
+                .append("/protocol/openid-connect/logout?client_id=")
+                .append(URLEncoder.encode(
+                        DynamicOidcClientRegistrationRepository.ADMIN_PORTAL_CLIENT_ID, StandardCharsets.UTF_8))
+                .append("&post_logout_redirect_uri=")
+                .append(URLEncoder.encode(postLogoutRedirectUri, StandardCharsets.UTF_8));
+        if (oidcUser.getIdToken() != null && oidcUser.getIdToken().getTokenValue() != null
+                && !oidcUser.getIdToken().getTokenValue().isBlank()) {
+            url.append("&id_token_hint=")
+                    .append(URLEncoder.encode(oidcUser.getIdToken().getTokenValue(), StandardCharsets.UTF_8));
+        }
+        return url.toString();
+    }
+
+    private String resolveOrigin(HttpServletRequest request) {
+        String proto = request.getHeader("X-Forwarded-Proto");
+        String host = request.getHeader("X-Forwarded-Host");
+        if (proto != null && !proto.isBlank() && host != null && !host.isBlank()) {
+            String firstProto = proto.split(",")[0].trim();
+            String firstHost = host.split(",")[0].trim();
+            return firstProto + "://" + firstHost;
+        }
+        String scheme = request.getScheme();
+        String serverName = request.getServerName();
+        int port = request.getServerPort();
+        boolean defaultPort = ("http".equalsIgnoreCase(scheme) && port == 80)
+                || ("https".equalsIgnoreCase(scheme) && port == 443);
+        return defaultPort ? (scheme + "://" + serverName) : (scheme + "://" + serverName + ":" + port);
     }
 
     private static final class CsrfCookieFilter extends OncePerRequestFilter {

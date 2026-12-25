@@ -1396,6 +1396,33 @@ class TenantLifecycleTest {
         server.verify();
     }
 
+    @Test
+    void createTenantWithoutSlugAutoGeneratesSequentialUnitId() throws Exception {
+        String gaSub = "ga-autoid-" + shortId();
+        adminBindingRepository.saveAndFlush(new AdminBindingEntity(
+                UUID.randomUUID(), PLATFORM_ISS, gaSub, "ga-autoid@company.vn",
+                AdminRole.GLOBAL_ADMIN, null, true, Instant.now()
+        ));
+
+        mockMvc.perform(post("/api/v1/admin/tenants")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "displayName": "Don Vi Tu Sinh ID",
+                                  "isolationMode": "LOGICAL_REALM",
+                                  "initialAdminUsername": "autoid-admin",
+                                  "initialAdminEmail": "autoid@company.vn"
+                                }
+                                """)
+                        .with(jwt().jwt(j -> j
+                                .issuer(PLATFORM_ISS)
+                                .subject(gaSub)
+                                .claim("auth_time", Instant.now().minusSeconds(30).getEpochSecond()))))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.tenant.slug").value(org.hamcrest.Matchers.matchesPattern("^dv-\\d{4,}$")))
+                .andExpect(jsonPath("$.tenant.displayName").value("Don Vi Tu Sinh ID"));
+    }
+
     private TenantEntity createActiveTenant(String slug, String displayName) {
         when(keycloakAdminGateway.realmExists(slug)).thenReturn(false);
         when(keycloakAdminGateway.createUser(eq(slug), any(KeycloakUserRequest.class)))

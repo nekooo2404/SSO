@@ -87,8 +87,19 @@ export interface TenantResponse {
   updatedAt: string;
 }
 
+export interface PublicTenantOption {
+  id: string;
+  unitCode: string;
+  displayName: string;
+}
+
+export interface LogoutResponse {
+  status?: string;
+  ssoLogoutUrl?: string | null;
+}
+
 export interface CreateTenantRequest {
-  slug: string;
+  slug?: string;
   displayName: string;
   isolationMode?: IsolationMode;
   initialAdminUsername: string;

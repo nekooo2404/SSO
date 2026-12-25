@@ -7,7 +7,6 @@ import type {
   TenantResponse
 } from "../api/types";
 import { ConfirmDialog } from "../components/ConfirmDialog";
-import { ModalDialog } from "../components/ModalDialog";
 import {
   AlertMarkIcon,
   CheckMarkIcon,
@@ -16,7 +15,8 @@ import {
   PlusMarkIcon,
   RefreshArrowsIcon
 } from "../components/Icons";
-import { statusPillClass } from "../components/statusStyles";
+import { ModalDialog } from "../components/ModalDialog";
+import { statusDotClass, statusLabel, statusPillClass } from "../components/statusStyles";
 import { messages, type Locale } from "../i18n/messages";
 
 interface AppsPageProps {
@@ -62,7 +62,7 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
   const [displayName, setDisplayName] = useState("");
   const [ownerEmail, setOwnerEmail] = useState("");
   const [fqdn, setFqdn] = useState("");
-  const [redirectUris, setRedirectUris] = useState("https://crm.qtsgroup.vn/callback");
+  const [redirectUris, setRedirectUris] = useState("https://app.qtsgroup.vn/callback");
   const [logoutUri, setLogoutUri] = useState("");
   const [backchannelLogoutUri, setBackchannelLogoutUri] = useState("");
   const [serviceCidrs, setServiceCidrs] = useState("10.10.0.0/24");
@@ -146,7 +146,7 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
         healthPath: healthPath.trim() || undefined,
         sharedVipApproved
       });
-      setFeedback(`APP_REGISTER: ${res.operationId} (${res.approvalStatus})`);
+      setFeedback(`${m.apps.registerTitle}: ${res.app.displayName}`);
       setShowRegister(false);
       await load(selectedTenantFilter);
     } catch (err) {
@@ -163,7 +163,7 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
       setSecretModal(result);
       await load(selectedTenantFilter);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Secret handoff failed");
+      setError(err instanceof Error ? err.message : "Secret retrieval failed");
     }
   }
 
@@ -194,7 +194,7 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
     setError(null);
     setFeedback(null);
     try {
-      const res = await apiClient.requestAppIpChange(ipChangeApp.id, {
+      await apiClient.requestAppIpChange(ipChangeApp.id, {
         serviceCidrs: splitList(ipServiceCidrs),
         egressCidrs: splitList(ipEgressCidrs),
         port: Number(ipPort),
@@ -202,7 +202,7 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
         sharedVipApproved: ipSharedVip,
         expectedVersion: ipChangeApp.version
       });
-      setFeedback(`APP_IP_CHANGE: ${res.operationId} (${res.approvalStatus})`);
+      setFeedback(`${m.apps.ipChangeTitle}: ${ipChangeApp.displayName}`);
       setIpChangeApp(null);
       await load(selectedTenantFilter);
     } catch (err) {
@@ -235,12 +235,12 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
 
   return (
     <div className="wm-enter space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#EAEAEA] pb-5">
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
         <div>
-          <h1 className="font-editorial m-0 text-3xl font-semibold text-[#111111]">
+          <h1 className="font-editorial m-0 text-2xl font-semibold text-[var(--text-primary)] sm:text-3xl">
             {m.apps.title}
           </h1>
-          <p className="mt-1.5 text-sm text-[#5F5E5B]">{m.apps.subtitle}</p>
+          <p className="mt-1.5 mb-0 text-sm text-[var(--text-secondary)]">{m.apps.subtitle}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {currentUser?.global && tenants.length > 0 && (
@@ -268,7 +268,9 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
             onClick={() => void load(selectedTenantFilter)}
             className="wm-btn-secondary"
           >
-            <RefreshArrowsIcon className={`h-4 w-4 text-[#5F5E5B] ${loading ? "animate-spin" : ""}`} />
+            <RefreshArrowsIcon
+              className={`h-4 w-4 text-[var(--text-secondary)] ${loading ? "animate-spin" : ""}`}
+            />
             {m.common.refresh}
           </button>
           <button
@@ -289,18 +291,12 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
       </div>
 
       {error && !showRegister && !ipChangeApp && (
-        <div
-          role="alert"
-          className="rounded-md border border-[#F5CFD1] bg-[#FDEBEC] px-4 py-3 text-sm text-[#8F2624]"
-        >
+        <div role="alert" className="wm-alert-error px-4 py-3 text-sm">
           {error}
         </div>
       )}
       {feedback && (
-        <div
-          role="status"
-          className="rounded-md border border-[#D2E3CF] bg-[#EDF3EC] px-4 py-3 text-sm text-[#27512B]"
-        >
+        <div role="status" className="wm-alert-success px-4 py-3 text-sm">
           {feedback}
         </div>
       )}
@@ -318,17 +314,14 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
       >
         <form onSubmit={(e) => void handleRegister(e)} className="space-y-5">
           {error && (
-            <div
-              role="alert"
-              className="rounded-md border border-[#F5CFD1] bg-[#FDEBEC] px-4 py-3 text-sm text-[#8F2624]"
-            >
+            <div role="alert" className="wm-alert-error px-4 py-3 text-sm">
               {error}
             </div>
           )}
-          <div className="grid gap-4 md:grid-cols-3">
+          <div className="grid gap-4 md:grid-cols-2">
             {currentUser?.global && (
-              <label className="block text-sm">
-                <span className="font-medium text-[#111111]">{m.common.tenant}</span>
+              <label className="block text-sm md:col-span-2">
+                <span className="font-medium text-[var(--text-primary)]">{m.common.tenant}</span>
                 <select
                   required
                   value={tenantId}
@@ -345,7 +338,32 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
               </label>
             )}
             <label className="block text-sm">
-              <span className="font-medium text-[#111111]">{m.apps.appCode}</span>
+              <span className="font-medium text-[var(--text-primary)]">{m.apps.displayName}</span>
+              <input
+                required
+                value={displayName}
+                onChange={(e) => setDisplayName(e.target.value)}
+                placeholder="Phần mềm Quản lý QSystem"
+                className="wm-input mt-1.5"
+              />
+            </label>
+            <label className="block text-sm">
+              <span className="font-medium text-[var(--text-primary)]">{m.apps.ownerEmail}</span>
+              <input
+                required
+                type="email"
+                autoComplete="email"
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                value={ownerEmail}
+                onChange={(e) => setOwnerEmail(e.target.value)}
+                placeholder="it@qtsgroup.vn"
+                className="wm-input mt-1.5"
+              />
+            </label>
+            <label className="block text-sm">
+              <span className="font-medium text-[var(--text-primary)]">{m.apps.appCode}</span>
               <input
                 required
                 autoCorrect="off"
@@ -358,42 +376,19 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
               />
             </label>
             <label className="block text-sm">
-              <span className="font-medium text-[#111111]">{m.apps.environment}</span>
+              <span className="font-medium text-[var(--text-primary)]">{m.apps.environment}</span>
               <select
                 value={environment}
                 onChange={(e) => setEnvironment(e.target.value)}
-                className="wm-input mt-1.5 font-mono"
+                className="wm-input mt-1.5"
               >
-                <option value="dev">dev</option>
-                <option value="uat">uat</option>
-                <option value="prod">prod</option>
+                <option value="prod">Production (Vận hành)</option>
+                <option value="uat">UAT (Kiểm thử)</option>
+                <option value="dev">Dev (Phát triển)</option>
               </select>
             </label>
-            <label className="block text-sm">
-              <span className="font-medium text-[#111111]">{m.apps.displayName}</span>
-              <input
-                required
-                value={displayName}
-                onChange={(e) => setDisplayName(e.target.value)}
-                className="wm-input mt-1.5"
-              />
-            </label>
-            <label className="block text-sm">
-              <span className="font-medium text-[#111111]">{m.apps.ownerEmail}</span>
-              <input
-                required
-                type="email"
-                autoComplete="email"
-                autoCorrect="off"
-                autoCapitalize="none"
-                spellCheck={false}
-                value={ownerEmail}
-                onChange={(e) => setOwnerEmail(e.target.value)}
-                className="wm-input mt-1.5"
-              />
-            </label>
-            <label className="block text-sm">
-              <span className="font-medium text-[#111111]">{m.apps.fqdn}</span>
+            <label className="block text-sm md:col-span-2">
+              <span className="font-medium text-[var(--text-primary)]">{m.apps.fqdn}</span>
               <input
                 required
                 autoCorrect="off"
@@ -401,78 +396,12 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
                 spellCheck={false}
                 value={fqdn}
                 onChange={(e) => setFqdn(e.target.value)}
-                placeholder="crm.qtsgroup.vn"
-                className="wm-input mt-1.5 font-mono"
-              />
-            </label>
-            <label className="block text-sm">
-              <span className="font-medium text-[#111111]">{m.apps.clientId}</span>
-              <input
-                autoCorrect="off"
-                autoCapitalize="none"
-                spellCheck={false}
-                value={clientId}
-                onChange={(e) => setClientId(e.target.value)}
-                className="wm-input mt-1.5 font-mono"
-              />
-            </label>
-            <label className="block text-sm">
-              <span className="font-medium text-[#111111]">{m.apps.serviceCidrs}</span>
-              <input
-                required
-                autoCorrect="off"
-                autoCapitalize="none"
-                spellCheck={false}
-                value={serviceCidrs}
-                onChange={(e) => setServiceCidrs(e.target.value)}
-                className="wm-input mt-1.5 font-mono"
-              />
-            </label>
-            <label className="block text-sm">
-              <span className="font-medium text-[#111111]">{m.apps.egressCidrs}</span>
-              <input
-                autoCorrect="off"
-                autoCapitalize="none"
-                spellCheck={false}
-                value={egressCidrs}
-                onChange={(e) => setEgressCidrs(e.target.value)}
-                className="wm-input mt-1.5 font-mono"
-              />
-            </label>
-            <label className="block text-sm">
-              <span className="font-medium text-[#111111]">{m.apps.port}</span>
-              <input
-                required
-                type="number"
-                value={port}
-                onChange={(e) => setPort(e.target.value)}
-                className="wm-input mt-1.5 tabular-nums"
-              />
-            </label>
-            <label className="block text-sm">
-              <span className="font-medium text-[#111111]">{m.apps.healthPath}</span>
-              <input
-                autoCorrect="off"
-                autoCapitalize="none"
-                spellCheck={false}
-                value={healthPath}
-                onChange={(e) => setHealthPath(e.target.value)}
-                className="wm-input mt-1.5 font-mono"
-              />
-            </label>
-            <label className="block text-sm">
-              <span className="font-medium text-[#111111]">{m.apps.logoutUri}</span>
-              <input
-                autoCorrect="off"
-                autoCapitalize="none"
-                spellCheck={false}
-                value={logoutUri}
-                onChange={(e) => setLogoutUri(e.target.value)}
+                placeholder="app.qtsgroup.vn"
                 className="wm-input mt-1.5 font-mono"
               />
             </label>
             <label className="block text-sm md:col-span-2">
-              <span className="font-medium text-[#111111]">{m.apps.redirectUris}</span>
+              <span className="font-medium text-[var(--text-primary)]">{m.apps.redirectUris}</span>
               <textarea
                 required
                 rows={2}
@@ -484,39 +413,114 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
                 className="wm-input mt-1.5 font-mono text-xs"
               />
             </label>
-            <label className="block text-sm">
-              <span className="font-medium text-[#111111]">{m.apps.backchannelLogoutUri}</span>
-              <input
-                autoCorrect="off"
-                autoCapitalize="none"
-                spellCheck={false}
-                value={backchannelLogoutUri}
-                onChange={(e) => setBackchannelLogoutUri(e.target.value)}
-                className="wm-input mt-1.5 font-mono"
-              />
-            </label>
           </div>
-          <div className="flex flex-wrap gap-6 text-sm">
-            <label className="inline-flex items-center gap-2 font-medium text-[#2F3437] cursor-pointer">
-              <input
-                type="checkbox"
-                checked={probeExemptNa}
-                onChange={(e) => setProbeExemptNa(e.target.checked)}
-                className="h-4 w-4 rounded border-[#D4D3CE]"
-              />
-              {m.apps.probeExemptNa}
-            </label>
-            <label className="inline-flex items-center gap-2 font-medium text-[#2F3437] cursor-pointer">
-              <input
-                type="checkbox"
-                checked={sharedVipApproved}
-                onChange={(e) => setSharedVipApproved(e.target.checked)}
-                className="h-4 w-4 rounded border-[#D4D3CE]"
-              />
-              {m.apps.sharedVipApproved}
-            </label>
-          </div>
-          <div className="flex justify-end gap-2 border-t border-[#EAEAEA] pt-4">
+
+          <details className="qts-details">
+            <summary>{m.apps.advancedNetworkSection}</summary>
+            <div className="grid gap-4 md:grid-cols-3">
+              <label className="block text-sm">
+                <span className="font-medium text-[var(--text-primary)]">{m.apps.serviceCidrs}</span>
+                <input
+                  required
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  value={serviceCidrs}
+                  onChange={(e) => setServiceCidrs(e.target.value)}
+                  className="wm-input mt-1.5 font-mono"
+                />
+              </label>
+              <label className="block text-sm">
+                <span className="font-medium text-[var(--text-primary)]">{m.apps.port}</span>
+                <input
+                  required
+                  type="number"
+                  value={port}
+                  onChange={(e) => setPort(e.target.value)}
+                  className="wm-input mt-1.5 tabular-nums"
+                />
+              </label>
+              <label className="block text-sm">
+                <span className="font-medium text-[var(--text-primary)]">{m.apps.healthPath}</span>
+                <input
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  value={healthPath}
+                  onChange={(e) => setHealthPath(e.target.value)}
+                  className="wm-input mt-1.5 font-mono"
+                />
+              </label>
+              <label className="block text-sm">
+                <span className="font-medium text-[var(--text-primary)]">{m.apps.clientId}</span>
+                <input
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  value={clientId}
+                  onChange={(e) => setClientId(e.target.value)}
+                  className="wm-input mt-1.5 font-mono"
+                />
+              </label>
+              <label className="block text-sm">
+                <span className="font-medium text-[var(--text-primary)]">{m.apps.egressCidrs}</span>
+                <input
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  value={egressCidrs}
+                  onChange={(e) => setEgressCidrs(e.target.value)}
+                  className="wm-input mt-1.5 font-mono"
+                />
+              </label>
+              <label className="block text-sm">
+                <span className="font-medium text-[var(--text-primary)]">{m.apps.logoutUri}</span>
+                <input
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  value={logoutUri}
+                  onChange={(e) => setLogoutUri(e.target.value)}
+                  className="wm-input mt-1.5 font-mono"
+                />
+              </label>
+              <label className="block text-sm md:col-span-3">
+                <span className="font-medium text-[var(--text-primary)]">
+                  {m.apps.backchannelLogoutUri}
+                </span>
+                <input
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  value={backchannelLogoutUri}
+                  onChange={(e) => setBackchannelLogoutUri(e.target.value)}
+                  className="wm-input mt-1.5 font-mono"
+                />
+              </label>
+            </div>
+            <div className="mt-4 flex flex-wrap gap-6 text-sm">
+              <label className="inline-flex items-center gap-2 font-medium text-[var(--text-primary)] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={probeExemptNa}
+                  onChange={(e) => setProbeExemptNa(e.target.checked)}
+                  className="h-4 w-4 rounded"
+                />
+                {m.apps.probeExemptNa}
+              </label>
+              <label className="inline-flex items-center gap-2 font-medium text-[var(--text-primary)] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={sharedVipApproved}
+                  onChange={(e) => setSharedVipApproved(e.target.checked)}
+                  className="h-4 w-4 rounded"
+                />
+                {m.apps.sharedVipApproved}
+              </label>
+            </div>
+          </details>
+
+          <div className="flex justify-end gap-2 border-t border-[var(--border-subtle)] pt-4">
             <button
               type="button"
               onClick={() => {
@@ -536,11 +540,7 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
 
       <ModalDialog
         open={ipChangeApp !== null}
-        title={
-          ipChangeApp
-            ? `${m.apps.ipChangeTitle} — ${ipChangeApp.displayName} (v${ipChangeApp.version})`
-            : m.apps.ipChangeTitle
-        }
+        title={ipChangeApp ? `${m.apps.ipChangeTitle} — ${ipChangeApp.displayName}` : m.apps.ipChangeTitle}
         size="md"
         closeLabel={m.common.close}
         testId="ip-change-modal"
@@ -552,16 +552,13 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
         {ipChangeApp && (
           <form onSubmit={(e) => void handleSubmitIpChange(e)} className="space-y-5">
             {error && (
-              <div
-                role="alert"
-                className="rounded-md border border-[#F5CFD1] bg-[#FDEBEC] px-4 py-3 text-sm text-[#8F2624]"
-              >
+              <div role="alert" className="wm-alert-error px-4 py-3 text-sm">
                 {error}
               </div>
             )}
             <div className="grid gap-4 md:grid-cols-2">
               <label className="block text-sm">
-                <span className="font-medium text-[#111111]">{m.apps.serviceCidrs}</span>
+                <span className="font-medium text-[var(--text-primary)]">{m.apps.serviceCidrs}</span>
                 <input
                   required
                   autoCorrect="off"
@@ -573,7 +570,7 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
                 />
               </label>
               <label className="block text-sm">
-                <span className="font-medium text-[#111111]">{m.apps.egressCidrs}</span>
+                <span className="font-medium text-[var(--text-primary)]">{m.apps.egressCidrs}</span>
                 <input
                   autoCorrect="off"
                   autoCapitalize="none"
@@ -584,7 +581,7 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
                 />
               </label>
               <label className="block text-sm">
-                <span className="font-medium text-[#111111]">{m.apps.port}</span>
+                <span className="font-medium text-[var(--text-primary)]">{m.apps.port}</span>
                 <input
                   required
                   type="number"
@@ -594,7 +591,7 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
                 />
               </label>
               <label className="block text-sm">
-                <span className="font-medium text-[#111111]">{m.apps.healthPath}</span>
+                <span className="font-medium text-[var(--text-primary)]">{m.apps.healthPath}</span>
                 <input
                   autoCorrect="off"
                   autoCapitalize="none"
@@ -605,16 +602,16 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
                 />
               </label>
             </div>
-            <label className="inline-flex items-center gap-2 text-sm font-medium text-[#2F3437] cursor-pointer">
+            <label className="inline-flex items-center gap-2 text-sm font-medium text-[var(--text-primary)] cursor-pointer">
               <input
                 type="checkbox"
                 checked={ipSharedVip}
                 onChange={(e) => setIpSharedVip(e.target.checked)}
-                className="h-4 w-4 rounded border-[#D4D3CE]"
+                className="h-4 w-4 rounded"
               />
               {m.apps.sharedVipApproved}
             </label>
-            <div className="flex justify-end gap-2 border-t border-[#EAEAEA] pt-4">
+            <div className="flex justify-end gap-2 border-t border-[var(--border-subtle)] pt-4">
               <button
                 type="button"
                 onClick={() => {
@@ -635,7 +632,7 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
 
       <div className="space-y-4">
         {apps.length === 0 ? (
-          <div className="wm-card p-10 text-center text-sm text-[#5F5E5B]">
+          <div className="wm-card p-10 text-center text-sm text-[var(--text-secondary)]">
             {loading ? m.common.loading : m.common.noData}
           </div>
         ) : (
@@ -651,22 +648,26 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="m-0 text-base font-semibold text-[#111111]">
+                      <h2 className="m-0 text-base font-semibold text-[var(--text-primary)]">
                         {app.displayName}
                       </h2>
-                      <span className="wm-pill border border-[#C2E2F7] bg-[#E1F3FE] text-[#185882] font-mono">
+                      <span
+                        title={app.status}
+                        className={`wm-pill ${statusPillClass(app.status)}`}
+                      >
+                        <span className={`wm-dot ${statusDotClass(app.status)}`} aria-hidden="true" />
+                        {statusLabel(app.status, locale)}
+                      </span>
+                      <span className="font-mono text-xs text-[var(--text-muted)]">
                         {app.appCode} · {app.environment}
                       </span>
-                      <span className={`wm-pill ${statusPillClass(app.status)}`}>{app.status}</span>
-                      {app.probeExemptNa && (
-                        <span className="wm-pill border border-[#EFE0B2] bg-[#FBF3DB] text-[#7A5100]">
-                          PROBE N/A
-                        </span>
-                      )}
                     </div>
-                    <p className="mt-2 mb-0 text-xs text-[#5F5E5B] tabular-nums">
-                      Client: <span className="font-mono text-[#111111]">{app.clientId}</span> · FQDN:{" "}
-                      <span className="font-mono text-[#111111]">{app.fqdn}</span> · v{app.version}
+                    <p className="mt-2 mb-0 text-xs text-[var(--text-secondary)] tabular-nums">
+                      {m.apps.fqdn}:{" "}
+                      <span className="font-mono text-[var(--text-primary)]">{app.fqdn}</span>
+                      {" · "}
+                      Client:{" "}
+                      <span className="font-mono text-[var(--text-primary)]">{app.clientId}</span>
                     </p>
                   </div>
 
@@ -722,7 +723,7 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
                           onClick={() => void handleSecretHandoff(app)}
                           className="wm-btn-secondary py-1.5 px-2.5 text-xs"
                         >
-                          <KeyMarkIcon className="h-3.5 w-3.5 text-[#5F5E5B]" />
+                          <KeyMarkIcon className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
                           {app.secretHandedOff ? m.apps.secretAlreadyHandedOff : m.apps.secretHandoff}
                         </button>
                         <button
@@ -781,20 +782,21 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
                 </div>
 
                 {(app.activeIpConfig || app.stagedIpConfig) && (
-                  <div className="grid gap-4 border-t border-[#EAEAEA] pt-4 md:grid-cols-2">
+                  <div className="grid gap-4 border-t border-[var(--border-subtle)] pt-4 md:grid-cols-2">
                     {app.activeIpConfig && (
                       <div className="space-y-1.5 text-xs">
-                        <div className="flex items-center justify-between gap-2 font-medium text-[#111111]">
-                          <span className="tabular-nums">
-                            {m.apps.activeIpLabel} (v{app.activeIpConfig.configVersion})
-                          </span>
+                        <div className="flex items-center justify-between gap-2 font-medium text-[var(--text-primary)]">
+                          <span className="tabular-nums">{m.apps.activeIpLabel}</span>
                           <span className={`wm-pill ${statusPillClass(app.activeIpConfig.probeStatus)}`}>
-                            {m.apps.probeLabel}: {app.activeIpConfig.probeStatus}
+                            <span
+                              className={`wm-dot ${statusDotClass(app.activeIpConfig.probeStatus)}`}
+                              aria-hidden="true"
+                            />
+                            {statusLabel(app.activeIpConfig.probeStatus, locale)}
                           </span>
                         </div>
-                        <div className="rounded-md border border-[#EAEAEA] bg-[#F7F6F3] px-3 py-2 font-mono text-[#2F3437] tabular-nums">
-                          CIDR: {app.activeIpConfig.serviceCidrs.join(", ")} · :
-                          {app.activeIpConfig.port}
+                        <div className="qts-inset rounded-lg px-3 py-2 font-mono text-[var(--text-primary)] tabular-nums">
+                          {app.activeIpConfig.serviceCidrs.join(", ")} :{app.activeIpConfig.port}
                           {app.activeIpConfig.healthPath ? ` (${app.activeIpConfig.healthPath})` : ""}
                         </div>
                       </div>
@@ -805,17 +807,18 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
                         data-testid={`staged-ip-box-${app.stagedIpConfig.id}`}
                         className="space-y-2 text-xs"
                       >
-                        <div className="flex items-center justify-between gap-2 font-medium text-[#7A5100]">
-                          <span className="tabular-nums">
-                            {m.apps.stagedIpLabel} (v{app.stagedIpConfig.configVersion})
-                          </span>
+                        <div className="flex items-center justify-between gap-2 font-medium text-[var(--sem-amber-text)]">
+                          <span className="tabular-nums">{m.apps.stagedIpLabel}</span>
                           <span className={`wm-pill ${statusPillClass(app.stagedIpConfig.probeStatus)}`}>
-                            {m.apps.probeLabel}: {app.stagedIpConfig.probeStatus}
+                            <span
+                              className={`wm-dot ${statusDotClass(app.stagedIpConfig.probeStatus)}`}
+                              aria-hidden="true"
+                            />
+                            {statusLabel(app.stagedIpConfig.probeStatus, locale)}
                           </span>
                         </div>
-                        <div className="rounded-md border border-[#EFE0B2] bg-[#FBF3DB]/60 px-3 py-2 font-mono text-[#2F3437] tabular-nums">
-                          CIDR: {app.stagedIpConfig.serviceCidrs.join(", ")} · :
-                          {app.stagedIpConfig.port}
+                        <div className="wm-alert-warning px-3 py-2 font-mono tabular-nums">
+                          {app.stagedIpConfig.serviceCidrs.join(", ")} :{app.stagedIpConfig.port}
                           {app.stagedIpConfig.healthPath ? ` (${app.stagedIpConfig.healthPath})` : ""}
                         </div>
                         <div className="flex flex-wrap gap-2">
@@ -856,7 +859,7 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
                                   )
                               });
                             }}
-                            className="wm-btn-danger py-1 px-2.5 text-xs"
+                            className="wm-btn-secondary py-1 px-2.5 text-xs"
                           >
                             {m.apps.rollbackButton}
                           </button>
@@ -871,7 +874,7 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
         )}
       </div>
 
-      {/* Native <dialog> modal for one-time secret handoff (modern-web-guidance: dialog) */}
+      {/* One-Time Client Secret Modal */}
       {secretModal && (
         <dialog
           ref={secretDialogRef}
@@ -882,60 +885,63 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
             e.preventDefault();
             setSecretModal(null);
           }}
-          className="wm-dialog"
+          className="wm-dialog wm-dialog-md"
         >
-          <div className="p-6 space-y-5">
-            <div className="flex items-start gap-3">
-              <span className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-[#EFE0B2] bg-[#FBF3DB] text-[#7A5100]">
-                <AlertMarkIcon className="h-4 w-4" />
-              </span>
-              <div className="space-y-2">
-                <h1 id={secretTitleId} className="m-0 text-base font-semibold text-[#111111]">
-                  {m.apps.secretModalTitle}
-                </h1>
-                <p className="m-0 rounded-md border border-[#EFE0B2] bg-[#FBF3DB]/70 p-3 text-xs leading-relaxed text-[#7A5100]">
-                  {m.apps.secretModalWarning}
-                </p>
-              </div>
+          <div className="p-6 space-y-4">
+            <h1 id={secretTitleId} className="m-0 text-base font-semibold text-[var(--text-primary)]">
+              {m.apps.secretModalTitle}
+            </h1>
+            <div role="alert" className="wm-alert-warning flex items-start gap-2.5 px-4 py-3 text-xs">
+              <AlertMarkIcon className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{m.apps.secretModalWarning}</span>
             </div>
 
-            <div className="space-y-3 text-sm">
+            <div className="space-y-3 text-xs">
               <div>
-                <div className="text-xs font-medium text-[#5F5E5B]">Client ID</div>
-                <div className="mt-0.5 font-mono text-[#111111]">{secretModal.clientId}</div>
+                <div className="font-medium text-[var(--text-secondary)]">Client ID</div>
+                <div className="qts-inset mt-1 rounded-lg px-3 py-2 font-mono text-[var(--text-primary)] break-all">
+                  {secretModal.clientId}
+                </div>
               </div>
               <div>
-                <div className="text-xs font-medium text-[#5F5E5B]">{m.apps.issuerLabel}</div>
-                <div className="mt-0.5 break-all font-mono text-xs text-[#2F3437]">
+                <div className="font-medium text-[var(--text-secondary)]">{m.apps.issuerLabel}</div>
+                <div className="qts-inset mt-1 rounded-lg px-3 py-2 font-mono text-[var(--text-primary)] break-all">
                   {secretModal.issuer}
                 </div>
               </div>
               <div>
-                <div className="text-xs font-medium text-[#5F5E5B]">{m.apps.clientSecretLabel}</div>
-                <div className="mt-1.5 flex items-center justify-between gap-2 rounded-md border border-[#EAEAEA] bg-[#F7F6F3] px-3 py-2.5">
-                  <code className="break-all font-mono text-sm font-semibold text-[#111111] select-all">
-                    {secretModal.clientSecret}
-                  </code>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-medium text-[var(--text-secondary)]">
+                    {m.apps.clientSecretLabel}
+                  </span>
                   <button
                     type="button"
-                    autoFocus
                     onClick={() => void handleCopySecret()}
-                    className="wm-btn-secondary shrink-0 py-1 px-2.5 text-xs"
+                    className="wm-btn-secondary py-1 px-2.5 text-xs"
                   >
                     {copiedSecret ? (
-                      <CheckMarkIcon className="h-3.5 w-3.5 text-[#27512B]" />
+                      <>
+                        <CheckMarkIcon className="h-3.5 w-3.5" />
+                        {m.common.copied}
+                      </>
                     ) : (
-                      <CopyMarkIcon className="h-3.5 w-3.5 text-[#5F5E5B]" />
+                      <>
+                        <CopyMarkIcon className="h-3.5 w-3.5" />
+                        {m.common.copy}
+                      </>
                     )}
-                    {copiedSecret ? m.common.copied : m.common.copy}
                   </button>
+                </div>
+                <div className="qts-inset mt-1 rounded-lg px-3 py-2.5 font-mono text-sm font-medium text-[var(--text-primary)] break-all select-all">
+                  {secretModal.clientSecret}
                 </div>
               </div>
             </div>
 
-            <div className="flex justify-end border-t border-[#EAEAEA] pt-4">
+            <div className="flex justify-end border-t border-[var(--border-subtle)] pt-4">
               <button
                 type="button"
+                autoFocus
                 data-testid="close-secret-modal-btn"
                 onClick={() => setSecretModal(null)}
                 className="wm-btn-primary"

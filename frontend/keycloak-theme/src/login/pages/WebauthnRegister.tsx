@@ -113,7 +113,10 @@ export function WebauthnRegister({ kcContext }: { kcContext: any }) {
         <input type="hidden" id="error" name="error" />
 
         <div>
-          <label htmlFor="passkey-label" className="block text-sm font-medium text-[#111111] mb-1.5">
+          <label
+            htmlFor="passkey-label"
+            className="block text-sm font-medium text-[var(--text-primary)] mb-1.5"
+          >
             {t.totpDeviceNameLabel}
           </label>
           <input

@@ -29,7 +29,10 @@ export function LoginUpdatePassword({ kcContext }: { kcContext: any }) {
         className="space-y-4"
       >
         <div>
-          <label htmlFor="password-new" className="block text-sm font-medium text-[#111111] mb-1.5">
+          <label
+            htmlFor="password-new"
+            className="block text-sm font-medium text-[var(--text-primary)] mb-1.5"
+          >
             {t.newPasswordLabel}
           </label>
           <div className="relative">
@@ -50,13 +53,17 @@ export function LoginUpdatePassword({ kcContext }: { kcContext: any }) {
               onClick={() => setShowNew((prev) => !prev)}
               aria-label={showNew ? t.hidePassword : t.showPassword}
               aria-pressed={showNew}
-              className="absolute inset-y-0 right-0 px-3 text-xs font-medium text-[#5F5E5B] hover:text-[#111111] bg-transparent border-0 cursor-pointer"
+              className="absolute inset-y-0 right-0 px-3 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] bg-transparent border-0 cursor-pointer"
             >
               {showNew ? t.hidePassword : t.showPassword}
             </button>
           </div>
           {newPassError && (
-            <p id="password-new-error" role="alert" className="mt-1.5 text-xs text-[#8F2624]">
+            <p
+              id="password-new-error"
+              role="alert"
+              className="mt-1.5 text-xs text-[var(--danger-text)]"
+            >
               {newPassError}
             </p>
           )}
@@ -65,7 +72,7 @@ export function LoginUpdatePassword({ kcContext }: { kcContext: any }) {
         <div>
           <label
             htmlFor="password-confirm"
-            className="block text-sm font-medium text-[#111111] mb-1.5"
+            className="block text-sm font-medium text-[var(--text-primary)] mb-1.5"
           >
             {t.confirmPasswordLabel}
           </label>
@@ -86,26 +93,30 @@ export function LoginUpdatePassword({ kcContext }: { kcContext: any }) {
               onClick={() => setShowConfirm((prev) => !prev)}
               aria-label={showConfirm ? t.hidePassword : t.showPassword}
               aria-pressed={showConfirm}
-              className="absolute inset-y-0 right-0 px-3 text-xs font-medium text-[#5F5E5B] hover:text-[#111111] bg-transparent border-0 cursor-pointer"
+              className="absolute inset-y-0 right-0 px-3 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] bg-transparent border-0 cursor-pointer"
             >
               {showConfirm ? t.hidePassword : t.showPassword}
             </button>
           </div>
           {confirmPassError && (
-            <p id="password-confirm-error" role="alert" className="mt-1.5 text-xs text-[#8F2624]">
+            <p
+              id="password-confirm-error"
+              role="alert"
+              className="mt-1.5 text-xs text-[var(--danger-text)]"
+            >
               {confirmPassError}
             </p>
           )}
         </div>
 
-        <label className="flex items-center gap-2.5 text-sm text-[#2F3437] cursor-pointer pt-1">
+        <label className="flex items-center gap-2.5 text-sm text-[var(--text-body)] cursor-pointer pt-1">
           <input
             id="logout-sessions"
             name="logout-sessions"
             type="checkbox"
             value="on"
             defaultChecked
-            className="h-4 w-4 rounded border-[#D4D3CE]"
+            className="h-4 w-4 rounded border-[var(--border-strong)]"
           />
           <span>{t.logoutOtherSessions}</span>
         </label>

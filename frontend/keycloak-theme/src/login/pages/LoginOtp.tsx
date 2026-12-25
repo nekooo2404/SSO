@@ -23,7 +23,7 @@ export function LoginOtp({ kcContext }: { kcContext: any }) {
             {credentials.map((cred, idx) => (
               <label
                 key={cred.id}
-                className="flex items-center gap-2.5 rounded-md border border-[#EAEAEA] bg-[#FBFBFA] px-3.5 py-2.5 text-sm text-[#111111] hover:border-[#D4D3CE] cursor-pointer transition-colors"
+                className="flex items-center gap-2.5 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3.5 py-2.5 text-sm text-[var(--text-primary)] hover:border-[var(--border-strong)] cursor-pointer transition-colors"
               >
                 <input
                   type="radio"
@@ -40,7 +40,10 @@ export function LoginOtp({ kcContext }: { kcContext: any }) {
         )}
 
         <div>
-          <label htmlFor="otp" className="block text-sm font-medium text-[#111111] mb-1.5">
+          <label
+            htmlFor="otp"
+            className="block text-sm font-medium text-[var(--text-primary)] mb-1.5"
+          >
             {t.otpLabel}
           </label>
           <input
@@ -76,13 +79,13 @@ export function LoginOtp({ kcContext }: { kcContext: any }) {
           id="kc-select-try-another-way-form"
           action={kcContext.url.loginAction}
           method="post"
-          className="mt-5 border-t border-[#EAEAEA] pt-4 text-center"
+          className="mt-5 border-t border-[var(--border-subtle)] pt-4 text-center"
         >
           <input type="hidden" name="tryAnotherWay" value="on" />
           <button
             id="try-another-way"
             type="submit"
-            className="text-sm font-medium text-[#5F5E5B] hover:text-[#111111] underline underline-offset-2 bg-transparent border-0 cursor-pointer"
+            className="text-sm font-medium sso-link bg-transparent border-0 cursor-pointer"
           >
             {t.tryAnotherWay}
           </button>

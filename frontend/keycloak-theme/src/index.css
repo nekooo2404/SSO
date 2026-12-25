@@ -1,25 +1,73 @@
 @import "tailwindcss";
 
-:root {
+:root,
+[data-theme="light"] {
   color-scheme: light;
-  --surface-canvas: #f7f6f3;
-  --surface-shell: #fbfbfa;
+  --surface-canvas: #f5f7fa;
   --surface-card: #ffffff;
-  --surface-inset: #f7f6f3;
-  --surface-hover: #f2f1ed;
-  --border-subtle: #eaeaea;
-  --border-strong: #d4d3ce;
-  --text-primary: #111111;
-  --text-body: #2f3437;
-  --text-secondary: #5f5e5b;
-  --text-muted: #787774;
-  --accent-primary: #111111;
-  --accent-primary-hover: #333333;
-  --focus-ring: #111111;
+  --surface-inset: #f0f4f9;
+  --surface-hover: #e8eef6;
+  --border-subtle: #e2e8f0;
+  --border-strong: #cbd5e1;
 
-  --font-sans: "Geist Sans", "SF Pro Display", "Segoe UI", "Helvetica Neue", ui-sans-serif, system-ui, sans-serif;
-  --font-serif: "Newsreader", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
-  --font-mono: "Geist Mono", "SF Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --text-primary: #0f172a;
+  --text-body: #334155;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+
+  --brand-navy: #091423;
+  --accent-primary: #1d4ed8;
+  --accent-primary-hover: #1e40af;
+  --focus-ring: #1d4ed8;
+  --focus-ring-soft: rgba(29, 78, 216, 0.16);
+
+  --danger-bg: #fef2f2;
+  --danger-border: #fecaca;
+  --danger-text: #991b1b;
+
+  --warning-bg: #fffbeb;
+  --warning-border: #fde68a;
+  --warning-text: #92400e;
+
+  --info-bg: #eff6ff;
+  --info-border: #bfdbfe;
+  --info-text: #1e40af;
+
+  --font-sans: "Be Vietnam Pro", "Inter", "Segoe UI", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", "SF Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --surface-canvas: #0b111c;
+  --surface-card: #131c2b;
+  --surface-inset: #192437;
+  --surface-hover: #1e2c42;
+  --border-subtle: #1f2e45;
+  --border-strong: #314563;
+
+  --text-primary: #f1f5f9;
+  --text-body: #cbd5e1;
+  --text-secondary: #94a3b8;
+  --text-muted: #64748b;
+
+  --brand-navy: #091423;
+  --accent-primary: #3b82f6;
+  --accent-primary-hover: #2563eb;
+  --focus-ring: #60a5fa;
+  --focus-ring-soft: rgba(59, 130, 246, 0.25);
+
+  --danger-bg: rgba(153, 27, 27, 0.24);
+  --danger-border: rgba(248, 113, 113, 0.35);
+  --danger-text: #fca5a5;
+
+  --warning-bg: rgba(146, 64, 14, 0.24);
+  --warning-border: rgba(251, 191, 36, 0.35);
+  --warning-text: #fcd34d;
+
+  --info-bg: rgba(30, 64, 175, 0.24);
+  --info-border: rgba(96, 165, 250, 0.35);
+  --info-text: #93c5fd;
 }
 
 * {
@@ -33,7 +81,7 @@ body {
   background-color: var(--surface-canvas);
   color: var(--text-body);
   font-family: var(--font-sans);
-  line-height: 1.6;
+  line-height: 1.55;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   scrollbar-color: var(--border-strong) var(--surface-canvas);
@@ -41,7 +89,7 @@ body {
 }
 
 ::selection {
-  background-color: #111111;
+  background-color: var(--accent-primary);
   color: #ffffff;
 }
 
@@ -58,10 +106,9 @@ select {
   outline-offset: 2px;
 }
 
-.font-editorial {
-  font-family: var(--font-serif);
-  letter-spacing: -0.025em;
-  line-height: 1.15;
+h1,
+h2 {
+  text-wrap: balance;
 }
 
 .font-mono {
@@ -72,16 +119,24 @@ select {
   font-variant-numeric: tabular-nums;
 }
 
+.sso-card {
+  border-radius: 12px;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--surface-card);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
 .sso-input {
   width: 100%;
-  border-radius: 6px;
+  border-radius: 8px;
   border: 1px solid var(--border-strong);
   background-color: var(--surface-card);
   padding: 0.625rem 0.875rem;
   font-size: 0.875rem;
   line-height: 1.4;
   color: var(--text-primary);
-  transition: border-color 150ms ease, background-color 150ms ease;
+  transition: border-color 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 150ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .sso-input::placeholder {
@@ -89,17 +144,17 @@ select {
 }
 
 .sso-input:hover:not(:disabled) {
-  border-color: #a8a6a1;
+  border-color: var(--text-muted);
 }
 
 .sso-input:focus {
-  border-color: var(--text-primary);
-  outline: 2px solid rgba(17, 17, 17, 0.12);
+  border-color: var(--accent-primary);
+  outline: 2px solid var(--focus-ring-soft);
   outline-offset: 0;
 }
 
 .sso-input:user-invalid {
-  border-color: #8f2624;
+  border-color: var(--danger-text);
 }
 
 @media (pointer: coarse) {
@@ -115,7 +170,7 @@ select {
   align-items: center;
   justify-content: center;
   gap: 0.5rem;
-  border-radius: 6px;
+  border-radius: 8px;
   border: 1px solid var(--accent-primary);
   background-color: var(--accent-primary);
   padding: 0.65rem 1rem;
@@ -124,7 +179,8 @@ select {
   color: #ffffff;
   cursor: pointer;
   text-decoration: none;
-  transition: background-color 150ms ease, transform 120ms ease;
+  transition: background-color 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 120ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .sso-btn-primary:hover:not(:disabled) {
@@ -132,11 +188,11 @@ select {
 }
 
 .sso-btn-primary:active:not(:disabled) {
-  transform: scale(0.98);
+  transform: scale(0.985);
 }
 
 .sso-btn-primary:disabled {
-  opacity: 0.5;
+  opacity: 0.55;
   cursor: not-allowed;
 }
 
@@ -144,25 +200,28 @@ select {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.375rem;
-  border-radius: 6px;
+  gap: 0.45rem;
+  border-radius: 8px;
   border: 1px solid var(--border-strong);
   background-color: var(--surface-card);
-  padding: 0.45rem 0.75rem;
-  font-size: 0.75rem;
+  padding: 0.5rem 0.875rem;
+  font-size: 0.8125rem;
   font-weight: 500;
   color: var(--text-primary);
   cursor: pointer;
-  transition: background-color 150ms ease, border-color 150ms ease, transform 120ms ease;
+  text-decoration: none;
+  transition: background-color 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 120ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .sso-btn-secondary:hover:not(:disabled) {
   background-color: var(--surface-hover);
-  border-color: #b7b5af;
+  border-color: var(--text-muted);
 }
 
 .sso-btn-secondary:active:not(:disabled) {
-  transform: scale(0.98);
+  transform: scale(0.985);
 }
 
 .sso-btn-secondary:disabled {
@@ -170,10 +229,48 @@ select {
   cursor: not-allowed;
 }
 
+.sso-alert-error {
+  border-radius: 8px;
+  border: 1px solid var(--danger-border);
+  background-color: var(--danger-bg);
+  color: var(--danger-text);
+  padding: 0.75rem 1rem;
+  font-size: 0.875rem;
+}
+
+.sso-alert-warning {
+  border-radius: 8px;
+  border: 1px solid var(--warning-border);
+  background-color: var(--warning-bg);
+  color: var(--warning-text);
+  padding: 0.75rem 1rem;
+  font-size: 0.875rem;
+}
+
+.sso-alert-info {
+  border-radius: 8px;
+  border: 1px solid var(--info-border);
+  background-color: var(--info-bg);
+  color: var(--info-text);
+  padding: 0.75rem 1rem;
+  font-size: 0.875rem;
+}
+
+.sso-link {
+  color: var(--text-secondary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  transition: color 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sso-link:hover {
+  color: var(--accent-primary);
+}
+
 @keyframes sso-fade-up {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(6px);
   }
   to {
     opacity: 1;
@@ -182,7 +279,7 @@ select {
 }
 
 .sso-enter {
-  animation: sso-fade-up 360ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: sso-fade-up 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @media (prefers-reduced-motion: reduce) {
