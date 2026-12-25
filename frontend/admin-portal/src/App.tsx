@@ -351,17 +351,6 @@ export function App() {
             <p className="mt-3.5 mb-0 text-[0.84375rem] leading-relaxed text-[var(--text-secondary)]">
               {m.app.loginBrandDescription}
             </p>
-            <ul className="mt-7 mb-0 list-none space-y-3 p-0">
-              {m.app.loginBrandHighlights.map((item) => (
-                <li
-                  key={item}
-                  className="flex items-start gap-2.5 text-[0.8125rem] leading-snug text-[var(--text-secondary)]"
-                >
-                  <CheckMarkIcon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--accent-primary)] opacity-80" />
-                  <span>{item}</span>
-                </li>
-              ))}
-            </ul>
           </div>
 
           <div className="auth-brand-content hidden lg:block text-xs text-[var(--text-secondary)]">

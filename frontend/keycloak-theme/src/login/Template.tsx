@@ -140,30 +140,6 @@ export function Template({
           <p className="mt-3.5 mb-0 text-[0.84375rem] leading-relaxed text-[var(--text-secondary)]">
             {t.brandDescription}
           </p>
-          <ul className="mt-7 mb-0 list-none space-y-3 p-0">
-            {t.brandHighlights.map((item) => (
-              <li
-                key={item}
-                className="flex items-start gap-2.5 text-[0.8125rem] leading-snug text-[var(--text-secondary)]"
-              >
-                <svg
-                  width="14"
-                  height="14"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                  className="mt-0.5 shrink-0 text-[var(--accent-primary)] opacity-80"
-                >
-                  <path d="M20 6 9 17l-5-5" />
-                </svg>
-                <span>{item}</span>
-              </li>
-            ))}
-          </ul>
         </div>
 
         <div className="auth-brand-content hidden lg:block text-xs text-[var(--text-secondary)]">

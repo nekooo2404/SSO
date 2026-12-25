@@ -7,11 +7,6 @@ const messages = {
     brandHeadline: "Một tài khoản cho toàn bộ hệ sinh thái QTS",
     brandDescription:
       "Truy cập tập trung vào quản trị đơn vị và các ứng dụng nội bộ bằng phiên đăng nhập an toàn, đồng nhất.",
-    brandHighlights: [
-      "Đăng nhập một lần cho các ứng dụng nội bộ",
-      "Bảo vệ tài khoản bằng xác thực 2 bước",
-      "Phân tách dữ liệu rõ ràng theo từng đơn vị"
-    ],
     platformWorkspaceLabel: "Hệ thống trung tâm QTS",
     signingIntoUnit: "Đang đăng nhập vào đơn vị",
     realmLabel: "Đơn vị",
@@ -82,11 +77,6 @@ const messages = {
     brandHeadline: "One account for the entire QTS ecosystem",
     brandDescription:
       "Reach unit administration and connected applications through a single secure sign-in session.",
-    brandHighlights: [
-      "Single sign-in across connected QTS apps",
-      "Account protection with two-step verification",
-      "Clean isolation for each company unit"
-    ],
     platformWorkspaceLabel: "QTS Central System",
     signingIntoUnit: "Signing in to",
     realmLabel: "Unit",
