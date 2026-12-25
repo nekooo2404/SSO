@@ -5,7 +5,6 @@ import type { NavKey } from "../App";
 import {
   AlertMarkIcon,
   ArrowRightIcon,
-  CheckMarkIcon,
   RefreshArrowsIcon
 } from "../components/Icons";
 import { messages, type Locale } from "../i18n/messages";
@@ -77,25 +76,19 @@ export function DashboardPage({ locale, onNavigate }: DashboardPageProps) {
         </div>
       ) : summary ? (
         <div className="space-y-8">
-          {/* Primary moment: calm left-accent operational status strip */}
-          <section
-            aria-label={m.dashboard.attentionHeading}
-            className={`ws-status-strip ${
-              hasUrgentQueue ? "ws-status-strip-warning" : "ws-status-strip-success"
-            }`}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-4">
-              <div className="flex items-start gap-3">
-                {hasUrgentQueue ? (
+          {/* Show status strip only when there is a pending approval or sync error */}
+          {hasUrgentQueue && (
+            <section
+              aria-label={m.dashboard.attentionHeading}
+              className="ws-status-strip ws-status-strip-warning"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div className="flex items-start gap-3">
                   <AlertMarkIcon className="mt-0.5 h-5 w-5 shrink-0" />
-                ) : (
-                  <CheckMarkIcon className="mt-0.5 h-5 w-5 shrink-0" />
-                )}
-                <div>
-                  <h2 className="m-0 text-sm font-semibold text-[var(--text-primary)]">
-                    {m.dashboard.attentionHeading}
-                  </h2>
-                  {hasUrgentQueue ? (
+                  <div>
+                    <h2 className="m-0 text-sm font-semibold text-[var(--text-primary)]">
+                      {m.dashboard.attentionHeading}
+                    </h2>
                     <div className="mt-1.5 flex flex-wrap items-baseline gap-x-5 gap-y-1 text-xs tabular-nums">
                       <span>
                         {m.dashboard.pendingApprovalsCard}:{" "}
@@ -110,40 +103,38 @@ export function DashboardPage({ locale, onNavigate }: DashboardPageProps) {
                         <strong className="font-semibold">{summary.dlqDeliveries}</strong>
                       </span>
                     </div>
-                  ) : (
-                    <p className="mt-1 mb-0 text-xs">{m.dashboard.attentionClear}</p>
-                  )}
+                  </div>
                 </div>
-              </div>
 
-              {onNavigate && (
-                <div className="flex flex-wrap items-center gap-2">
-                  {summary.pendingApprovals > 0 && (
-                    <button
-                      type="button"
-                      data-testid="dashboard-goto-approvals"
-                      onClick={() => onNavigate("approvals")}
-                      className="wm-btn-primary h-8 px-3 text-xs"
-                    >
-                      {m.dashboard.openApprovalsAction}
-                      <ArrowRightIcon className="h-3.5 w-3.5" />
-                    </button>
-                  )}
-                  {(summary.failedOutboxEvents > 0 || summary.dlqDeliveries > 0) && (
-                    <button
-                      type="button"
-                      data-testid="dashboard-goto-audit"
-                      onClick={() => onNavigate("audit")}
-                      className="wm-btn-secondary h-8 px-3 text-xs"
-                    >
-                      {m.dashboard.openAuditAction}
-                      <ArrowRightIcon className="h-3.5 w-3.5" />
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
-          </section>
+                {onNavigate && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    {summary.pendingApprovals > 0 && (
+                      <button
+                        type="button"
+                        data-testid="dashboard-goto-approvals"
+                        onClick={() => onNavigate("approvals")}
+                        className="wm-btn-primary h-8 px-3 text-xs"
+                      >
+                        {m.dashboard.openApprovalsAction}
+                        <ArrowRightIcon className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                    {(summary.failedOutboxEvents > 0 || summary.dlqDeliveries > 0) && (
+                      <button
+                        type="button"
+                        data-testid="dashboard-goto-audit"
+                        onClick={() => onNavigate("audit")}
+                        className="wm-btn-secondary h-8 px-3 text-xs"
+                      >
+                        {m.dashboard.openAuditAction}
+                        <ArrowRightIcon className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            </section>
+          )}
 
           {/* Hairline-divided unified metric ledger instead of 4 identical floating cards */}
           <section className="ws-ledger grid grid-cols-1 divide-y divide-[var(--border-subtle)] sm:grid-cols-2 lg:grid-cols-4 lg:divide-y-0 lg:divide-x">
