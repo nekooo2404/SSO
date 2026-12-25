@@ -14,8 +14,6 @@ import type {
   FinalizeDecommissionResponse,
   FinalizeOffboardResponse,
   FinalizeUserDeleteResponse,
-  HrmIdentityEventRequest,
-  HrmSyncResult,
   IpChangeRequest,
   OffboardRequest,
   OutboxEventResponse,
@@ -417,21 +415,6 @@ class AdminApiClient {
       `/api/v1/admin/outbox/${encodeURIComponent(eventId)}/retry`,
       { method: "POST" }
     );
-  }
-
-  simulateHrmEvent(
-    req: HrmIdentityEventRequest,
-    idempotencyKey?: string
-  ): Promise<HrmSyncResult> {
-    const headers: Record<string, string> = {};
-    if (idempotencyKey && idempotencyKey.trim() !== "") {
-      headers["Idempotency-Key"] = idempotencyKey.trim();
-    }
-    return this.request<HrmSyncResult>("/api/v1/admin/dev/hrm-simulate", {
-      method: "POST",
-      headers,
-      body: JSON.stringify(req)
-    });
   }
 }
 

@@ -17,7 +17,6 @@ import { App } from "../App";
 import { ApprovalsPage } from "../pages/ApprovalsPage";
 import { AppsPage } from "../pages/AppsPage";
 import { AuditDlqPage } from "../pages/AuditDlqPage";
-import { HrmSimulatorPage } from "../pages/HrmSimulatorPage";
 import { TenantsPage } from "../pages/TenantsPage";
 import { UsersPage } from "../pages/UsersPage";
 
@@ -458,7 +457,7 @@ describe("Custom Admin Portal", () => {
     });
   });
 
-  it("AuditDlqPage allows retrying FAILED outbox events and HrmSimulatorPage posts to dev hrm-simulate endpoint", async () => {
+  it("AuditDlqPage allows retrying FAILED outbox events", async () => {
     const sampleLogs: AuditLogResponse[] = [
       {
         id: "66666666-6666-6666-6666-666666666601",
@@ -518,28 +517,12 @@ describe("Custom Admin Portal", () => {
       if (url.includes("/api/v1/admin/outbox")) {
         return Promise.resolve(jsonResponse(sampleOutbox));
       }
-      if (url.includes("/api/v1/admin/dev/hrm-simulate") && init?.method === "POST") {
-        return Promise.resolve(
-          jsonResponse({
-            outcome: "PROCESSED",
-            operationId: "sim-op-1",
-            identityId: "22222222-2222-2222-2222-222222222299",
-            tenantId: TENANT_ID,
-            employeeCode: "NV9999",
-            issuer: "https://sso.company.vn/realms/acme-vn",
-            subject: "sub-9999",
-            status: "ACTIVE",
-            sourceVersion: 1,
-            outboxEventId: "evt-sim-1"
-          })
-        );
-      }
       return Promise.resolve(jsonResponse([]));
     });
     vi.stubGlobal("fetch", fetchMock);
 
     const user = userEvent.setup();
-    const { unmount } = render(<AuditDlqPage locale="en" />);
+    render(<AuditDlqPage locale="en" />);
 
     await waitFor(() => {
       expect(screen.getByText("evt-fail-01")).toBeInTheDocument();
@@ -550,19 +533,6 @@ describe("Custom Admin Portal", () => {
       expect(
         fetchMock.mock.calls.some(([url]) => String(url).includes("/api/v1/admin/outbox/evt-fail-01/retry"))
       ).toBe(true);
-    });
-
-    unmount();
-
-    render(<HrmSimulatorPage locale="en" />);
-    await user.clear(screen.getByLabelText(/Tenant Slug/i));
-    await user.type(screen.getByLabelText(/Tenant Slug/i), "acme-vn");
-    await user.clear(screen.getByLabelText(/Employee Code/i));
-    await user.type(screen.getByLabelText(/Employee Code/i), "NV9999");
-    await user.click(screen.getByTestId("hrm-simulate-submit"));
-
-    await waitFor(() => {
-      expect(screen.getByText(/PROCESSED/)).toBeInTheDocument();
     });
   });
 

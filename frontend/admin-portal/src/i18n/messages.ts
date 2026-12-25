@@ -40,7 +40,6 @@ export interface Messages {
     users: string;
     approvals: string;
     auditDlq: string;
-    hrmSimulator: string;
   };
   common: {
     refresh: string;
@@ -230,21 +229,6 @@ export interface Messages {
     statusFilter: string;
     allStatuses: string;
   };
-  hrmSimulator: {
-    title: string;
-    subtitle: string;
-    devWarning: string;
-    tenantSlug: string;
-    employeeCode: string;
-    eventType: string;
-    sourceVersion: string;
-    email: string;
-    firstName: string;
-    lastName: string;
-    idempotencyKey: string;
-    sendEvent: string;
-    resultTitle: string;
-  };
 }
 
 export const messages: Record<Locale, Messages> = {
@@ -291,8 +275,7 @@ export const messages: Record<Locale, Messages> = {
       apps: "Ứng dụng & IP/CIDR",
       users: "Người dùng",
       approvals: "Phê duyệt (4 mắt)",
-      auditDlq: "Nhật ký & Outbox/DLQ",
-      hrmSimulator: "Mô phỏng HRM (Dev)"
+      auditDlq: "Nhật ký & Outbox/DLQ"
     },
     common: {
       refresh: "Làm mới",
@@ -497,22 +480,6 @@ export const messages: Record<Locale, Messages> = {
       retriedSuccess: "Đã đưa sự kiện về hàng đợi PENDING",
       statusFilter: "Trạng thái",
       allStatuses: "Tất cả"
-    },
-    hrmSimulator: {
-      title: "Mô phỏng Sự kiện HRM (Dev Only)",
-      subtitle: "Gửi sự kiện vòng đời nhân sự vào Management API để kiểm thử đồng bộ định danh và Outbox.",
-      devWarning:
-        "Chỉ khả dụng trong profile phát triển (dev). Môi trường production chỉ nhận sự kiện ký HMAC trực tiếp từ HRM.",
-      tenantSlug: "Tenant Slug",
-      employeeCode: "Mã nhân sự (Employee Code)",
-      eventType: "Loại sự kiện HRM",
-      sourceVersion: "Source Version",
-      email: "Email",
-      firstName: "Tên (First Name)",
-      lastName: "Họ (Last Name)",
-      idempotencyKey: "Idempotency-Key (tuỳ chọn)",
-      sendEvent: "Gửi sự kiện mô phỏng",
-      resultTitle: "Kết quả đồng bộ HRM"
     }
   },
   en: {
@@ -558,8 +525,7 @@ export const messages: Record<Locale, Messages> = {
       apps: "Apps & IP/CIDR",
       users: "Users",
       approvals: "Approvals (4-Eyes)",
-      auditDlq: "Audit & Outbox/DLQ",
-      hrmSimulator: "HRM Simulator (Dev)"
+      auditDlq: "Audit & Outbox/DLQ"
     },
     common: {
       refresh: "Refresh",
@@ -764,22 +730,6 @@ export const messages: Record<Locale, Messages> = {
       retriedSuccess: "Outbox event reset to PENDING",
       statusFilter: "Status",
       allStatuses: "All"
-    },
-    hrmSimulator: {
-      title: "HRM Event Simulator (Dev Only)",
-      subtitle: "Dispatch synthetic HRM identity lifecycle events to test sync & outbox fan-out.",
-      devWarning:
-        "Available only in the dev Spring profile. Production accepts HMAC-signed HRM webhooks directly.",
-      tenantSlug: "Tenant Slug",
-      employeeCode: "Employee Code",
-      eventType: "HRM Event Type",
-      sourceVersion: "Source Version",
-      email: "Email",
-      firstName: "First Name",
-      lastName: "Last Name",
-      idempotencyKey: "Idempotency-Key (optional)",
-      sendEvent: "Send Simulated Event",
-      resultTitle: "HRM Sync Result"
     }
   }
 };

@@ -27,13 +27,6 @@ export type IdentitySource = "HRM" | "LOCAL" | "AD_LDAP";
 
 export type IdentityStatus = "ACTIVE" | "DISABLED" | "DELETING" | "DELETED";
 
-export type HrmEventType =
-  | "USER_CREATED"
-  | "USER_UPDATED"
-  | "USER_DISABLED"
-  | "USER_ENABLED"
-  | "USER_DELETED";
-
 export type ActionType =
   | "TENANT_CREATE"
   | "TENANT_DELETE"
@@ -358,28 +351,4 @@ export interface OutboxEventResponse {
   createdAt: string;
   updatedAt: string;
   deliveries: DeliveryResponse[];
-}
-
-export interface HrmIdentityEventRequest {
-  operationId?: string;
-  tenantSlug: string;
-  employeeCode: string;
-  sourceVersion: number;
-  eventType: HrmEventType;
-  email?: string;
-  firstName?: string;
-  lastName?: string;
-}
-
-export interface HrmSyncResult {
-  outcome: string;
-  operationId: string;
-  identityId: string | null;
-  tenantId: string;
-  employeeCode: string;
-  issuer: string | null;
-  subject: string | null;
-  status: IdentityStatus | null;
-  sourceVersion: number;
-  outboxEventId: string | null;
 }

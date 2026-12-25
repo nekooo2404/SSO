@@ -88,16 +88,6 @@ export function LedgerScrollIcon(props: IconProps) {
   );
 }
 
-export function SimulatorFlaskIcon(props: IconProps) {
-  return (
-    <BaseIcon {...props}>
-      <path d="M9.5 3.5h5" />
-      <path d="M10.5 3.5v5.2L5.8 17.5a2 2 0 0 0 1.8 2.9h8.8a2 2 0 0 0 1.8-2.9l-4.7-8.8V3.5" />
-      <path d="M8.2 14.5h7.6" />
-    </BaseIcon>
-  );
-}
-
 export function MenuLinesIcon(props: IconProps) {
   return (
     <BaseIcon {...props}>

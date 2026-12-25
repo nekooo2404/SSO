@@ -13,15 +13,13 @@ import {
   LogoutDoorIcon,
   MenuLinesIcon,
   OverviewIcon,
-  ShieldMarkIcon,
-  SimulatorFlaskIcon
+  ShieldMarkIcon
 } from "./components/Icons";
 import { messages, type Locale } from "./i18n/messages";
 import { ApprovalsPage } from "./pages/ApprovalsPage";
 import { AppsPage } from "./pages/AppsPage";
 import { AuditDlqPage } from "./pages/AuditDlqPage";
 import { DashboardPage } from "./pages/DashboardPage";
-import { HrmSimulatorPage } from "./pages/HrmSimulatorPage";
 import { TenantsPage } from "./pages/TenantsPage";
 import { UsersPage } from "./pages/UsersPage";
 
@@ -31,8 +29,7 @@ export type NavKey =
   | "apps"
   | "users"
   | "approvals"
-  | "audit"
-  | "hrm-simulator";
+  | "audit";
 
 const VALID_NAV_KEYS: readonly NavKey[] = [
   "dashboard",
@@ -40,8 +37,7 @@ const VALID_NAV_KEYS: readonly NavKey[] = [
   "apps",
   "users",
   "approvals",
-  "audit",
-  "hrm-simulator"
+  "audit"
 ];
 
 type SessionStatus = "loading" | "authenticated" | "unauthenticated" | "error";
@@ -214,8 +210,7 @@ export function App() {
       id: "governance",
       heading: m.app.navGovernanceGroup,
       items: [
-        { key: "audit", label: m.nav.auditDlq, icon: LedgerScrollIcon },
-        { key: "hrm-simulator", label: m.nav.hrmSimulator, icon: SimulatorFlaskIcon }
+        { key: "audit", label: m.nav.auditDlq, icon: LedgerScrollIcon }
       ]
     }
   ];
@@ -529,7 +524,6 @@ export function App() {
             <ApprovalsPage locale={locale} currentUser={currentUser} />
           )}
           {activeNav === "audit" && <AuditDlqPage locale={locale} />}
-          {activeNav === "hrm-simulator" && <HrmSimulatorPage locale={locale} />}
         </main>
       </div>
     </div>

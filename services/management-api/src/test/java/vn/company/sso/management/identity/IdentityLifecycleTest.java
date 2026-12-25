@@ -757,9 +757,6 @@ class IdentityLifecycleTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.outcome").value("PROCESSED"))
                 .andExpect(jsonPath("$.subject").value(hrmKcSub));
-
-        // DevHrmSimulatorController MUST NOT be active outside @Profile("dev")
-        assertThat(applicationContext.getBeansOfType(DevHrmSimulatorController.class)).isEmpty();
     }
 
     @Test
