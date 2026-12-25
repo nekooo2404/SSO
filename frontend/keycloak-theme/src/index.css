@@ -52,8 +52,8 @@
   --text-muted: #64748b;
 
   --brand-navy: #091423;
-  --accent-primary: #3b82f6;
-  --accent-primary-hover: #2563eb;
+  --accent-primary: #2563eb;
+  --accent-primary-hover: #1d4ed8;
   --focus-ring: #60a5fa;
   --focus-ring-soft: rgba(59, 130, 246, 0.25);
 
@@ -350,7 +350,6 @@ h2 {
 .auth-focal-card {
   background-color: #ffffff;
   border: 1px solid #d8e2ef;
-  border-top: 3px solid var(--accent-primary);
   border-radius: 14px;
   box-shadow:
     0 20px 44px -16px rgba(15, 23, 42, 0.12),
@@ -360,7 +359,6 @@ h2 {
 [data-theme="dark"] .auth-focal-card {
   background-color: #131e31;
   border-color: rgba(148, 163, 184, 0.18);
-  border-top: 3px solid var(--accent-primary);
   box-shadow:
     0 24px 52px -12px rgba(0, 0, 0, 0.55),
     0 6px 18px -4px rgba(0, 0, 0, 0.35);

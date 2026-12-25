@@ -71,8 +71,8 @@
   --text-body: #e2e8f0;
   --text-secondary: #94a3b8;
   --text-muted: #7b8ca3;
-  --accent-primary: #3b82f6;
-  --accent-primary-hover: #60a5fa;
+  --accent-primary: #2563eb;
+  --accent-primary-hover: #1d4ed8;
   --accent-soft-bg: rgba(59, 130, 246, 0.14);
   --accent-soft-border: rgba(96, 165, 250, 0.3);
   --accent-soft-text: #93c5fd;
@@ -241,7 +241,6 @@ select {
 .auth-focal-card {
   background-color: #ffffff;
   border: 1px solid #d8e2ef;
-  border-top: 3px solid var(--accent-primary);
   border-radius: 14px;
   box-shadow:
     0 20px 44px -16px rgba(15, 23, 42, 0.12),
@@ -251,18 +250,9 @@ select {
 [data-theme="dark"] .auth-focal-card {
   background-color: #131e31;
   border-color: rgba(148, 163, 184, 0.18);
-  border-top: 3px solid var(--accent-primary);
   box-shadow:
     0 24px 52px -12px rgba(0, 0, 0, 0.55),
     0 6px 18px -4px rgba(0, 0, 0, 0.35);
-}
-
-.auth-cta-primary {
-  box-shadow: 0 8px 20px -6px rgba(29, 78, 216, 0.42);
-}
-
-.auth-cta-primary:hover:not(:disabled) {
-  box-shadow: 0 10px 24px -6px rgba(29, 78, 216, 0.52);
 }
 
 /* Authenticated Workspace Shell: Persistent QTS Midnight rail + calm flat plane */
@@ -397,26 +387,21 @@ select {
 }
 
 .ws-status-strip {
-  border-radius: 8px;
+  border-radius: 10px;
   border: 1px solid var(--border-subtle);
-  border-left-width: 4px;
   background-color: var(--surface-card);
   padding: 1rem 1.25rem;
 }
 
 .ws-status-strip-warning {
-  border-left-color: var(--sem-amber-dot);
   background-color: var(--sem-amber-bg);
   border-color: var(--sem-amber-border);
-  border-left-width: 4px;
   color: var(--sem-amber-text);
 }
 
 .ws-status-strip-success {
-  border-left-color: var(--sem-green-dot);
   background-color: var(--sem-green-bg);
   border-color: var(--sem-green-border);
-  border-left-width: 4px;
   color: var(--sem-green-text);
 }
 

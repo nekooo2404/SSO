@@ -454,7 +454,7 @@ export function App() {
                 <button
                   type="submit"
                   data-testid="login-platform-btn"
-                  className="wm-btn-primary auth-cta-primary h-12 w-full text-base font-semibold"
+                  className="wm-btn-primary h-12 w-full text-base font-semibold"
                 >
                   {hasCompanyId ? m.app.loginContinueWithCompany : m.app.loginPrimaryButton}
                 </button>
