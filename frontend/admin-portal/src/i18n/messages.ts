@@ -21,6 +21,7 @@ export interface Messages {
     loginSubtitle: string;
     loginBrandHeadline: string;
     loginBrandDescription: string;
+    loginBrandHighlights: readonly [string, string, string];
     loginCompanyIdLabel: string;
     loginCompanyIdPlaceholder: string;
     loginCompanyIdRemembered: string;
@@ -266,6 +267,11 @@ export const messages: Record<Locale, Messages> = {
       loginBrandHeadline: "Một tài khoản cho toàn bộ hệ sinh thái QTS",
       loginBrandDescription:
         "Truy cập tập trung vào quản trị đơn vị và các ứng dụng nội bộ bằng phiên đăng nhập an toàn, đồng nhất.",
+      loginBrandHighlights: [
+        "Đăng nhập một lần cho các ứng dụng nội bộ",
+        "Bảo vệ tài khoản bằng xác thực 2 bước",
+        "Phân tách dữ liệu rõ ràng theo từng đơn vị"
+      ],
       loginCompanyIdLabel: "ID công ty",
       loginCompanyIdPlaceholder: "Ví dụ: dv-1001",
       loginCompanyIdRemembered: "Đã điền sẵn từ lần đăng nhập trước.",
@@ -524,6 +530,11 @@ export const messages: Record<Locale, Messages> = {
       loginBrandHeadline: "One account for the entire QTS ecosystem",
       loginBrandDescription:
         "Reach unit administration and connected applications through a single secure sign-in session.",
+      loginBrandHighlights: [
+        "Single sign-in across connected QTS apps",
+        "Account protection with two-step verification",
+        "Clean isolation for each company unit"
+      ],
       loginCompanyIdLabel: "Company ID",
       loginCompanyIdPlaceholder: "e.g. dv-1001",
       loginCompanyIdRemembered: "Filled automatically from your last sign-in.",

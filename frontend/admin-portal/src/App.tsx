@@ -316,26 +316,55 @@ export function App() {
     return (
       <div className="auth-shell">
         <aside className="auth-brand-panel" aria-label={m.app.brandTitle}>
-          <div className="auth-brand-content flex items-center gap-2.5">
-            <QtsBrandMark size={34} />
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 420 820"
+            preserveAspectRatio="xMidYMid slice"
+            fill="none"
+            className="auth-brand-arcs"
+          >
+            <circle cx="380" cy="720" r="320" stroke="currentColor" strokeWidth="1" />
+            <circle cx="380" cy="720" r="220" stroke="currentColor" strokeWidth="1" />
+            <circle cx="380" cy="720" r="120" stroke="currentColor" strokeWidth="1" />
+            <path
+              d="M-40 180C90 120 210 155 310 260C365 318 405 385 440 460"
+              stroke="currentColor"
+              strokeWidth="1"
+            />
+          </svg>
+
+          <div className="auth-brand-content flex items-center gap-3">
+            <QtsBrandMark size={36} />
             <div className="min-w-0">
               <div className="text-sm font-semibold leading-tight tracking-tight text-[var(--text-primary)]">
                 {m.app.brandTitle}
               </div>
-              <div className="text-xs text-[var(--text-muted)]">{m.app.brandSubtitle}</div>
+              <div className="text-xs text-[var(--text-secondary)]">{m.app.brandSubtitle}</div>
             </div>
           </div>
 
-          <div className="auth-brand-content hidden lg:block max-w-[32ch] my-auto py-10">
-            <h2 className="m-0 text-lg font-medium leading-snug tracking-[-0.015em] text-[var(--text-secondary)] [text-wrap:balance]">
+          <div className="auth-brand-content hidden lg:block max-w-[34ch] my-auto py-10">
+            <div className="mb-5 h-0.5 w-9 rounded-full bg-[var(--accent-primary)]/40" aria-hidden="true" />
+            <h2 className="m-0 text-[1.375rem] font-medium leading-[1.35] tracking-[-0.02em] text-[var(--text-primary)] [text-wrap:balance]">
               {m.app.loginBrandHeadline}
             </h2>
-            <p className="mt-3 mb-0 text-xs leading-relaxed text-[var(--text-muted)]">
+            <p className="mt-3.5 mb-0 text-[0.84375rem] leading-relaxed text-[var(--text-secondary)]">
               {m.app.loginBrandDescription}
             </p>
+            <ul className="mt-7 mb-0 list-none space-y-3 p-0">
+              {m.app.loginBrandHighlights.map((item) => (
+                <li
+                  key={item}
+                  className="flex items-start gap-2.5 text-[0.8125rem] leading-snug text-[var(--text-secondary)]"
+                >
+                  <CheckMarkIcon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--accent-primary)] opacity-80" />
+                  <span>{item}</span>
+                </li>
+              ))}
+            </ul>
           </div>
 
-          <div className="auth-brand-content hidden lg:block text-xs text-[var(--text-muted)]">
+          <div className="auth-brand-content hidden lg:block text-xs text-[var(--text-secondary)]">
             {m.app.loginFooterHint}
           </div>
         </aside>

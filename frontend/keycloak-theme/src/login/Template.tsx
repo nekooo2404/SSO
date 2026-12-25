@@ -89,7 +89,24 @@ export function Template({
   return (
     <div className="auth-shell">
       <aside className="auth-brand-panel" aria-label={t.brandName}>
-        <div className="auth-brand-content flex items-center gap-2.5">
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 420 820"
+          preserveAspectRatio="xMidYMid slice"
+          fill="none"
+          className="auth-brand-arcs"
+        >
+          <circle cx="380" cy="720" r="320" stroke="currentColor" strokeWidth="1" />
+          <circle cx="380" cy="720" r="220" stroke="currentColor" strokeWidth="1" />
+          <circle cx="380" cy="720" r="120" stroke="currentColor" strokeWidth="1" />
+          <path
+            d="M-40 180C90 120 210 155 310 260C365 318 405 385 440 460"
+            stroke="currentColor"
+            strokeWidth="1"
+          />
+        </svg>
+
+        <div className="auth-brand-content flex items-center gap-3">
           <div className="flex h-9 w-9 shrink-0 items-center justify-center">
             {!logoFailed ? (
               <img
@@ -108,23 +125,48 @@ export function Template({
             <div className="truncate text-sm font-semibold leading-tight tracking-tight text-[var(--text-primary)]">
               {t.brandName}
             </div>
-            <div className="truncate text-xs text-[var(--text-muted)]">{realmLabel}</div>
+            <div className="truncate text-xs text-[var(--text-secondary)]">{realmLabel}</div>
           </div>
         </div>
 
-        <div className="auth-brand-content hidden lg:block max-w-[32ch] my-auto py-10">
-          <p className="m-0 mb-2 text-xs font-medium text-[var(--accent-primary)]">
+        <div className="auth-brand-content hidden lg:block max-w-[34ch] my-auto py-10">
+          <p className="m-0 mb-3 text-xs font-medium text-[var(--accent-primary)]">
             {t.signingIntoUnit}: {realmLabel}
           </p>
-          <h2 className="m-0 text-lg font-medium leading-snug tracking-[-0.015em] text-[var(--text-secondary)] [text-wrap:balance]">
+          <div className="mb-5 h-0.5 w-9 rounded-full bg-[var(--accent-primary)]/40" aria-hidden="true" />
+          <h2 className="m-0 text-[1.375rem] font-medium leading-[1.35] tracking-[-0.02em] text-[var(--text-primary)] [text-wrap:balance]">
             {t.brandHeadline}
           </h2>
-          <p className="mt-3 mb-0 text-xs leading-relaxed text-[var(--text-muted)]">
+          <p className="mt-3.5 mb-0 text-[0.84375rem] leading-relaxed text-[var(--text-secondary)]">
             {t.brandDescription}
           </p>
+          <ul className="mt-7 mb-0 list-none space-y-3 p-0">
+            {t.brandHighlights.map((item) => (
+              <li
+                key={item}
+                className="flex items-start gap-2.5 text-[0.8125rem] leading-snug text-[var(--text-secondary)]"
+              >
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                  className="mt-0.5 shrink-0 text-[var(--accent-primary)] opacity-80"
+                >
+                  <path d="M20 6 9 17l-5-5" />
+                </svg>
+                <span>{item}</span>
+              </li>
+            ))}
+          </ul>
         </div>
 
-        <div className="auth-brand-content hidden lg:block text-xs text-[var(--text-muted)]">
+        <div className="auth-brand-content hidden lg:block text-xs text-[var(--text-secondary)]">
           {t.footerNotice}
         </div>
       </aside>
