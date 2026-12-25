@@ -283,17 +283,19 @@ export function App() {
             <div className="flex items-center gap-2.5 px-2">
               <QtsBrandMark size={34} />
               <div className="min-w-0">
-                <div className="truncate text-sm font-semibold leading-tight text-white">
+                <div className="truncate text-sm font-semibold leading-tight text-[var(--text-primary)]">
                   {m.app.brandTitle}
                 </div>
-                <div className="truncate text-xs text-[#94a3b8]">{m.app.brandSubtitle}</div>
+                <div className="truncate text-xs text-[var(--text-secondary)]">
+                  {m.app.brandSubtitle}
+                </div>
               </div>
             </div>
-            <div className="space-y-2 px-2 opacity-25">
-              <div className="h-8 rounded-md bg-white/30" />
-              <div className="h-8 rounded-md bg-white/20" />
-              <div className="h-8 rounded-md bg-white/20" />
-              <div className="h-8 w-4/5 rounded-md bg-white/20" />
+            <div className="space-y-2 px-2">
+              <div className="wm-skeleton h-8 w-full" />
+              <div className="wm-skeleton h-8 w-full" />
+              <div className="wm-skeleton h-8 w-full" />
+              <div className="wm-skeleton h-8 w-4/5" />
             </div>
           </div>
         </aside>
@@ -475,10 +477,10 @@ export function App() {
         <div className="flex min-w-0 items-center gap-2.5">
           <QtsBrandMark size={28} />
           <div className="min-w-0">
-            <div className="truncate text-sm font-semibold leading-tight text-white">
+            <div className="truncate text-sm font-semibold leading-tight text-[var(--text-primary)]">
               {m.app.brandTitle}
             </div>
-            <div className="truncate text-[11px] text-[#94a3b8]">
+            <div className="truncate text-[11px] text-[var(--text-secondary)]">
               {currentUser?.global ? m.app.globalScope : m.app.tenantScope}
             </div>
           </div>
@@ -494,16 +496,16 @@ export function App() {
         </button>
       </header>
 
-      {/* Persistent QTS Midnight Navigation Rail */}
+      {/* Theme-Adaptive Navigation Rail */}
       <aside className={`ws-rail ${mobileNavOpen ? "flex" : "hidden"} lg:flex`}>
         <div className="flex flex-col flex-1 overflow-y-auto px-3 py-5">
           <div className="mb-6 hidden lg:flex items-center gap-2.5 px-2">
             <QtsBrandMark size={34} />
             <div className="min-w-0">
-              <div className="truncate text-sm font-semibold leading-tight tracking-tight text-white">
+              <div className="truncate text-sm font-semibold leading-tight tracking-tight text-[var(--text-primary)]">
                 {m.app.brandTitle}
               </div>
-              <div className="truncate text-xs text-[#94a3b8]">
+              <div className="truncate text-xs text-[var(--text-secondary)]">
                 {currentUser?.global ? m.app.globalScope : m.app.tenantScope}
               </div>
             </div>
@@ -512,7 +514,7 @@ export function App() {
           <nav aria-label="Primary navigation" className="space-y-6">
             {navGroups.map((group) => (
               <div key={group.id} className="space-y-1">
-                <div className="px-3 pb-1 text-xs font-medium text-[#64748b]">
+                <div className="px-3 pb-1 text-xs font-medium text-[var(--text-muted)]">
                   {group.heading}
                 </div>
                 <ul className="m-0 list-none space-y-0.5 p-0">
@@ -532,7 +534,7 @@ export function App() {
                         >
                           <Icon
                             className={`h-4 w-4 shrink-0 ${
-                              isActive ? "text-[#60a5fa]" : "text-[#64748b]"
+                              isActive ? "text-[var(--accent-primary)]" : "text-[var(--text-muted)]"
                             }`}
                           />
                           <span className="truncate">{label}</span>
@@ -547,17 +549,17 @@ export function App() {
         </div>
 
         {/* Account & utility controls anchored at rail bottom */}
-        <div className="border-t border-white/10 p-3 space-y-2.5">
+        <div className="border-t border-[var(--border-subtle)] p-3 space-y-2.5">
           {currentUser && (
             <div
               data-testid="session-badge"
-              className="rounded-lg bg-white/[0.04] px-3 py-2.5 text-xs"
+              className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3 py-2.5 text-xs"
             >
-              <div className="flex items-center gap-2 font-medium text-white">
-                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#60a5fa]" aria-hidden="true" />
+              <div className="flex items-center gap-2 font-medium text-[var(--text-primary)]">
+                <span className="wm-dot wm-dot-blue" aria-hidden="true" />
                 <span className="truncate">{roleLabel(currentUser.role, locale)}</span>
               </div>
-              <div className="mt-1 truncate text-[#94a3b8]">
+              <div className="mt-1 truncate text-[var(--text-secondary)]">
                 {currentUser.email ?? currentUser.subject}
               </div>
             </div>
@@ -599,9 +601,9 @@ export function App() {
             type="button"
             data-testid="logout-btn"
             onClick={() => void handleLogout()}
-            className="ws-rail-btn w-full h-9 text-xs text-[#e2e8f0]"
+            className="ws-rail-btn w-full h-9 text-xs text-[var(--text-primary)]"
           >
-            <LogoutDoorIcon className="h-3.5 w-3.5" />
+            <LogoutDoorIcon className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
             <span>{m.app.logout}</span>
           </button>
         </div>

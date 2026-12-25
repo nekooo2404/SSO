@@ -253,9 +253,9 @@ select {
   gap: 0.75rem;
   height: 3.5rem;
   padding: 0 1rem;
-  background-color: #091423;
-  color: #f1f5f9;
-  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+  background-color: var(--surface-shell);
+  color: var(--text-primary);
+  border-bottom: 1px solid var(--border-subtle);
   position: sticky;
   top: 0;
   z-index: 30;
@@ -268,9 +268,9 @@ select {
 }
 
 .ws-rail {
-  background-color: #091423;
-  color: #e2e8f0;
-  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+  background-color: var(--surface-shell);
+  color: var(--text-body);
+  border-bottom: 1px solid var(--border-subtle);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -286,7 +286,7 @@ select {
     position: sticky;
     top: 0;
     border-bottom: 0;
-    border-right: 1px solid rgba(148, 163, 184, 0.12);
+    border-right: 1px solid var(--border-subtle);
   }
 }
 
@@ -300,19 +300,19 @@ select {
   border-radius: 7px;
   padding: 0 0.75rem;
   font-size: 0.875rem;
-  color: #94a3b8;
+  color: var(--text-secondary);
   text-decoration: none;
   transition: background-color 140ms var(--ease-standard), color 140ms var(--ease-standard);
 }
 
 .ws-nav-link:hover {
-  background-color: rgba(148, 163, 184, 0.1);
-  color: #f8fafc;
+  background-color: var(--surface-hover);
+  color: var(--text-primary);
 }
 
 .ws-nav-link[aria-current="page"] {
-  background-color: rgba(59, 130, 246, 0.18);
-  color: #ffffff;
+  background-color: var(--accent-soft-bg);
+  color: var(--accent-soft-text);
   font-weight: 500;
 }
 
@@ -324,7 +324,7 @@ select {
   bottom: 0.4rem;
   width: 3px;
   border-radius: 0 3px 3px 0;
-  background-color: #3b82f6;
+  background-color: var(--accent-primary);
 }
 
 .ws-rail-btn {
@@ -335,9 +335,9 @@ select {
   height: 2rem;
   padding: 0 0.6rem;
   border-radius: 6px;
-  border: 1px solid rgba(148, 163, 184, 0.22);
-  background-color: rgba(15, 23, 42, 0.45);
-  color: #cbd5e1;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--surface-card);
+  color: var(--text-secondary);
   font-size: 0.75rem;
   font-weight: 500;
   cursor: pointer;
@@ -345,9 +345,9 @@ select {
 }
 
 .ws-rail-btn:hover {
-  background-color: rgba(148, 163, 184, 0.16);
-  border-color: rgba(148, 163, 184, 0.38);
-  color: #ffffff;
+  background-color: var(--surface-hover);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
 }
 
 /* Flat architectural surface ledger (replaces stacked identical shadow cards) */
