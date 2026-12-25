@@ -89,48 +89,48 @@ export function Template({
   return (
     <div className="auth-shell">
       <aside className="auth-brand-panel" aria-label={t.brandName}>
-        <div className="auth-brand-content flex items-center gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center">
+        <div className="auth-brand-content flex items-center gap-2.5">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center">
             {!logoFailed ? (
               <img
                 src={qtsLogo}
                 alt="QTS"
-                className="h-10 w-10 object-contain"
+                className="h-9 w-9 object-contain"
                 onError={() => setLogoFailed(true)}
               />
             ) : (
-              <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-[#1d4ed8] text-sm font-semibold text-white">
+              <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#1d4ed8] text-sm font-semibold text-white">
                 Q
               </span>
             )}
           </div>
           <div className="min-w-0">
-            <div className="truncate text-base font-semibold leading-tight tracking-tight text-white">
+            <div className="truncate text-sm font-semibold leading-tight tracking-tight text-[var(--text-primary)]">
               {t.brandName}
             </div>
-            <div className="truncate text-xs text-[#94a3b8]">{realmLabel}</div>
+            <div className="truncate text-xs text-[var(--text-muted)]">{realmLabel}</div>
           </div>
         </div>
 
-        <div className="auth-brand-content hidden lg:block max-w-[40ch] my-auto py-12">
-          <p className="m-0 mb-3 text-sm font-medium text-[#93c5fd]">
+        <div className="auth-brand-content hidden lg:block max-w-[32ch] my-auto py-10">
+          <p className="m-0 mb-2 text-xs font-medium text-[var(--accent-primary)]">
             {t.signingIntoUnit}: {realmLabel}
           </p>
-          <h2 className="m-0 text-[2.125rem] font-semibold leading-[1.18] tracking-[-0.025em] text-white [text-wrap:balance]">
+          <h2 className="m-0 text-lg font-medium leading-snug tracking-[-0.015em] text-[var(--text-secondary)] [text-wrap:balance]">
             {t.brandHeadline}
           </h2>
-          <p className="mt-5 mb-0 text-[0.9375rem] leading-relaxed text-[#cbd5e1]">
+          <p className="mt-3 mb-0 text-xs leading-relaxed text-[var(--text-muted)]">
             {t.brandDescription}
           </p>
         </div>
 
-        <div className="auth-brand-content hidden lg:block text-xs text-[#64748b]">
+        <div className="auth-brand-content hidden lg:block text-xs text-[var(--text-muted)]">
           {t.footerNotice}
         </div>
       </aside>
 
       <div className="auth-action-panel">
-        <div className="flex items-center justify-end gap-2 px-5 pt-5 sm:px-8 sm:pt-6">
+        <div className="flex items-center justify-end gap-2 px-5 pt-5 sm:px-8 sm:pt-6 opacity-80 hover:opacity-100 transition-opacity">
           <button
             type="button"
             data-testid="kc-theme-switcher"
@@ -175,14 +175,14 @@ export function Template({
           </nav>
         </div>
 
-        <main className="flex flex-1 items-center justify-center px-6 py-10 sm:px-10">
-          <div className="sso-enter w-full max-w-[392px]">
+        <main className="flex flex-1 items-center justify-center px-5 py-10 sm:px-10">
+          <div className="sso-enter auth-focal-card w-full max-w-[464px] p-8 sm:p-10">
             <div className="mb-7">
-              <h1 className="m-0 text-[1.75rem] font-semibold leading-tight tracking-[-0.025em] text-[var(--text-primary)]">
+              <h1 className="m-0 text-[2rem] sm:text-[2.25rem] font-semibold leading-[1.12] tracking-[-0.03em] text-[var(--text-primary)]">
                 {title}
               </h1>
               {subtitle && (
-                <p className="mt-2.5 mb-0 text-[0.9375rem] leading-relaxed text-[var(--text-secondary)]">
+                <p className="mt-3 mb-0 text-[0.9375rem] leading-relaxed text-[var(--text-secondary)]">
                   {subtitle}
                 </p>
               )}

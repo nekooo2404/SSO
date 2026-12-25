@@ -316,32 +316,32 @@ export function App() {
     return (
       <div className="auth-shell">
         <aside className="auth-brand-panel" aria-label={m.app.brandTitle}>
-          <div className="auth-brand-content flex items-center gap-3">
-            <QtsBrandMark size={40} />
+          <div className="auth-brand-content flex items-center gap-2.5">
+            <QtsBrandMark size={34} />
             <div className="min-w-0">
-              <div className="text-base font-semibold leading-tight tracking-tight text-white">
+              <div className="text-sm font-semibold leading-tight tracking-tight text-[var(--text-primary)]">
                 {m.app.brandTitle}
               </div>
-              <div className="text-xs text-[#94a3b8]">{m.app.brandSubtitle}</div>
+              <div className="text-xs text-[var(--text-muted)]">{m.app.brandSubtitle}</div>
             </div>
           </div>
 
-          <div className="auth-brand-content hidden lg:block max-w-[40ch] my-auto py-12">
-            <h2 className="m-0 text-[2.125rem] font-semibold leading-[1.18] tracking-[-0.025em] text-white [text-wrap:balance]">
+          <div className="auth-brand-content hidden lg:block max-w-[32ch] my-auto py-10">
+            <h2 className="m-0 text-lg font-medium leading-snug tracking-[-0.015em] text-[var(--text-secondary)] [text-wrap:balance]">
               {m.app.loginBrandHeadline}
             </h2>
-            <p className="mt-5 mb-0 text-[0.9375rem] leading-relaxed text-[#cbd5e1]">
+            <p className="mt-3 mb-0 text-xs leading-relaxed text-[var(--text-muted)]">
               {m.app.loginBrandDescription}
             </p>
           </div>
 
-          <div className="auth-brand-content hidden lg:block text-xs text-[#64748b]">
+          <div className="auth-brand-content hidden lg:block text-xs text-[var(--text-muted)]">
             {m.app.loginFooterHint}
           </div>
         </aside>
 
         <div className="auth-action-panel">
-          <div className="flex items-center justify-end gap-2 px-5 pt-5 sm:px-8 sm:pt-6">
+          <div className="flex items-center justify-end gap-2 px-5 pt-5 sm:px-8 sm:pt-6 opacity-80 hover:opacity-100 transition-opacity">
             <button
               type="button"
               data-testid="theme-switcher"
@@ -373,15 +373,15 @@ export function App() {
             </button>
           </div>
 
-          <main className="flex flex-1 items-center justify-center px-6 py-10 sm:px-10">
+          <main className="flex flex-1 items-center justify-center px-5 py-10 sm:px-10">
             <section
               data-testid="login-view"
-              className="wm-enter w-full max-w-[392px]"
+              className="wm-enter auth-focal-card w-full max-w-[464px] p-8 sm:p-10"
             >
-              <h1 className="m-0 text-[1.75rem] font-semibold leading-tight tracking-[-0.025em] text-[var(--text-primary)] [text-wrap:balance]">
+              <h1 className="m-0 text-[2rem] sm:text-[2.25rem] font-semibold leading-[1.12] tracking-[-0.03em] text-[var(--text-primary)] [text-wrap:balance]">
                 {m.app.loginTitle}
               </h1>
-              <p className="mt-2.5 mb-0 text-[0.9375rem] leading-relaxed text-[var(--text-secondary)]">
+              <p className="mt-3 mb-0 text-[0.9375rem] leading-relaxed text-[var(--text-secondary)]">
                 {m.app.loginSubtitle}
               </p>
 
@@ -442,7 +442,7 @@ export function App() {
                     spellCheck={false}
                     enterKeyHint="go"
                     placeholder={m.app.loginCompanyIdPlaceholder}
-                    className="wm-input h-11 px-3.5 text-[0.9375rem] font-mono"
+                    className="wm-input h-12 px-4 text-base font-mono"
                   />
                   {wasRemembered && hasCompanyId && (
                     <p className="mt-2 mb-0 text-xs leading-relaxed text-[var(--text-muted)]">
@@ -454,13 +454,13 @@ export function App() {
                 <button
                   type="submit"
                   data-testid="login-platform-btn"
-                  className="wm-btn-primary h-11 w-full text-[0.9375rem]"
+                  className="wm-btn-primary auth-cta-primary h-12 w-full text-base font-semibold"
                 >
                   {hasCompanyId ? m.app.loginContinueWithCompany : m.app.loginPrimaryButton}
                 </button>
               </form>
 
-              <p className="mt-6 mb-0 border-t border-[var(--border-subtle)] pt-5 text-xs leading-relaxed text-[var(--text-secondary)]">
+              <p className="mt-7 mb-0 border-t border-[var(--border-subtle)] pt-5 text-xs leading-relaxed text-[var(--text-secondary)]">
                 {m.app.loginAdminFallbackHint}
               </p>
             </section>
