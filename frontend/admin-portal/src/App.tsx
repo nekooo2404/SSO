@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { ApiError, apiClient } from "./api/client";
-import type { AdminMeResponse, PublicTenantOption } from "./api/types";
+import type { AdminMeResponse } from "./api/types";
 import {
   AlertMarkIcon,
   AppGridIcon,
@@ -47,6 +47,35 @@ const VALID_NAV_KEYS: readonly NavKey[] = [
 type SessionStatus = "loading" | "authenticated" | "unauthenticated" | "error";
 type ThemeMode = "light" | "dark";
 
+export const REMEMBERED_COMPANY_ID_KEY = "qts_sso_company_id";
+
+function readRememberedCompanyId(): string {
+  if (typeof window === "undefined") {
+    return "";
+  }
+  try {
+    return (window.localStorage.getItem(REMEMBERED_COMPANY_ID_KEY) ?? "").trim();
+  } catch {
+    return "";
+  }
+}
+
+function saveRememberedCompanyId(value: string): void {
+  if (typeof window === "undefined") {
+    return;
+  }
+  const normalized = value.trim();
+  try {
+    if (normalized && normalized.toLowerCase() !== "platform") {
+      window.localStorage.setItem(REMEMBERED_COMPANY_ID_KEY, normalized);
+    } else {
+      window.localStorage.removeItem(REMEMBERED_COMPANY_ID_KEY);
+    }
+  } catch {
+    // Ignore storage quota or private-mode restrictions
+  }
+}
+
 export function extractRealmSlugFromIssuer(issuer?: string | null): string {
   if (!issuer) {
     return "platform";
@@ -73,8 +102,8 @@ export function App() {
   const [sessionError, setSessionError] = useState<string | null>(null);
   const [stepUpMaxAge, setStepUpMaxAge] = useState<number | null>(null);
 
-  const [publicTenants, setPublicTenants] = useState<PublicTenantOption[]>([]);
-  const [selectedWorkspace, setSelectedWorkspace] = useState("platform");
+  const [companyId, setCompanyId] = useState<string>(() => readRememberedCompanyId());
+  const [wasRemembered, setWasRemembered] = useState<boolean>(() => readRememberedCompanyId() !== "");
 
   const [authErrorFromUrl] = useState(() => {
     if (typeof window === "undefined") {
@@ -142,6 +171,12 @@ export function App() {
           setCurrentUser(me);
           setSessionStatus("authenticated");
           setSessionError(null);
+          const authenticatedRealm = extractRealmSlugFromIssuer(me.issuer);
+          if (authenticatedRealm && authenticatedRealm !== "platform") {
+            saveRememberedCompanyId(authenticatedRealm);
+            setCompanyId(authenticatedRealm);
+            setWasRemembered(true);
+          }
         }
       })
       .catch((err) => {
@@ -162,26 +197,6 @@ export function App() {
     };
   }, []);
 
-  useEffect(() => {
-    if (sessionStatus !== "unauthenticated") {
-      return;
-    }
-    let active = true;
-    apiClient
-      .listPublicTenants()
-      .then((list) => {
-        if (active && Array.isArray(list)) {
-          setPublicTenants(list);
-        }
-      })
-      .catch(() => {
-        // Optional workspace selector falls back to central QTS login
-      });
-    return () => {
-      active = false;
-    };
-  }, [sessionStatus]);
-
   function navigateTo(url: string) {
     if (typeof window !== "undefined") {
       window.location.assign(url);
@@ -196,9 +211,18 @@ export function App() {
 
   function handleUnifiedLogin(e: FormEvent) {
     e.preventDefault();
-    const target = selectedWorkspace || "platform";
+    const normalized = companyId.trim();
+    saveRememberedCompanyId(normalized);
+    setWasRemembered(normalized !== "" && normalized.toLowerCase() !== "platform");
+    const target = normalized || "platform";
     const promptSuffix = loggedOutFromUrl ? "?prompt=login" : "";
     navigateTo(`/oauth2/authorization/${encodeURIComponent(target)}${promptSuffix}`);
+  }
+
+  function handleClearCompanyId() {
+    setCompanyId("");
+    setWasRemembered(false);
+    saveRememberedCompanyId("");
   }
 
   async function handleLogout() {
@@ -408,31 +432,49 @@ export function App() {
             )}
 
             <form onSubmit={handleUnifiedLogin} className="mt-6 space-y-4">
-              {publicTenants.length > 0 && (
-                <div>
+              <div>
+                <div className="mb-1.5 flex items-center justify-between gap-2">
                   <label
-                    htmlFor="login-workspace-select"
-                    className="mb-1.5 block text-xs font-medium text-[var(--text-primary)]"
+                    htmlFor="login-company-id"
+                    className="block text-xs font-medium text-[var(--text-primary)]"
                   >
-                    {m.app.loginWorkspaceLabel}
+                    {m.app.loginCompanyIdLabel}
                   </label>
-                  <select
-                    id="login-workspace-select"
-                    name="workspace"
-                    data-testid="login-workspace-select"
-                    value={selectedWorkspace}
-                    onChange={(e) => setSelectedWorkspace(e.target.value)}
-                    className="wm-input"
-                  >
-                    <option value="platform">{m.app.loginCentralWorkspace}</option>
-                    {publicTenants.map((tenant) => (
-                      <option key={tenant.id} value={tenant.unitCode}>
-                        {tenant.displayName} ({tenant.unitCode})
-                      </option>
-                    ))}
-                  </select>
+                  {companyId.trim() !== "" && (
+                    <button
+                      type="button"
+                      data-testid="clear-company-id-btn"
+                      onClick={handleClearCompanyId}
+                      className="border-0 bg-transparent p-0 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--accent)] cursor-pointer"
+                    >
+                      {m.app.loginCompanyIdClear}
+                    </button>
+                  )}
                 </div>
-              )}
+                <input
+                  id="login-company-id"
+                  name="companyId"
+                  type="text"
+                  data-testid="login-company-id-input"
+                  value={companyId}
+                  onChange={(e) => {
+                    setCompanyId(e.target.value);
+                    setWasRemembered(false);
+                  }}
+                  autoComplete="organization"
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  enterKeyHint="go"
+                  placeholder={m.app.loginCompanyIdPlaceholder}
+                  className="wm-input font-mono"
+                />
+                <p className="mt-1.5 mb-0 text-xs text-[var(--text-muted)]">
+                  {wasRemembered && companyId.trim() !== ""
+                    ? m.app.loginCompanyIdRemembered
+                    : m.app.loginCompanyIdHint}
+                </p>
+              </div>
 
               <button
                 type="submit"

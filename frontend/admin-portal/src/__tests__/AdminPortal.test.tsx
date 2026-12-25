@@ -13,7 +13,7 @@ import type {
   TenantResponse,
   UserResponse
 } from "../api/types";
-import { App } from "../App";
+import { App, REMEMBERED_COMPANY_ID_KEY } from "../App";
 import { ApprovalsPage } from "../pages/ApprovalsPage";
 import { AppsPage } from "../pages/AppsPage";
 import { AuditDlqPage } from "../pages/AuditDlqPage";
@@ -201,6 +201,7 @@ function jsonResponse(body: unknown, status = 200): Response {
 describe("Custom Admin Portal", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    window.localStorage.clear();
     apiClient.onStepUpRequired(null);
     document.cookie = "XSRF-TOKEN=csrf-test-token-123; path=/";
     window.history.replaceState(null, "", "/");
@@ -654,7 +655,7 @@ describe("Custom Admin Portal", () => {
     expect(screen.queryByText(/Disabled by Separation of Duties/i)).not.toBeInTheDocument();
   });
 
-  it("App renders unified QTS SSO Sign-In card on 401 with workspace dropdown and ?logged_out=1 prompt=login", async () => {
+  it("App renders unified QTS SSO Sign-In card on 401 with Company ID input, remembers it in cache, and appends ?prompt=login on ?logged_out=1", async () => {
     const assignSpy = vi.fn();
     const originalLocation = window.location;
     Object.defineProperty(window, "location", {
@@ -668,36 +669,41 @@ describe("Custom Admin Portal", () => {
         if (url.includes("/api/v1/auth/me")) {
           return Promise.resolve(jsonResponse({ error: "UNAUTHORIZED" }, 401));
         }
-        if (url.includes("/api/v1/auth/tenants")) {
-          return Promise.resolve(
-            jsonResponse([
-              { id: TENANT_ID, unitCode: "cty-b", displayName: "Công ty B" }
-            ])
-          );
-        }
         return Promise.resolve(jsonResponse({}));
       });
       vi.stubGlobal("fetch", fetchMock);
 
       const user = userEvent.setup();
-      render(<App />);
+      const firstMount = render(<App />);
 
       await waitFor(() => {
         expect(screen.getByTestId("login-view")).toBeInTheDocument();
       });
       expect(screen.getByTestId("login-logged-out-notice")).toBeInTheDocument();
+      expect(screen.queryByTestId("login-workspace-select")).not.toBeInTheDocument();
 
-      // Default workspace = platform; ?logged_out=1 appends prompt=login
+      // Blank Company ID -> central QTS admin (platform); ?logged_out=1 appends prompt=login
       await user.click(screen.getByTestId("login-platform-btn"));
       expect(assignSpy).toHaveBeenCalledWith("/oauth2/authorization/platform?prompt=login");
 
-      // Select unit from public tenants dropdown without typing raw slug
-      await waitFor(() => {
-        expect(screen.getByRole("option", { name: /Công ty B/i })).toBeInTheDocument();
-      });
-      await user.selectOptions(screen.getByTestId("login-workspace-select"), "cty-b");
+      // Enter Company ID -> redirects to that unit and caches it
+      const companyInput = screen.getByTestId("login-company-id-input") as HTMLInputElement;
+      await user.type(companyInput, "dv-1001");
       await user.click(screen.getByTestId("login-platform-btn"));
-      expect(assignSpy).toHaveBeenCalledWith("/oauth2/authorization/cty-b?prompt=login");
+      expect(assignSpy).toHaveBeenCalledWith("/oauth2/authorization/dv-1001?prompt=login");
+      expect(window.localStorage.getItem(REMEMBERED_COMPANY_ID_KEY)).toBe("dv-1001");
+      firstMount.unmount();
+
+      // Re-mount App -> Company ID is automatically pre-filled from cache
+      render(<App />);
+      await waitFor(() => {
+        expect(screen.getByTestId("login-company-id-input")).toHaveValue("dv-1001");
+      });
+
+      // Clicking Clear removes cached Company ID
+      await user.click(screen.getByTestId("clear-company-id-btn"));
+      expect(screen.getByTestId("login-company-id-input")).toHaveValue("");
+      expect(window.localStorage.getItem(REMEMBERED_COMPANY_ID_KEY)).toBeNull();
     } finally {
       Object.defineProperty(window, "location", {
         configurable: true,
