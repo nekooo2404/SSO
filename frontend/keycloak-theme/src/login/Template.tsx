@@ -87,104 +87,125 @@ export function Template({
     : "";
 
   return (
-    <div className="min-h-screen bg-[var(--surface-canvas)] text-[var(--text-body)] flex flex-col justify-center px-4 py-8 sm:px-6">
-      <div className="w-full max-w-[440px] mx-auto">
-        {/* Top bar: Official QTS Brand + Theme + Language switcher */}
-        <div className="mb-5 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center">
-              {!logoFailed ? (
-                <img
-                  src={qtsLogo}
-                  alt="QTS"
-                  className="h-9 w-9 object-contain"
-                  onError={() => setLogoFailed(true)}
-                />
-              ) : (
-                <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#091423] text-sm font-semibold text-[#618DC9]">
-                  Q
-                </span>
-              )}
-            </div>
-            <div className="min-w-0">
-              <div className="truncate text-sm font-semibold text-[var(--text-primary)] leading-tight">
-                {t.brandName}
-              </div>
-              <div className="truncate text-xs text-[var(--text-secondary)]">{realmLabel}</div>
-            </div>
+    <div className="auth-shell">
+      <aside className="auth-brand-panel" aria-label={t.brandName}>
+        <div className="auth-brand-content flex items-center gap-3">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center">
+            {!logoFailed ? (
+              <img
+                src={qtsLogo}
+                alt="QTS"
+                className="h-10 w-10 object-contain"
+                onError={() => setLogoFailed(true)}
+              />
+            ) : (
+              <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-[#1d4ed8] text-sm font-semibold text-white">
+                Q
+              </span>
+            )}
           </div>
-
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              data-testid="kc-theme-switcher"
-              onClick={() => setTheme((prev) => (prev === "light" ? "dark" : "light"))}
-              aria-label={theme === "light" ? t.themeDark : t.themeLight}
-              title={theme === "light" ? t.themeDark : t.themeLight}
-              className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] cursor-pointer transition-colors"
-            >
-              {theme === "light" ? <MoonIcon /> : <SunIcon />}
-            </button>
-
-            <nav
-              aria-label="Language switcher"
-              className="inline-flex items-center gap-0.5 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-card)] p-0.5 text-xs"
-            >
-              {supportedLocales.map((loc) => {
-                const active = loc.languageTag.toLowerCase().startsWith(lang);
-                return (
-                  <a
-                    key={loc.languageTag}
-                    href={loc.url}
-                    aria-current={active ? "true" : undefined}
-                    className={
-                      active
-                        ? "px-2 py-1 rounded bg-[var(--accent-primary)] text-white font-medium no-underline"
-                        : "px-2 py-1 rounded text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] no-underline transition-colors"
-                    }
-                  >
-                    {loc.label}
-                  </a>
-                );
-              })}
-            </nav>
+          <div className="min-w-0">
+            <div className="truncate text-base font-semibold leading-tight tracking-tight text-white">
+              {t.brandName}
+            </div>
+            <div className="truncate text-xs text-[#94a3b8]">{realmLabel}</div>
           </div>
         </div>
 
-        {/* Focused single-column auth card */}
-        <main className="sso-enter sso-card p-6 sm:p-8">
-          <div className="mb-6 border-b border-[var(--border-subtle)] pb-4">
-            <h1 className="text-xl font-semibold tracking-tight text-[var(--text-primary)] m-0">
-              {title}
-            </h1>
-            {subtitle && (
-              <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)] m-0">
-                {subtitle}
-              </p>
-            )}
-          </div>
+        <div className="auth-brand-content hidden lg:block max-w-[40ch] my-auto py-12">
+          <p className="m-0 mb-3 text-sm font-medium text-[#93c5fd]">
+            {t.signingIntoUnit}: {realmLabel}
+          </p>
+          <h2 className="m-0 text-[2.125rem] font-semibold leading-[1.18] tracking-[-0.025em] text-white [text-wrap:balance]">
+            {t.brandHeadline}
+          </h2>
+          <p className="mt-5 mb-0 text-[0.9375rem] leading-relaxed text-[#cbd5e1]">
+            {t.brandDescription}
+          </p>
+        </div>
 
-          {!hideGlobalAlert && message && localizedSummary && (
-            <div
-              role="alert"
-              className={
-                message.type === "error"
-                  ? "mb-5 sso-alert-error"
-                  : message.type === "warning"
-                  ? "mb-5 sso-alert-warning"
-                  : "mb-5 sso-alert-info"
-              }
-            >
-              {localizedSummary}
-            </div>
-          )}
-
-          {children}
-        </main>
-
-        <p className="mt-5 text-center text-xs text-[var(--text-muted)] m-0">
+        <div className="auth-brand-content hidden lg:block text-xs text-[#64748b]">
           {t.footerNotice}
-        </p>
+        </div>
+      </aside>
+
+      <div className="auth-action-panel">
+        <div className="flex items-center justify-end gap-2 px-5 pt-5 sm:px-8 sm:pt-6">
+          <button
+            type="button"
+            data-testid="kc-theme-switcher"
+            onClick={() => setTheme((prev) => (prev === "light" ? "dark" : "light"))}
+            aria-label={theme === "light" ? t.themeDark : t.themeLight}
+            className="sso-btn-secondary h-8 px-2.5 text-xs"
+          >
+            {theme === "light" ? (
+              <>
+                <MoonIcon />
+                <span className="hidden sm:inline">{t.themeDark}</span>
+              </>
+            ) : (
+              <>
+                <SunIcon />
+                <span className="hidden sm:inline">{t.themeLight}</span>
+              </>
+            )}
+          </button>
+
+          <nav
+            aria-label="Language switcher"
+            className="inline-flex items-center gap-0.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-0.5 text-xs"
+          >
+            {supportedLocales.map((loc) => {
+              const active = loc.languageTag.toLowerCase().startsWith(lang);
+              return (
+                <a
+                  key={loc.languageTag}
+                  href={loc.url}
+                  aria-current={active ? "true" : undefined}
+                  className={
+                    active
+                      ? "px-2.5 py-1 rounded-md bg-[var(--surface-card)] text-[var(--text-primary)] font-medium no-underline shadow-xs"
+                      : "px-2.5 py-1 rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)] no-underline transition-colors"
+                  }
+                >
+                  {loc.label}
+                </a>
+              );
+            })}
+          </nav>
+        </div>
+
+        <main className="flex flex-1 items-center justify-center px-6 py-10 sm:px-10">
+          <div className="sso-enter w-full max-w-[392px]">
+            <div className="mb-7">
+              <h1 className="m-0 text-[1.75rem] font-semibold leading-tight tracking-[-0.025em] text-[var(--text-primary)]">
+                {title}
+              </h1>
+              {subtitle && (
+                <p className="mt-2.5 mb-0 text-[0.9375rem] leading-relaxed text-[var(--text-secondary)]">
+                  {subtitle}
+                </p>
+              )}
+            </div>
+
+            {!hideGlobalAlert && message && localizedSummary && (
+              <div
+                role="alert"
+                className={
+                  message.type === "error"
+                    ? "mb-6 sso-alert-error"
+                    : message.type === "warning"
+                    ? "mb-6 sso-alert-warning"
+                    : "mb-6 sso-alert-info"
+                }
+              >
+                {localizedSummary}
+              </div>
+            )}
+
+            {children}
+          </div>
+        </main>
       </div>
     </div>
   );

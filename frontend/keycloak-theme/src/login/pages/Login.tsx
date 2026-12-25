@@ -66,13 +66,13 @@ export function Login({ kcContext }: { kcContext: any }) {
         action={kcContext.url.loginAction}
         method="post"
         onSubmit={() => setSubmitting(true)}
-        className="space-y-4"
+        className="space-y-5"
       >
         {!kcContext.usernameHidden && (
           <div>
             <label
               htmlFor="username"
-              className="block text-sm font-medium text-[var(--text-primary)] mb-1.5"
+              className="block text-sm font-medium text-[var(--text-primary)] mb-2"
             >
               {t.usernameLabel}
             </label>
@@ -89,13 +89,13 @@ export function Login({ kcContext }: { kcContext: any }) {
               enterKeyHint="next"
               required
               placeholder={t.usernamePlaceholder}
-              className="sso-input"
+              className="sso-input h-11 text-[0.9375rem]"
             />
           </div>
         )}
 
         <div>
-          <div className="flex items-center justify-between gap-2 mb-1.5">
+          <div className="flex items-center justify-between gap-2 mb-2">
             <label
               htmlFor="password"
               className="block text-sm font-medium text-[var(--text-primary)]"
@@ -117,7 +117,7 @@ export function Login({ kcContext }: { kcContext: any }) {
               enterKeyHint="done"
               required
               placeholder={t.passwordPlaceholder}
-              className="sso-input pr-10"
+              className="sso-input h-11 pr-10 text-[0.9375rem]"
             />
             <button
               type="button"
@@ -144,7 +144,7 @@ export function Login({ kcContext }: { kcContext: any }) {
             name="login"
             type="submit"
             disabled={submitting}
-            className="sso-btn-primary"
+            className="sso-btn-primary h-11 text-[0.9375rem]"
           >
             {submitting ? t.signingIn : t.signInButton}
           </button>

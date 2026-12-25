@@ -3,13 +3,17 @@ export type SupportedLang = "vi" | "en";
 const messages = {
   vi: {
     brandName: "QTS SSO",
-    brandSubtitle: "Cổng đăng nhập tập trung QTS",
+    brandSubtitle: "Quản lý tài khoản & đăng nhập",
+    brandHeadline: "Một tài khoản cho toàn bộ hệ sinh thái QTS",
+    brandDescription:
+      "Truy cập tập trung vào quản trị đơn vị và các ứng dụng nội bộ bằng phiên đăng nhập an toàn, đồng nhất.",
     platformWorkspaceLabel: "Hệ thống trung tâm QTS",
+    signingIntoUnit: "Đang đăng nhập vào đơn vị",
     realmLabel: "Đơn vị",
-    themeLight: "Chế độ sáng",
-    themeDark: "Chế độ tối",
-    signInTitle: "Đăng nhập QTS SSO",
-    signInSubtitle: "Dùng một tài khoản QTS để truy cập các ứng dụng được cấp quyền.",
+    themeLight: "Sáng",
+    themeDark: "Tối",
+    signInTitle: "Đăng nhập",
+    signInSubtitle: "Nhập tài khoản công việc của bạn để tiếp tục.",
     usernameLabel: "Tên đăng nhập hoặc Email",
     usernamePlaceholder: "ten.nhanvien@qtsgroup.vn",
     passwordLabel: "Mật khẩu",
@@ -65,17 +69,21 @@ const messages = {
     errorDefaultBody:
       "Phiên đăng nhập đã hết hạn hoặc xảy ra lỗi xác thực. Vui lòng thử đăng nhập lại.",
     errorSupportHint: "Nếu lỗi tiếp tục xảy ra, hãy liên hệ bộ phận hỗ trợ kèm thời điểm gặp lỗi.",
-    footerNotice: "QTS SSO • Đăng nhập tập trung an toàn cho hệ sinh thái QTS"
+    footerNotice: "QTS Group"
   },
   en: {
     brandName: "QTS SSO",
-    brandSubtitle: "QTS Single Sign-On",
+    brandSubtitle: "Account & Sign-in Portal",
+    brandHeadline: "One account for the entire QTS ecosystem",
+    brandDescription:
+      "Reach unit administration and connected applications through a single secure sign-in session.",
     platformWorkspaceLabel: "QTS Central System",
+    signingIntoUnit: "Signing in to",
     realmLabel: "Unit",
-    themeLight: "Light mode",
-    themeDark: "Dark mode",
-    signInTitle: "Sign in to QTS SSO",
-    signInSubtitle: "Use your QTS account to access authorized applications.",
+    themeLight: "Light",
+    themeDark: "Dark",
+    signInTitle: "Sign in",
+    signInSubtitle: "Enter your work credentials to continue.",
     usernameLabel: "Username or Email",
     usernamePlaceholder: "employee@qtsgroup.vn",
     passwordLabel: "Password",
@@ -131,7 +139,7 @@ const messages = {
     errorDefaultBody:
       "Your sign-in session expired or an error occurred. Please start a new sign-in.",
     errorSupportHint: "If the issue persists, contact support with the time of the error.",
-    footerNotice: "QTS SSO • Secure unified sign-in for QTS applications"
+    footerNotice: "QTS Group"
   }
 } as const;
 

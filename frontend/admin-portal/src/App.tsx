@@ -392,104 +392,160 @@ export function App() {
   }
 
   if (sessionStatus === "unauthenticated") {
+    const hasCompanyId = companyId.trim() !== "";
     return (
-      <div className="qts-canvas min-h-screen flex flex-col">
-        {headerBar}
-        <main className="flex flex-1 items-center justify-center px-4 py-12 sm:px-6">
-          <section
-            data-testid="login-view"
-            className="wm-enter wm-card w-full max-w-[440px] p-6 sm:p-8"
-          >
-            <div className="flex flex-col items-center text-center border-b border-[var(--border-subtle)] pb-6">
-              <QtsBrandMark size={52} className="mb-4" />
-              <h1 className="font-editorial m-0 text-2xl font-semibold text-[var(--text-primary)]">
+      <div className="auth-shell">
+        <aside className="auth-brand-panel" aria-label={m.app.brandTitle}>
+          <div className="auth-brand-content flex items-center gap-3">
+            <QtsBrandMark size={40} />
+            <div className="min-w-0">
+              <div className="text-base font-semibold leading-tight tracking-tight text-white">
+                {m.app.brandTitle}
+              </div>
+              <div className="text-xs text-[#94a3b8]">{m.app.brandSubtitle}</div>
+            </div>
+          </div>
+
+          <div className="auth-brand-content hidden lg:block max-w-[40ch] my-auto py-12">
+            <h2 className="m-0 text-[2.125rem] font-semibold leading-[1.18] tracking-[-0.025em] text-white [text-wrap:balance]">
+              {m.app.loginBrandHeadline}
+            </h2>
+            <p className="mt-5 mb-0 text-[0.9375rem] leading-relaxed text-[#cbd5e1]">
+              {m.app.loginBrandDescription}
+            </p>
+          </div>
+
+          <div className="auth-brand-content hidden lg:block text-xs text-[#64748b]">
+            {m.app.loginFooterHint}
+          </div>
+        </aside>
+
+        <div className="auth-action-panel">
+          <div className="flex items-center justify-end gap-2 px-5 pt-5 sm:px-8 sm:pt-6">
+            <button
+              type="button"
+              data-testid="theme-switcher"
+              aria-label={m.app.themeToggleLabel}
+              onClick={() => setTheme((prev) => (prev === "light" ? "dark" : "light"))}
+              className="wm-btn-secondary h-8 px-2.5 text-xs"
+            >
+              {theme === "light" ? (
+                <>
+                  <MoonIcon className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+                  <span className="hidden sm:inline">{m.app.darkTheme}</span>
+                </>
+              ) : (
+                <>
+                  <SunIcon className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+                  <span className="hidden sm:inline">{m.app.lightTheme}</span>
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              data-testid="locale-switcher"
+              onClick={() => setLocale((prev) => (prev === "vi" ? "en" : "vi"))}
+              className="wm-btn-secondary h-8 px-2.5 text-xs font-medium"
+            >
+              <GlobeMarkIcon className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+              {m.app.switchLang}
+            </button>
+          </div>
+
+          <main className="flex flex-1 items-center justify-center px-6 py-10 sm:px-10">
+            <section
+              data-testid="login-view"
+              className="wm-enter w-full max-w-[392px]"
+            >
+              <h1 className="m-0 text-[1.75rem] font-semibold leading-tight tracking-[-0.025em] text-[var(--text-primary)] [text-wrap:balance]">
                 {m.app.loginTitle}
               </h1>
-              <p className="mt-2 mb-0 text-sm leading-relaxed text-[var(--text-secondary)]">
+              <p className="mt-2.5 mb-0 text-[0.9375rem] leading-relaxed text-[var(--text-secondary)]">
                 {m.app.loginSubtitle}
               </p>
-            </div>
 
-            {loggedOutFromUrl && !authErrorFromUrl && (
-              <div
-                role="status"
-                data-testid="login-logged-out-notice"
-                className="wm-alert-success mt-5 flex items-start gap-2.5 px-3.5 py-2.5 text-xs"
-              >
-                <CheckMarkIcon className="mt-0.5 h-4 w-4 shrink-0" />
-                <span>{m.app.loginLoggedOutNotice}</span>
-              </div>
-            )}
-
-            {authErrorFromUrl && (
-              <div
-                role="alert"
-                data-testid="login-auth-error"
-                className="wm-alert-error mt-5 px-3.5 py-2.5 text-xs"
-              >
-                {m.app.loginAuthError}
-              </div>
-            )}
-
-            <form onSubmit={handleUnifiedLogin} className="mt-6 space-y-4">
-              <div>
-                <div className="mb-1.5 flex items-center justify-between gap-2">
-                  <label
-                    htmlFor="login-company-id"
-                    className="block text-xs font-medium text-[var(--text-primary)]"
-                  >
-                    {m.app.loginCompanyIdLabel}
-                  </label>
-                  {companyId.trim() !== "" && (
-                    <button
-                      type="button"
-                      data-testid="clear-company-id-btn"
-                      onClick={handleClearCompanyId}
-                      className="border-0 bg-transparent p-0 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--accent)] cursor-pointer"
-                    >
-                      {m.app.loginCompanyIdClear}
-                    </button>
-                  )}
+              {loggedOutFromUrl && !authErrorFromUrl && (
+                <div
+                  role="status"
+                  data-testid="login-logged-out-notice"
+                  className="wm-alert-success mt-6 flex items-start gap-2.5 px-3.5 py-2.5 text-xs leading-relaxed"
+                >
+                  <CheckMarkIcon className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>{m.app.loginLoggedOutNotice}</span>
                 </div>
-                <input
-                  id="login-company-id"
-                  name="companyId"
-                  type="text"
-                  data-testid="login-company-id-input"
-                  value={companyId}
-                  onChange={(e) => {
-                    setCompanyId(e.target.value);
-                    setWasRemembered(false);
-                  }}
-                  autoComplete="organization"
-                  autoCorrect="off"
-                  autoCapitalize="none"
-                  spellCheck={false}
-                  enterKeyHint="go"
-                  placeholder={m.app.loginCompanyIdPlaceholder}
-                  className="wm-input font-mono"
-                />
-                <p className="mt-1.5 mb-0 text-xs text-[var(--text-muted)]">
-                  {wasRemembered && companyId.trim() !== ""
-                    ? m.app.loginCompanyIdRemembered
-                    : m.app.loginCompanyIdHint}
-                </p>
-              </div>
+              )}
 
-              <button
-                type="submit"
-                data-testid="login-platform-btn"
-                className="wm-btn-primary w-full py-2.5"
-              >
-                {m.app.loginPrimaryButton}
-              </button>
-            </form>
+              {authErrorFromUrl && (
+                <div
+                  role="alert"
+                  data-testid="login-auth-error"
+                  className="wm-alert-error mt-6 px-3.5 py-2.5 text-xs leading-relaxed"
+                >
+                  {m.app.loginAuthError}
+                </div>
+              )}
 
-            <p className="mt-6 mb-0 text-center text-xs text-[var(--text-muted)]">
-              {m.app.loginFooterHint}
-            </p>
-          </section>
-        </main>
+              <form onSubmit={handleUnifiedLogin} className="mt-8 space-y-5">
+                <div>
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="login-company-id"
+                      className="block text-sm font-medium text-[var(--text-primary)]"
+                    >
+                      {m.app.loginCompanyIdLabel}
+                    </label>
+                    {hasCompanyId && (
+                      <button
+                        type="button"
+                        data-testid="clear-company-id-btn"
+                        onClick={handleClearCompanyId}
+                        className="border-0 bg-transparent p-0 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--accent-primary)] cursor-pointer"
+                      >
+                        {m.app.loginCompanyIdClear}
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    id="login-company-id"
+                    name="companyId"
+                    type="text"
+                    data-testid="login-company-id-input"
+                    value={companyId}
+                    onChange={(e) => {
+                      setCompanyId(e.target.value);
+                      setWasRemembered(false);
+                    }}
+                    autoComplete="organization"
+                    autoCorrect="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    enterKeyHint="go"
+                    placeholder={m.app.loginCompanyIdPlaceholder}
+                    className="wm-input h-11 px-3.5 text-[0.9375rem] font-mono"
+                  />
+                  <p className="mt-2 mb-0 text-xs leading-relaxed text-[var(--text-muted)]">
+                    {wasRemembered && hasCompanyId
+                      ? m.app.loginCompanyIdRemembered
+                      : m.app.loginCompanyIdHint}
+                  </p>
+                </div>
+
+                <button
+                  type="submit"
+                  data-testid="login-platform-btn"
+                  className="wm-btn-primary h-11 w-full text-[0.9375rem]"
+                >
+                  {hasCompanyId ? m.app.loginContinueWithCompany : m.app.loginPrimaryButton}
+                </button>
+              </form>
+
+              <p className="mt-6 mb-0 border-t border-[var(--border-subtle)] pt-5 text-xs leading-relaxed text-[var(--text-secondary)]">
+                {m.app.loginAdminFallbackHint}
+              </p>
+            </section>
+          </main>
+        </div>
       </div>
     );
   }

@@ -19,12 +19,16 @@ export interface Messages {
     logout: string;
     loginTitle: string;
     loginSubtitle: string;
+    loginBrandHeadline: string;
+    loginBrandDescription: string;
     loginCompanyIdLabel: string;
     loginCompanyIdPlaceholder: string;
     loginCompanyIdHint: string;
     loginCompanyIdRemembered: string;
     loginCompanyIdClear: string;
     loginPrimaryButton: string;
+    loginContinueWithCompany: string;
+    loginAdminFallbackHint: string;
     loginLoggedOutNotice: string;
     loginAuthError: string;
     loginFooterHint: string;
@@ -258,17 +262,22 @@ export const messages: Record<Locale, Messages> = {
       stepUpReauthButton: "Xác nhận lại ngay",
       dismiss: "Đóng",
       logout: "Đăng xuất",
-      loginTitle: "Đăng nhập QTS SSO",
-      loginSubtitle: "Nhập ID công ty để đăng nhập, hoặc để trống nếu là Quản trị trung tâm QTS.",
+      loginTitle: "Đăng nhập",
+      loginSubtitle: "Nhập ID công ty để chuyển đến màn hình xác thực của đơn vị.",
+      loginBrandHeadline: "Một tài khoản cho toàn bộ hệ sinh thái QTS",
+      loginBrandDescription:
+        "Truy cập tập trung vào quản trị đơn vị và các ứng dụng nội bộ bằng phiên đăng nhập an toàn, đồng nhất.",
       loginCompanyIdLabel: "ID công ty",
-      loginCompanyIdPlaceholder: "VD: dv-1001",
-      loginCompanyIdHint: "Hệ thống tự động ghi nhớ ID công ty cho các lần đăng nhập sau.",
-      loginCompanyIdRemembered: "Đã tự động điền từ lần đăng nhập trước.",
+      loginCompanyIdPlaceholder: "Ví dụ: dv-1001",
+      loginCompanyIdHint: "Tự động lưu trên trình duyệt này cho các lần đăng nhập tiếp theo.",
+      loginCompanyIdRemembered: "Đã điền sẵn từ lần đăng nhập trước.",
       loginCompanyIdClear: "Xóa",
-      loginPrimaryButton: "Đăng nhập QTS SSO",
-      loginLoggedOutNotice: "Bạn đã đăng xuất hoàn toàn khỏi hệ thống QTS SSO.",
-      loginAuthError: "Đăng nhập chưa thành công. Vui lòng kiểm tra lại ID công ty hoặc liên hệ bộ phận hỗ trợ.",
-      loginFooterHint: "Hệ thống đăng nhập tập trung thuộc QTS Group.",
+      loginPrimaryButton: "Đăng nhập quản trị QTS",
+      loginContinueWithCompany: "Tiếp tục đăng nhập",
+      loginAdminFallbackHint: "Quản trị viên trung tâm QTS có thể để trống ID công ty và tiếp tục ngay.",
+      loginLoggedOutNotice: "Bạn đã đăng xuất hoàn toàn khỏi QTS SSO.",
+      loginAuthError: "Không thể đăng nhập. Hãy kiểm tra lại ID công ty hoặc liên hệ bộ phận hỗ trợ.",
+      loginFooterHint: "QTS Group",
       navCoreGroup: "Vận hành",
       navDirectoryGroup: "Quản lý",
       navGovernanceGroup: "Giám sát",
@@ -512,17 +521,22 @@ export const messages: Record<Locale, Messages> = {
       stepUpReauthButton: "Verify now",
       dismiss: "Close",
       logout: "Sign out",
-      loginTitle: "Sign in to QTS SSO",
-      loginSubtitle: "Enter your company ID to sign in, or leave blank for QTS Central Administrators.",
+      loginTitle: "Sign in",
+      loginSubtitle: "Enter your company ID to continue to your unit's sign-in page.",
+      loginBrandHeadline: "One account for the entire QTS ecosystem",
+      loginBrandDescription:
+        "Reach unit administration and connected applications through a single secure sign-in session.",
       loginCompanyIdLabel: "Company ID",
       loginCompanyIdPlaceholder: "e.g. dv-1001",
-      loginCompanyIdHint: "Your company ID is remembered automatically for future sign-ins.",
-      loginCompanyIdRemembered: "Auto-filled from your previous sign-in.",
+      loginCompanyIdHint: "Remembered automatically in this browser for future sign-ins.",
+      loginCompanyIdRemembered: "Filled automatically from your last sign-in.",
       loginCompanyIdClear: "Clear",
-      loginPrimaryButton: "Sign in with QTS SSO",
-      loginLoggedOutNotice: "You have been completely signed out of QTS SSO.",
-      loginAuthError: "Sign-in could not be completed. Please verify your company ID or contact support.",
-      loginFooterHint: "Centralized identity portal by QTS Group.",
+      loginPrimaryButton: "Sign in as QTS Admin",
+      loginContinueWithCompany: "Continue to sign in",
+      loginAdminFallbackHint: "QTS Central Administrators can leave Company ID blank and continue directly.",
+      loginLoggedOutNotice: "You have signed out completely from QTS SSO.",
+      loginAuthError: "Sign-in failed. Check your company ID or contact support.",
+      loginFooterHint: "QTS Group",
       navCoreGroup: "Operations",
       navDirectoryGroup: "Management",
       navGovernanceGroup: "Monitoring",
