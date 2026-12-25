@@ -630,9 +630,9 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
         )}
       </ModalDialog>
 
-      <div className="space-y-4">
+      <div className="ws-ledger">
         {apps.length === 0 ? (
-          <div className="wm-card p-10 text-center text-sm text-[var(--text-secondary)]">
+          <div className="p-10 text-center text-sm text-[var(--text-secondary)]">
             {loading ? m.common.loading : m.common.noData}
           </div>
         ) : (
@@ -643,11 +643,11 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
               <article
                 key={app.id}
                 data-testid={`app-card-${app.appCode}`}
-                className="wm-card p-6 space-y-4"
+                className="ws-ledger-item p-6 space-y-4"
               >
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2.5">
                       <h2 className="m-0 text-base font-semibold text-[var(--text-primary)]">
                         {app.displayName}
                       </h2>
@@ -658,17 +658,20 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
                         <span className={`wm-dot ${statusDotClass(app.status)}`} aria-hidden="true" />
                         {statusLabel(app.status, locale)}
                       </span>
-                      <span className="font-mono text-xs text-[var(--text-muted)]">
-                        {app.appCode} · {app.environment}
+                    </div>
+                    <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-[var(--text-secondary)] tabular-nums">
+                      <span>
+                        {m.apps.fqdn}:{" "}
+                        <span className="font-mono text-[var(--text-primary)]">{app.fqdn}</span>
+                      </span>
+                      <span>
+                        Client ID:{" "}
+                        <span className="font-mono text-[var(--text-primary)]">{app.clientId}</span>
+                      </span>
+                      <span className="font-mono text-[var(--text-muted)]">
+                        {app.appCode} ({app.environment})
                       </span>
                     </div>
-                    <p className="mt-2 mb-0 text-xs text-[var(--text-secondary)] tabular-nums">
-                      {m.apps.fqdn}:{" "}
-                      <span className="font-mono text-[var(--text-primary)]">{app.fqdn}</span>
-                      {" · "}
-                      Client:{" "}
-                      <span className="font-mono text-[var(--text-primary)]">{app.clientId}</span>
-                    </p>
                   </div>
 
                   <div className="flex flex-wrap gap-1.5">

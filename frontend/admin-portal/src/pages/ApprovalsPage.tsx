@@ -105,33 +105,27 @@ export function ApprovalsPage({ locale, currentUser }: ApprovalsPageProps) {
       <div
         role="tablist"
         aria-label={m.approvals.title}
-        className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-1"
+        className="ws-tab-bar"
       >
         <button
           type="button"
           role="tab"
           aria-selected={tab === "pending"}
           onClick={() => setTab("pending")}
-          className={`rounded-md px-3.5 py-1.5 text-sm font-medium transition-colors tabular-nums cursor-pointer ${
-            tab === "pending"
-              ? "bg-[var(--accent-primary)] text-white"
-              : "text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
-          }`}
+          className="ws-tab tabular-nums"
         >
-          {m.approvals.pendingTab} ({pendingList.length})
+          <span>{m.approvals.pendingTab}</span>
+          <span className="text-xs opacity-75">{pendingList.length}</span>
         </button>
         <button
           type="button"
           role="tab"
           aria-selected={tab === "decided"}
           onClick={() => setTab("decided")}
-          className={`rounded-md px-3.5 py-1.5 text-sm font-medium transition-colors tabular-nums cursor-pointer ${
-            tab === "decided"
-              ? "bg-[var(--accent-primary)] text-white"
-              : "text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
-          }`}
+          className="ws-tab tabular-nums"
         >
-          {m.approvals.decidedTab} ({decidedList.length})
+          <span>{m.approvals.decidedTab}</span>
+          <span className="text-xs opacity-75">{decidedList.length}</span>
         </button>
       </div>
 
@@ -147,11 +141,11 @@ export function ApprovalsPage({ locale, currentUser }: ApprovalsPageProps) {
       )}
 
       {visibleList.length === 0 ? (
-        <div className="wm-card p-10 text-center text-sm text-[var(--text-secondary)]">
+        <div className="ws-ledger p-10 text-center text-sm text-[var(--text-secondary)]">
           {loading ? m.common.loading : m.common.noData}
         </div>
       ) : (
-        <div className="space-y-4">
+        <div className="ws-ledger">
           {visibleList.map((req) => {
             const isSelfRequest =
               currentUser !== null &&
@@ -164,7 +158,7 @@ export function ApprovalsPage({ locale, currentUser }: ApprovalsPageProps) {
               <article
                 key={req.id}
                 data-testid={`approval-card-${req.operationId}`}
-                className="wm-card p-6 space-y-4"
+                className="ws-ledger-item p-6 space-y-4"
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>

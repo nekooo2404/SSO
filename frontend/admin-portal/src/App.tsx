@@ -275,117 +275,35 @@ export function App() {
     }
   ];
 
-  const headerBar = (
-    <header className="qts-header sticky top-0 z-30 h-14">
-      <div className="mx-auto flex h-full max-w-[1440px] items-center justify-between gap-3 px-4 sm:px-6">
-        <div className="flex min-w-0 items-center gap-3">
-          {currentUser && (
-            <button
-              type="button"
-              onClick={() => setMobileNavOpen((prev) => !prev)}
-              aria-label={m.app.toggleNavigation}
-              aria-expanded={mobileNavOpen}
-              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] text-[var(--text-primary)] hover:bg-[var(--surface-hover)] lg:hidden cursor-pointer"
-            >
-              {mobileNavOpen ? <CloseMarkIcon className="h-4 w-4" /> : <MenuLinesIcon className="h-4 w-4" />}
-            </button>
-          )}
-
-          <QtsBrandMark size={32} />
-          <div className="min-w-0">
-            <div className="truncate text-sm font-semibold leading-tight text-[var(--text-primary)]">
-              {m.app.brandTitle}
-            </div>
-            <div className="truncate text-xs text-[var(--text-secondary)]">
-              {m.app.brandSubtitle}
-            </div>
-          </div>
-        </div>
-
-        <div className="flex items-center justify-end gap-2">
-          {currentUser && (
-            <>
-              <div
-                data-testid="session-badge"
-                className="hidden sm:flex items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-2.5 py-1 text-xs"
-              >
-                <span className="wm-dot wm-dot-blue" aria-hidden="true" />
-                <span className="font-medium text-[var(--text-primary)]">
-                  {roleLabel(currentUser.role, locale)}
-                </span>
-                <span className="hidden text-[var(--text-secondary)] md:inline">
-                  · {currentUser.email ?? currentUser.subject}
-                </span>
-              </div>
-              <button
-                type="button"
-                data-testid="logout-btn"
-                onClick={() => void handleLogout()}
-                className="wm-btn-secondary h-8 px-3 text-xs"
-              >
-                <LogoutDoorIcon className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
-                {m.app.logout}
-              </button>
-            </>
-          )}
-
-          <button
-            type="button"
-            data-testid="theme-switcher"
-            aria-label={m.app.themeToggleLabel}
-            onClick={() => setTheme((prev) => (prev === "light" ? "dark" : "light"))}
-            className="wm-btn-secondary h-8 px-2.5 text-xs"
-          >
-            {theme === "light" ? (
-              <>
-                <MoonIcon className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
-                <span className="hidden sm:inline">{m.app.darkTheme}</span>
-              </>
-            ) : (
-              <>
-                <SunIcon className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
-                <span className="hidden sm:inline">{m.app.lightTheme}</span>
-              </>
-            )}
-          </button>
-
-          <button
-            type="button"
-            data-testid="locale-switcher"
-            onClick={() => setLocale((prev) => (prev === "vi" ? "en" : "vi"))}
-            className="wm-btn-secondary h-8 px-2.5 text-xs font-medium"
-          >
-            <GlobeMarkIcon className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
-            {m.app.switchLang}
-          </button>
-        </div>
-      </div>
-    </header>
-  );
-
   if (sessionStatus === "loading") {
     return (
-      <div className="qts-canvas min-h-screen flex flex-col">
-        {headerBar}
-        <main className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col gap-8 px-4 py-8 sm:px-6 lg:flex-row">
-          <div className="hidden w-60 shrink-0 space-y-2 lg:block">
-            <div className="wm-skeleton h-9 w-full" />
-            <div className="wm-skeleton h-9 w-full" />
-            <div className="wm-skeleton h-9 w-full" />
-            <div className="wm-skeleton h-9 w-4/5" />
-          </div>
-          <div className="flex-1 space-y-6">
-            <p className="m-0 text-sm text-[var(--text-secondary)]" role="status">
-              {m.app.loadingSession}
-            </p>
-            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-              <div className="wm-skeleton h-28 w-full" />
-              <div className="wm-skeleton h-28 w-full" />
-              <div className="wm-skeleton h-28 w-full" />
-              <div className="wm-skeleton h-28 w-full" />
+      <div className="ws-shell">
+        <aside className="ws-rail hidden lg:flex">
+          <div className="px-3 py-5 space-y-6">
+            <div className="flex items-center gap-2.5 px-2">
+              <QtsBrandMark size={34} />
+              <div className="min-w-0">
+                <div className="truncate text-sm font-semibold leading-tight text-white">
+                  {m.app.brandTitle}
+                </div>
+                <div className="truncate text-xs text-[#94a3b8]">{m.app.brandSubtitle}</div>
+              </div>
             </div>
-            <div className="wm-skeleton h-56 w-full" />
+            <div className="space-y-2 px-2 opacity-25">
+              <div className="h-8 rounded-md bg-white/30" />
+              <div className="h-8 rounded-md bg-white/20" />
+              <div className="h-8 rounded-md bg-white/20" />
+              <div className="h-8 w-4/5 rounded-md bg-white/20" />
+            </div>
           </div>
+        </aside>
+        <main className="mx-auto w-full max-w-[1160px] flex-1 space-y-6 px-5 py-8 sm:px-8 lg:px-10">
+          <p className="m-0 text-sm text-[var(--text-secondary)]" role="status">
+            {m.app.loadingSession}
+          </p>
+          <div className="wm-skeleton h-16 w-full" />
+          <div className="wm-skeleton h-28 w-full" />
+          <div className="wm-skeleton h-52 w-full" />
         </main>
       </div>
     );
@@ -551,73 +469,53 @@ export function App() {
   }
 
   return (
-    <div className="qts-canvas min-h-screen flex flex-col">
-      {headerBar}
-
-      {/* Step-Up MFA Re-Authentication Banner */}
-      {stepUpMaxAge !== null && (
-        <div
-          role="alert"
-          data-testid="step-up-banner"
-          className="border-b border-[var(--sem-amber-border)] bg-[var(--sem-amber-bg)] px-4 py-3 text-[var(--sem-amber-text)]"
+    <div className="ws-shell">
+      {/* Compact mobile bar (< lg) */}
+      <header className="ws-mobile-bar">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <QtsBrandMark size={28} />
+          <div className="min-w-0">
+            <div className="truncate text-sm font-semibold leading-tight text-white">
+              {m.app.brandTitle}
+            </div>
+            <div className="truncate text-[11px] text-[#94a3b8]">
+              {currentUser?.global ? m.app.globalScope : m.app.tenantScope}
+            </div>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => setMobileNavOpen((prev) => !prev)}
+          aria-label={m.app.toggleNavigation}
+          aria-expanded={mobileNavOpen}
+          className="ws-rail-btn h-9 w-9 p-0"
         >
-          <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3">
-            <div className="flex items-start gap-2.5">
-              <AlertMarkIcon className="mt-0.5 h-4 w-4 shrink-0" />
-              <div>
-                <div className="text-sm font-semibold text-[var(--text-primary)]">
-                  {m.app.stepUpTitle}
-                </div>
-                <p className="m-0 text-xs tabular-nums">
-                  {m.app.stepUpDescription(stepUpMaxAge)}
-                </p>
+          {mobileNavOpen ? <CloseMarkIcon className="h-4 w-4" /> : <MenuLinesIcon className="h-4 w-4" />}
+        </button>
+      </header>
+
+      {/* Persistent QTS Midnight Navigation Rail */}
+      <aside className={`ws-rail ${mobileNavOpen ? "flex" : "hidden"} lg:flex`}>
+        <div className="flex flex-col flex-1 overflow-y-auto px-3 py-5">
+          <div className="mb-6 hidden lg:flex items-center gap-2.5 px-2">
+            <QtsBrandMark size={34} />
+            <div className="min-w-0">
+              <div className="truncate text-sm font-semibold leading-tight tracking-tight text-white">
+                {m.app.brandTitle}
+              </div>
+              <div className="truncate text-xs text-[#94a3b8]">
+                {currentUser?.global ? m.app.globalScope : m.app.tenantScope}
               </div>
             </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                data-testid="step-up-reauth-btn"
-                onClick={handleStepUpReauth}
-                className="wm-btn-primary h-8 px-3.5 text-xs"
-              >
-                {m.app.stepUpReauthButton}
-              </button>
-              <button
-                type="button"
-                onClick={() => setStepUpMaxAge(null)}
-                className="wm-btn-secondary h-8 px-3 text-xs"
-              >
-                {m.app.dismiss}
-              </button>
-            </div>
           </div>
-        </div>
-      )}
 
-      {sessionError && (
-        <div
-          role="alert"
-          className="border-b border-[var(--sem-red-border)] bg-[var(--sem-red-bg)] px-4 py-2.5 text-xs text-[var(--sem-red-text)]"
-        >
-          <div className="mx-auto max-w-[1440px]">
-            {sessionError === "SESSION_ERROR" ? m.app.sessionError : sessionError}
-          </div>
-        </div>
-      )}
-
-      {/* Main Workspace Layout: 240px navigation rail + clean fluid content */}
-      <div className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col gap-6 px-4 py-6 sm:px-6 lg:flex-row lg:gap-8">
-        <aside className={`${mobileNavOpen ? "block" : "hidden"} w-full shrink-0 lg:block lg:w-60`}>
-          <nav
-            aria-label="Primary navigation"
-            className="space-y-5 lg:sticky lg:top-[4.75rem]"
-          >
+          <nav aria-label="Primary navigation" className="space-y-6">
             {navGroups.map((group) => (
-              <div key={group.id} className="space-y-1.5">
-                <div className="px-3 text-xs font-medium text-[var(--text-muted)]">
+              <div key={group.id} className="space-y-1">
+                <div className="px-3 pb-1 text-xs font-medium text-[#64748b]">
                   {group.heading}
                 </div>
-                <ul className="m-0 list-none space-y-1 p-0">
+                <ul className="m-0 list-none space-y-0.5 p-0">
                   {group.items.map(({ key, label, icon: Icon }) => {
                     const isActive = activeNav === key;
                     return (
@@ -630,15 +528,11 @@ export function App() {
                             e.preventDefault();
                             selectNav(key);
                           }}
-                          className={`flex h-9 w-full items-center gap-2.5 rounded-lg px-3 text-sm transition-colors no-underline ${
-                            isActive
-                              ? "bg-[var(--accent-soft-bg)] font-medium text-[var(--accent-soft-text)] border border-[var(--accent-soft-border)]"
-                              : "border border-transparent font-normal text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
-                          }`}
+                          className="ws-nav-link"
                         >
                           <Icon
                             className={`h-4 w-4 shrink-0 ${
-                              isActive ? "text-[var(--accent-primary)]" : "text-[var(--text-muted)]"
+                              isActive ? "text-[#60a5fa]" : "text-[#64748b]"
                             }`}
                           />
                           <span className="truncate">{label}</span>
@@ -650,9 +544,122 @@ export function App() {
               </div>
             ))}
           </nav>
-        </aside>
+        </div>
 
-        <main className="min-w-0 flex-1 max-w-[1120px]">
+        {/* Account & utility controls anchored at rail bottom */}
+        <div className="border-t border-white/10 p-3 space-y-2.5">
+          {currentUser && (
+            <div
+              data-testid="session-badge"
+              className="rounded-lg bg-white/[0.04] px-3 py-2.5 text-xs"
+            >
+              <div className="flex items-center gap-2 font-medium text-white">
+                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#60a5fa]" aria-hidden="true" />
+                <span className="truncate">{roleLabel(currentUser.role, locale)}</span>
+              </div>
+              <div className="mt-1 truncate text-[#94a3b8]">
+                {currentUser.email ?? currentUser.subject}
+              </div>
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              data-testid="theme-switcher"
+              aria-label={m.app.themeToggleLabel}
+              onClick={() => setTheme((prev) => (prev === "light" ? "dark" : "light"))}
+              className="ws-rail-btn w-full"
+            >
+              {theme === "light" ? (
+                <>
+                  <MoonIcon className="h-3.5 w-3.5" />
+                  <span>{m.app.darkTheme}</span>
+                </>
+              ) : (
+                <>
+                  <SunIcon className="h-3.5 w-3.5" />
+                  <span>{m.app.lightTheme}</span>
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              data-testid="locale-switcher"
+              onClick={() => setLocale((prev) => (prev === "vi" ? "en" : "vi"))}
+              className="ws-rail-btn w-full"
+            >
+              <GlobeMarkIcon className="h-3.5 w-3.5" />
+              <span>{m.app.switchLang}</span>
+            </button>
+          </div>
+
+          <button
+            type="button"
+            data-testid="logout-btn"
+            onClick={() => void handleLogout()}
+            className="ws-rail-btn w-full h-9 text-xs text-[#e2e8f0]"
+          >
+            <LogoutDoorIcon className="h-3.5 w-3.5" />
+            <span>{m.app.logout}</span>
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Content Plane */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        {stepUpMaxAge !== null && (
+          <div
+            role="alert"
+            data-testid="step-up-banner"
+            className="border-b border-[var(--sem-amber-border)] bg-[var(--sem-amber-bg)] px-6 py-3 text-[var(--sem-amber-text)] lg:px-10"
+          >
+            <div className="mx-auto flex max-w-[1160px] flex-wrap items-center justify-between gap-3">
+              <div className="flex items-start gap-2.5">
+                <AlertMarkIcon className="mt-0.5 h-4 w-4 shrink-0" />
+                <div>
+                  <div className="text-sm font-semibold text-[var(--text-primary)]">
+                    {m.app.stepUpTitle}
+                  </div>
+                  <p className="m-0 text-xs tabular-nums">
+                    {m.app.stepUpDescription(stepUpMaxAge)}
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  data-testid="step-up-reauth-btn"
+                  onClick={handleStepUpReauth}
+                  className="wm-btn-primary h-8 px-3.5 text-xs"
+                >
+                  {m.app.stepUpReauthButton}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStepUpMaxAge(null)}
+                  className="wm-btn-secondary h-8 px-3 text-xs"
+                >
+                  {m.app.dismiss}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {sessionError && (
+          <div
+            role="alert"
+            className="border-b border-[var(--sem-red-border)] bg-[var(--sem-red-bg)] px-6 py-2.5 text-xs text-[var(--sem-red-text)] lg:px-10"
+          >
+            <div className="mx-auto max-w-[1160px]">
+              {sessionError === "SESSION_ERROR" ? m.app.sessionError : sessionError}
+            </div>
+          </div>
+        )}
+
+        <main className="mx-auto w-full max-w-[1160px] flex-1 px-5 py-7 sm:px-8 lg:px-10 lg:py-9">
           {activeNav === "dashboard" && (
             <DashboardPage locale={locale} onNavigate={selectNav} />
           )}
