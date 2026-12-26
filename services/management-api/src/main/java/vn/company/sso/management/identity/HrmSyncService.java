@@ -37,7 +37,7 @@ import java.util.UUID;
 public class HrmSyncService {
 
     private static final Logger log = LoggerFactory.getLogger(HrmSyncService.class);
-    static final List<String> ONBOARDING_REQUIRED_ACTIONS = List.of("UPDATE_PASSWORD", "CONFIGURE_TOTP");
+    public static final List<String> ONBOARDING_REQUIRED_ACTIONS = List.of("UPDATE_PASSWORD", "CONFIGURE_TOTP");
 
     private final TenantRepository tenantRepository;
     private final IdentityRecordRepository identityRecordRepository;
@@ -693,7 +693,7 @@ public class HrmSyncService {
         }
     }
 
-    static String composeFullName(String firstName, String lastName, String fallback) {
+    public static String composeFullName(String firstName, String lastName, String fallback) {
         String fn = trimToEmpty(firstName);
         String ln = trimToEmpty(lastName);
         if (!fn.isEmpty() && !ln.isEmpty()) {
@@ -708,7 +708,7 @@ public class HrmSyncService {
         return fallback;
     }
 
-    static String firstPart(String fullName) {
+    public static String firstPart(String fullName) {
         if (!StringUtils.hasText(fullName)) {
             return "";
         }
@@ -717,7 +717,7 @@ public class HrmSyncService {
         return idx > 0 ? trimmed.substring(0, idx) : trimmed;
     }
 
-    static String lastPart(String fullName) {
+    public static String lastPart(String fullName) {
         if (!StringUtils.hasText(fullName)) {
             return "";
         }

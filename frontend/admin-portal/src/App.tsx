@@ -15,6 +15,7 @@ import {
   MenuLinesIcon,
   MoonIcon,
   OverviewIcon,
+  ShieldMarkIcon,
   SunIcon
 } from "./components/Icons";
 import { QtsBrandMark } from "./components/QtsBrandMark";
@@ -24,12 +25,14 @@ import { ApprovalsPage } from "./pages/ApprovalsPage";
 import { AppsPage } from "./pages/AppsPage";
 import { AuditDlqPage } from "./pages/AuditDlqPage";
 import { DashboardPage } from "./pages/DashboardPage";
+import { GovernancePage } from "./pages/GovernancePage";
 import { TenantsPage } from "./pages/TenantsPage";
 import { UsersPage } from "./pages/UsersPage";
 
 export type NavKey =
   | "dashboard"
   | "tenants"
+  | "governance"
   | "apps"
   | "users"
   | "approvals"
@@ -38,6 +41,7 @@ export type NavKey =
 const VALID_NAV_KEYS: readonly NavKey[] = [
   "dashboard",
   "tenants",
+  "governance",
   "apps",
   "users",
   "approvals",
@@ -264,6 +268,7 @@ export function App() {
       heading: m.app.navDirectoryGroup,
       items: [
         { key: "tenants", label: m.nav.tenants, icon: BuildingIcon },
+        { key: "governance", label: m.nav.governance, icon: ShieldMarkIcon },
         { key: "apps", label: m.nav.apps, icon: AppGridIcon },
         { key: "users", label: m.nav.users, icon: DirectoryUsersIcon }
       ]
@@ -684,6 +689,9 @@ export function App() {
             <DashboardPage locale={locale} onNavigate={selectNav} />
           )}
           {activeNav === "tenants" && <TenantsPage locale={locale} />}
+          {activeNav === "governance" && (
+            <GovernancePage locale={locale} currentUser={currentUser} />
+          )}
           {activeNav === "apps" && <AppsPage locale={locale} currentUser={currentUser} />}
           {activeNav === "users" && <UsersPage locale={locale} currentUser={currentUser} />}
           {activeNav === "approvals" && (

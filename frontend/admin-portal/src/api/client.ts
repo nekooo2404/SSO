@@ -6,11 +6,13 @@ import type {
   ApprovalDecisionRequest,
   ApprovalRequestResponse,
   AuditLogResponse,
+  CreateCoreHrmEmployeeRequest,
   CreateLocalUserRequest,
   CreateTenantRequest,
   DashboardSummaryResponse,
   DecommissionRequest,
   DeleteUserRequest,
+  EmployeeGovernanceView,
   FinalizeDecommissionResponse,
   FinalizeOffboardResponse,
   FinalizeUserDeleteResponse,
@@ -19,18 +21,23 @@ import type {
   LogoutResponse,
   OffboardRequest,
   OutboxEventResponse,
+  ProductCatalogResponse,
+  ProvisionCompanyOwnerRequest,
   PublicTenantOption,
   RegisterAppRequest,
   ResetMfaResult,
   RevokeSessionsResult,
   SecretHandoffResult,
   TenantApprovalResponse,
+  TenantGovernanceOverview,
   TenantHrmConfigView,
   TenantResponse,
   UpdateTenantRequest,
   UpdateUserRequest,
+  UpsertTenantEntitlementRequest,
   UpsertTenantHrmConfigRequest,
   UpsertTenantHrmConfigResponse,
+  UpsertUserGrantRequest,
   UserApprovalResponse,
   UserResponse
 } from "./types";
@@ -452,6 +459,84 @@ class AdminApiClient {
     return this.request<OutboxEventResponse>(
       `/api/v1/admin/outbox/${encodeURIComponent(eventId)}/retry`,
       { method: "POST" }
+    );
+  }
+
+  listProductCatalog(): Promise<ProductCatalogResponse[]> {
+    return this.request<ProductCatalogResponse[]>("/api/v1/admin/entitlements/catalog");
+  }
+
+  getTenantGovernance(tenantId: string): Promise<TenantGovernanceOverview> {
+    return this.request<TenantGovernanceOverview>(
+      `/api/v1/admin/entitlements/tenants/${encodeURIComponent(tenantId)}`
+    );
+  }
+
+  provisionCompanyOwner(
+    tenantId: string,
+    req: ProvisionCompanyOwnerRequest
+  ): Promise<TenantGovernanceOverview> {
+    return this.request<TenantGovernanceOverview>(
+      `/api/v1/admin/entitlements/tenants/${encodeURIComponent(tenantId)}/owner`,
+      {
+        method: "POST",
+        body: JSON.stringify(req)
+      }
+    );
+  }
+
+  upsertTenantEntitlement(
+    tenantId: string,
+    productCode: string,
+    req: UpsertTenantEntitlementRequest
+  ): Promise<TenantGovernanceOverview> {
+    return this.request<TenantGovernanceOverview>(
+      `/api/v1/admin/entitlements/tenants/${encodeURIComponent(tenantId)}/products/${encodeURIComponent(productCode)}`,
+      {
+        method: "PUT",
+        body: JSON.stringify(req)
+      }
+    );
+  }
+
+  setProductAppAdmins(
+    tenantId: string,
+    productCode: string,
+    identityIds: string[]
+  ): Promise<TenantGovernanceOverview> {
+    return this.request<TenantGovernanceOverview>(
+      `/api/v1/admin/entitlements/tenants/${encodeURIComponent(tenantId)}/products/${encodeURIComponent(productCode)}/admins`,
+      {
+        method: "PUT",
+        body: JSON.stringify({ identityIds })
+      }
+    );
+  }
+
+  createCoreHrmEmployee(
+    tenantId: string,
+    req: CreateCoreHrmEmployeeRequest
+  ): Promise<EmployeeGovernanceView> {
+    return this.request<EmployeeGovernanceView>(
+      `/api/v1/admin/entitlements/tenants/${encodeURIComponent(tenantId)}/employees`,
+      {
+        method: "POST",
+        body: JSON.stringify(req)
+      }
+    );
+  }
+
+  upsertUserAppGrant(
+    tenantId: string,
+    identityId: string,
+    req: UpsertUserGrantRequest
+  ): Promise<TenantGovernanceOverview> {
+    return this.request<TenantGovernanceOverview>(
+      `/api/v1/admin/entitlements/tenants/${encodeURIComponent(tenantId)}/users/${encodeURIComponent(identityId)}/grants`,
+      {
+        method: "PUT",
+        body: JSON.stringify(req)
+      }
     );
   }
 }

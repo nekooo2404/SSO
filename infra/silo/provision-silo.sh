@@ -234,8 +234,83 @@ BEGIN
 END;
 \$\$;
 
+CREATE OR REPLACE FUNCTION sso_entitlement_sync_user(
+  p_issuer text,
+  p_subject text,
+  p_employee_code text,
+  p_email text,
+  p_full_name text,
+  p_status text,
+  p_role text,
+  p_tenant_slug text DEFAULT '${TENANT_SLUG}'
+)
+RETURNS text
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS \$\$
+DECLARE
+  v_user_id text;
+  v_email text := LOWER(BTRIM(COALESCE(p_email, '')));
+  v_name text := COALESCE(NULLIF(BTRIM(p_full_name), ''), v_email);
+  v_role text := CASE UPPER(BTRIM(COALESCE(p_role, 'EMPLOYEE')))
+    WHEN 'DIRECTOR' THEN 'DIRECTOR'
+    WHEN 'MANAGER' THEN 'MANAGER'
+    WHEN 'HR' THEN 'HR'
+    WHEN 'ACCOUNTANT' THEN 'ACCOUNTANT'
+    WHEN 'WAREHOUSE' THEN 'WAREHOUSE'
+    WHEN 'BUYER' THEN 'BUYER'
+    WHEN 'ASSET_MANAGER' THEN 'ASSET_MANAGER'
+    WHEN 'MARKETER' THEN 'MARKETER'
+    ELSE 'EMPLOYEE'
+  END;
+  v_status text := CASE WHEN UPPER(BTRIM(COALESCE(p_status, 'ACTIVE'))) = 'ACTIVE' THEN 'ACTIVE' ELSE 'INACTIVE' END;
+BEGIN
+  IF v_email = '' OR p_issuer IS NULL OR p_subject IS NULL THEN
+    RETURN NULL;
+  END IF;
+
+  SELECT sil.user_id INTO v_user_id
+  FROM sso_identity_links sil
+  WHERE sil.issuer = p_issuer AND sil.subject = p_subject
+  LIMIT 1;
+
+  IF v_user_id IS NULL THEN
+    SELECT u.id INTO v_user_id FROM users u WHERE LOWER(u.email) = v_email LIMIT 1;
+  END IF;
+
+  IF v_user_id IS NULL THEN
+    INSERT INTO tenants (id, slug, name, status, created_at, updated_at)
+    VALUES ('qsystem-default', COALESCE(NULLIF(BTRIM(p_tenant_slug), ''), '${TENANT_SLUG}'), COALESCE(NULLIF(BTRIM(p_tenant_slug), ''), '${TENANT_SLUG}'), 'ACTIVE', NOW(), NOW())
+    ON CONFLICT (id) DO NOTHING;
+
+    v_user_id := 'sso-u-' || md5(p_issuer || '|' || p_subject);
+    INSERT INTO users (id, email, name, password_hash, role, status, tenant_id, created_at, updated_at, legal_hold)
+    VALUES (v_user_id, v_email, v_name, 'sso-only-managed', v_role::"Role", v_status, 'qsystem-default', NOW(), NOW(), false)
+    ON CONFLICT (email) DO UPDATE SET
+      name = EXCLUDED.name,
+      role = EXCLUDED.role,
+      status = EXCLUDED.status,
+      updated_at = NOW()
+    RETURNING id INTO v_user_id;
+  ELSE
+    UPDATE users
+    SET name = v_name,
+        email = v_email,
+        role = v_role::"Role",
+        status = v_status,
+        updated_at = NOW()
+    WHERE id = v_user_id;
+  END IF;
+
+  PERFORM sso_hrm_upsert_identity_link(v_user_id, p_employee_code, p_issuer, p_subject, p_tenant_slug, 1);
+  RETURN v_user_id;
+END;
+\$\$;
+
 GRANT EXECUTE ON FUNCTION sso_hrm_employee_directory(text, text) TO qsystem_app, qsystem_worker;
 GRANT EXECUTE ON FUNCTION sso_hrm_upsert_identity_link(text, text, text, text, text, bigint) TO qsystem_app, qsystem_worker;
+GRANT EXECUTE ON FUNCTION sso_entitlement_sync_user(text, text, text, text, text, text, text, text) TO qsystem_app, qsystem_worker;
 SQL
 
 if [ -n "$ADMIN_EMAIL" ]; then

@@ -39,6 +39,7 @@ export interface Messages {
   nav: {
     dashboard: string;
     tenants: string;
+    governance: string;
     apps: string;
     users: string;
     approvals: string;
@@ -265,6 +266,46 @@ export interface Messages {
     statusFilter: string;
     allStatuses: string;
   };
+  governance: {
+    title: string;
+    subtitle: string;
+    selectTenant: string;
+    modeNoApps: string;
+    modeSingleApp: string;
+    modeSingleAppDesc: string;
+    modeMultiApp: string;
+    modeMultiAppDesc: string;
+    ownerSectionTitle: string;
+    ownerNotAssigned: string;
+    provisionOwnerButton: string;
+    provisionOwnerTitle: string;
+    entitlementsTitle: string;
+    entitlementsSubtitle: string;
+    configurePackageButton: string;
+    configurePackageTitle: (productName: string) => string;
+    delegateAdminsButton: string;
+    delegateAdminsTitle: (productName: string) => string;
+    productEnabledLabel: string;
+    enabledBadge: string;
+    disabledBadge: string;
+    implicitOwnerBadge: string;
+    autoInheritedBadge: string;
+    noAppAdminYet: string;
+    singleAppLockedHint: string;
+    coreHrmTitle: string;
+    coreHrmSubtitle: string;
+    addEmployeeButton: string;
+    addEmployeeTitle: string;
+    manageGrantsButton: string;
+    manageGrantsTitle: (fullName: string) => string;
+    appRoleLabel: string;
+    grantActiveLabel: string;
+    ceilingHint: string;
+    savedSuccess: string;
+    ownerProvisionedSuccess: string;
+    employeeCreatedSuccess: string;
+    noEntitledAppsForGrant: string;
+  };
 }
 
 export const messages: Record<Locale, Messages> = {
@@ -311,6 +352,7 @@ export const messages: Record<Locale, Messages> = {
     nav: {
       dashboard: "Tổng quan",
       tenants: "Đơn vị",
+      governance: "Gói & Phân quyền",
       apps: "Ứng dụng kết nối",
       users: "Người dùng",
       approvals: "Phê duyệt yêu cầu",
@@ -554,6 +596,51 @@ export const messages: Record<Locale, Messages> = {
       retriedSuccess: "Đã đưa sự kiện vào hàng đợi gửi lại",
       statusFilter: "Trạng thái",
       allStatuses: "Tất cả"
+    },
+    governance: {
+      title: "Gói phần mềm, Phân quyền & HRM lõi",
+      subtitle:
+        "Quản trị phần mềm/module/chức năng được cấp cho doanh nghiệp, chế độ tự động 1 phần mềm ↔ nhiều phần mềm, chỉ định Admin phần mềm và phân quyền nhân sự.",
+      selectTenant: "Doanh nghiệp đang quản trị",
+      modeNoApps: "Chưa cấp phần mềm",
+      modeSingleApp: "Chế độ 1 phần mềm — Chủ doanh nghiệp là Chủ phần mềm",
+      modeSingleAppDesc:
+        "Doanh nghiệp hiện dùng 1 phần mềm nên Chủ doanh nghiệp tự động là Chủ/Admin trực tiếp. Khi mua thêm phần mềm thứ 2, hệ thống sẽ tự chuyển sang chế độ Đa phần mềm để chỉ định Admin cho từng phần mềm.",
+      modeMultiApp: "Chế độ Đa phần mềm — Phân công Admin từng phần mềm",
+      modeMultiAppDesc:
+        "Doanh nghiệp đang dùng từ 2 phần mềm trở lên. Chủ doanh nghiệp quản trị HRM lõi (thêm/phân quyền nhân sự) và tự chỉ định hoặc bàn giao Admin cho từng phần mềm trong phạm vi gói đã cấp.",
+      ownerSectionTitle: "Tài khoản Chủ doanh nghiệp",
+      ownerNotAssigned: "Chưa cấp tài khoản Chủ doanh nghiệp cho đơn vị này.",
+      provisionOwnerButton: "Cấp tài khoản Chủ doanh nghiệp",
+      provisionOwnerTitle: "Cấp 1 tài khoản Chủ doanh nghiệp",
+      entitlementsTitle: "Phần mềm, Module & Chức năng được cấp",
+      entitlementsSubtitle:
+        "Global Admin quyết định trần quyền (phần mềm, module, chức năng). Chủ doanh nghiệp và Admin phần mềm chỉ phân quyền trong phạm vi đã mở.",
+      configurePackageButton: "Cấu hình gói & chức năng",
+      configurePackageTitle: (productName) => `Cấu hình gói quyền: ${productName}`,
+      delegateAdminsButton: "Chỉ định Admin phần mềm",
+      delegateAdminsTitle: (productName) => `Chỉ định Admin cho ${productName}`,
+      productEnabledLabel: "Bật quyền truy cập phần mềm này cho doanh nghiệp",
+      enabledBadge: "Đang cấp phép",
+      disabledBadge: "Chưa mở",
+      implicitOwnerBadge: "Chủ phần mềm trực tiếp (1 app)",
+      autoInheritedBadge: "Tạm giữ từ chế độ 1 phần mềm",
+      noAppAdminYet: "Chưa chỉ định Admin phần mềm",
+      singleAppLockedHint: "Tự động mở khi doanh nghiệp mua từ 2 phần mềm trở lên",
+      coreHrmTitle: "HRM lõi — Danh bạ nhân sự & Phân quyền",
+      coreHrmSubtitle:
+        "Chủ doanh nghiệp thêm nhân sự mới và cập nhật vai trò, module, chức năng từng nhân sự (tự động đồng bộ xuống QSystem & các phần mềm vệ tinh).",
+      addEmployeeButton: "Thêm nhân sự (HRM lõi)",
+      addEmployeeTitle: "Thêm nhân sự mới vào doanh nghiệp",
+      manageGrantsButton: "Phân quyền phần mềm",
+      manageGrantsTitle: (fullName) => `Phân quyền phần mềm: ${fullName}`,
+      appRoleLabel: "Vai trò trong phần mềm",
+      grantActiveLabel: "Cho phép nhân sự truy cập phần mềm này",
+      ceilingHint: "Chỉ hiển thị các module và chức năng mà Global Admin đã mở cho doanh nghiệp.",
+      savedSuccess: "Đã lưu cấu hình và đẩy đồng bộ sang các phần mềm vệ tinh.",
+      ownerProvisionedSuccess: "Đã cấp tài khoản Chủ doanh nghiệp thành công.",
+      employeeCreatedSuccess: "Đã thêm nhân sự mới vào HRM lõi và đồng bộ sang Keycloak.",
+      noEntitledAppsForGrant: "Doanh nghiệp chưa được Global Admin mở phần mềm nào."
     }
   },
   en: {
@@ -599,6 +686,7 @@ export const messages: Record<Locale, Messages> = {
     nav: {
       dashboard: "Overview",
       tenants: "Units",
+      governance: "Packages & Access",
       apps: "Connected Apps",
       users: "Users",
       approvals: "Approvals",
@@ -842,6 +930,51 @@ export const messages: Record<Locale, Messages> = {
       retriedSuccess: "Queued for retry",
       statusFilter: "Status",
       allStatuses: "All"
+    },
+    governance: {
+      title: "Software Entitlements, Delegation & Core HRM",
+      subtitle:
+        "Manage enterprise software/module/feature ceilings, automatic single-app to multi-app delegation, per-app admins, and employee access.",
+      selectTenant: "Selected enterprise",
+      modeNoApps: "No software entitled",
+      modeSingleApp: "Single-App Owner Mode",
+      modeSingleAppDesc:
+        "This company has 1 active software package, so the Company Owner acts directly as the App Owner. Adding a 2nd software automatically switches to Multi-App Delegated Mode.",
+      modeMultiApp: "Multi-App Delegated Mode",
+      modeMultiAppDesc:
+        "This company has 2+ active software packages. The Company Owner manages Core HRM and delegates or hands over App Admins per software.",
+      ownerSectionTitle: "Company Owner Account",
+      ownerNotAssigned: "No Company Owner account provisioned for this unit yet.",
+      provisionOwnerButton: "Provision Company Owner",
+      provisionOwnerTitle: "Provision Company Owner Account",
+      entitlementsTitle: "Entitled Software, Modules & Features",
+      entitlementsSubtitle:
+        "Global Admin defines the entitlement ceiling. Company Owners and App Admins can only grant permissions within this ceiling.",
+      configurePackageButton: "Configure package",
+      configurePackageTitle: (productName) => `Configure entitlement: ${productName}`,
+      delegateAdminsButton: "Assign App Admins",
+      delegateAdminsTitle: (productName) => `Assign App Admins for ${productName}`,
+      productEnabledLabel: "Enable this software for the enterprise",
+      enabledBadge: "Entitled",
+      disabledBadge: "Not entitled",
+      implicitOwnerBadge: "Direct App Owner (1 app)",
+      autoInheritedBadge: "Preserved from 1-app mode",
+      noAppAdminYet: "No App Admin assigned yet",
+      singleAppLockedHint: "Automatically unlocks when the company has 2+ software packages",
+      coreHrmTitle: "Core HRM — Employee Directory & Access Grants",
+      coreHrmSubtitle:
+        "Company Owners add employees and manage per-app roles, modules, and features (auto-synced to QSystem and companion apps).",
+      addEmployeeButton: "Add employee (Core HRM)",
+      addEmployeeTitle: "Add new employee",
+      manageGrantsButton: "Manage app access",
+      manageGrantsTitle: (fullName) => `App access grants: ${fullName}`,
+      appRoleLabel: "Role inside application",
+      grantActiveLabel: "Allow employee to access this software",
+      ceilingHint: "Only modules and features enabled by Global Admin for this enterprise are available.",
+      savedSuccess: "Saved and dispatched sync events to connected software silos.",
+      ownerProvisionedSuccess: "Company Owner provisioned successfully.",
+      employeeCreatedSuccess: "Employee created in Core HRM and synced to Keycloak.",
+      noEntitledAppsForGrant: "No software packages have been enabled by Global Admin yet."
     }
   }
 };

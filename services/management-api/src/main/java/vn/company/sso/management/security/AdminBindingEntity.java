@@ -37,6 +37,9 @@ public class AdminBindingEntity {
     @Column(name = "active", nullable = false)
     private boolean active;
 
+    @Column(name = "is_company_owner", nullable = false)
+    private boolean companyOwner;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -97,6 +100,14 @@ public class AdminBindingEntity {
 
     public void setActive(boolean active) {
         this.active = active;
+    }
+
+    public boolean isCompanyOwner() {
+        return companyOwner;
+    }
+
+    public void setCompanyOwner(boolean companyOwner) {
+        this.companyOwner = companyOwner;
     }
 
     public Instant getCreatedAt() {

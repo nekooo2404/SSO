@@ -17,6 +17,7 @@ import { App, REMEMBERED_COMPANY_ID_KEY } from "../App";
 import { ApprovalsPage } from "../pages/ApprovalsPage";
 import { AppsPage } from "../pages/AppsPage";
 import { AuditDlqPage } from "../pages/AuditDlqPage";
+import { GovernancePage } from "../pages/GovernancePage";
 import { TenantsPage } from "../pages/TenantsPage";
 import { UsersPage } from "../pages/UsersPage";
 
@@ -1089,6 +1090,163 @@ describe("Custom Admin Portal", () => {
       expect(screen.getByTestId("hrm-one-time-secret-value")).toHaveTextContent(
         "silo-hmac-secret-once-abcdef123456"
       );
+    });
+  });
+
+  it("GovernancePage visualizes SINGLE_APP_OWNER and switches to MULTI_APP_DELEGATED when 2nd product enabled", async () => {
+    const sampleCatalog = [
+      {
+        productCode: "qsystem",
+        displayName: "QSystem ERP",
+        description: "ERP",
+        active: true,
+        updatedAt: "2026-12-27T00:00:00Z",
+        modules: [
+          {
+            code: "qhrm",
+            name: "QHRM",
+            core: true,
+            features: [{ code: "qhrm.directory", name: "Core Directory" }]
+          }
+        ]
+      },
+      {
+        productCode: "qpos",
+        displayName: "QPOS",
+        description: "POS",
+        active: true,
+        updatedAt: "2026-12-27T00:00:00Z",
+        modules: [
+          {
+            code: "pos_sales",
+            name: "POS Sales",
+            core: true,
+            features: [{ code: "pos_sales.checkout", name: "Checkout" }]
+          }
+        ]
+      }
+    ];
+
+    const singleAppOverview = {
+      tenantId: TENANT_ID,
+      tenantSlug: SAMPLE_TENANT.slug,
+      tenantDisplayName: SAMPLE_TENANT.displayName,
+      governanceMode: "SINGLE_APP_OWNER",
+      activeProductCount: 1,
+      canDelegateAppAdmins: false,
+      companyOwner: {
+        bindingId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        identityId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+        employeeCode: "OWNER-001",
+        issuer: "https://sso.company.vn/realms/acme-vn",
+        subject: "owner-sub-1",
+        email: "owner@acme.vn",
+        fullName: "Nguyen Chu DN",
+        primaryOwner: true
+      },
+      entitlements: [
+        {
+          productCode: "qsystem",
+          displayName: "QSystem ERP",
+          enabled: true,
+          enabledModules: ["qhrm"],
+          enabledFeatures: ["qhrm.directory"],
+          appAdmins: [
+            {
+              identityId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+              employeeCode: "OWNER-001",
+              issuer: "https://sso.company.vn/realms/acme-vn",
+              subject: "owner-sub-1",
+              email: "owner@acme.vn",
+              fullName: "Nguyen Chu DN",
+              autoInherited: false,
+              implicitSingleAppOwner: true
+            }
+          ],
+          version: 1,
+          updatedAt: "2026-12-27T00:00:00Z"
+        }
+      ],
+      employees: [
+        {
+          identityId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+          employeeCode: "OWNER-001",
+          issuer: "https://sso.company.vn/realms/acme-vn",
+          subject: "owner-sub-1",
+          email: "owner@acme.vn",
+          fullName: "Nguyen Chu DN",
+          status: "ACTIVE",
+          companyOwner: true,
+          adminOfProducts: ["qsystem"],
+          grants: []
+        }
+      ]
+    };
+
+    const multiAppOverview = {
+      ...singleAppOverview,
+      governanceMode: "MULTI_APP_DELEGATED",
+      activeProductCount: 2,
+      canDelegateAppAdmins: true,
+      entitlements: [
+        {
+          ...singleAppOverview.entitlements[0],
+          appAdmins: [
+            {
+              ...singleAppOverview.entitlements[0].appAdmins[0],
+              autoInherited: true,
+              implicitSingleAppOwner: false
+            }
+          ]
+        },
+        {
+          productCode: "qpos",
+          displayName: "QPOS",
+          enabled: true,
+          enabledModules: ["pos_sales"],
+          enabledFeatures: ["pos_sales.checkout"],
+          appAdmins: [],
+          version: 1,
+          updatedAt: "2026-12-27T00:00:00Z"
+        }
+      ]
+    };
+
+    const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/admin/entitlements/catalog")) {
+        return Promise.resolve(jsonResponse(sampleCatalog));
+      }
+      if (url.endsWith("/api/v1/admin/tenants")) {
+        return Promise.resolve(jsonResponse([SAMPLE_TENANT]));
+      }
+      if (url.endsWith(`/api/v1/admin/entitlements/tenants/${TENANT_ID}`)) {
+        return Promise.resolve(jsonResponse(singleAppOverview));
+      }
+      if (url.endsWith(`/api/v1/admin/entitlements/tenants/${TENANT_ID}/products/qpos`) && init?.method === "PUT") {
+        return Promise.resolve(jsonResponse(multiAppOverview));
+      }
+      return Promise.resolve(jsonResponse([]));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const user = userEvent.setup();
+    render(<GovernancePage locale="vi" currentUser={CURRENT_USER} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("governance-mode-badge")).toHaveTextContent(/Chế độ 1 phần mềm/i);
+    });
+    expect(screen.queryByTestId("delegate-admins-qsystem")).not.toBeInTheDocument();
+
+    // Global Admin enables 2nd software (qpos)
+    await user.click(screen.getByTestId("configure-entitlement-qpos"));
+    const modal = screen.getByTestId("configure-entitlement-modal");
+    await user.click(within(modal).getByTestId("save-entitlement-btn"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("governance-mode-badge")).toHaveTextContent(/Chế độ Đa phần mềm/i);
+      expect(screen.getByTestId("delegate-admins-qsystem")).toBeEnabled();
+      expect(screen.getByTestId("delegate-admins-qpos")).toBeEnabled();
     });
   });
 });

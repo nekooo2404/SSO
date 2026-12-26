@@ -420,3 +420,127 @@ export interface OutboxEventResponse {
   updatedAt: string;
   deliveries: DeliveryResponse[];
 }
+
+export type GovernanceMode = "NO_APPS" | "SINGLE_APP_OWNER" | "MULTI_APP_DELEGATED";
+
+export interface CatalogFeature {
+  code: string;
+  name: string;
+}
+
+export interface CatalogModule {
+  code: string;
+  name: string;
+  core: boolean;
+  features: CatalogFeature[];
+}
+
+export interface ProductCatalogResponse {
+  productCode: string;
+  displayName: string;
+  description: string | null;
+  modules: CatalogModule[];
+  active: boolean;
+  updatedAt: string;
+}
+
+export interface CompanyOwnerSummary {
+  bindingId: string;
+  identityId: string | null;
+  employeeCode: string | null;
+  issuer: string;
+  subject: string;
+  email: string;
+  fullName: string;
+  primaryOwner: boolean;
+}
+
+export interface AppAdminAssignment {
+  identityId: string | null;
+  employeeCode: string | null;
+  issuer: string;
+  subject: string;
+  email: string;
+  fullName: string;
+  autoInherited: boolean;
+  implicitSingleAppOwner: boolean;
+}
+
+export interface TenantProductEntitlementView {
+  productCode: string;
+  displayName: string;
+  enabled: boolean;
+  enabledModules: string[];
+  enabledFeatures: string[];
+  appAdmins: AppAdminAssignment[];
+  version: number;
+  updatedAt: string;
+}
+
+export interface UserEffectiveGrantView {
+  productCode: string;
+  appRole: string;
+  active: boolean;
+  grantedModules: string[];
+  grantedFeatures: string[];
+  effectiveModules: string[];
+  effectiveFeatures: string[];
+  isAppAdmin: boolean;
+  updatedAt: string;
+}
+
+export interface EmployeeGovernanceView {
+  identityId: string;
+  employeeCode: string;
+  issuer: string;
+  subject: string;
+  email: string;
+  fullName: string;
+  status: IdentityStatus;
+  companyOwner: boolean;
+  adminOfProducts: string[];
+  grants: UserEffectiveGrantView[];
+}
+
+export interface TenantGovernanceOverview {
+  tenantId: string;
+  tenantSlug: string;
+  tenantDisplayName: string;
+  governanceMode: GovernanceMode;
+  activeProductCount: number;
+  canDelegateAppAdmins: boolean;
+  companyOwner: CompanyOwnerSummary | null;
+  entitlements: TenantProductEntitlementView[];
+  employees: EmployeeGovernanceView[];
+}
+
+export interface UpsertTenantEntitlementRequest {
+  productCode?: string;
+  enabled: boolean;
+  enabledModules: string[];
+  enabledFeatures: string[];
+}
+
+export interface ProvisionCompanyOwnerRequest {
+  employeeCode: string;
+  email: string;
+  firstName: string;
+  lastName: string;
+  initialEntitlements?: UpsertTenantEntitlementRequest[];
+}
+
+export interface CreateCoreHrmEmployeeRequest {
+  employeeCode: string;
+  email: string;
+  firstName: string;
+  lastName: string;
+  initialGrants?: UpsertUserGrantRequest[];
+}
+
+export interface UpsertUserGrantRequest {
+  productCode: string;
+  appRole: string;
+  active: boolean;
+  grantedModules: string[];
+  grantedFeatures: string[];
+}
