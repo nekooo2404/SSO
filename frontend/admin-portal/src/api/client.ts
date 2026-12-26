@@ -25,9 +25,12 @@ import type {
   RevokeSessionsResult,
   SecretHandoffResult,
   TenantApprovalResponse,
+  TenantHrmConfigView,
   TenantResponse,
   UpdateTenantRequest,
   UpdateUserRequest,
+  UpsertTenantHrmConfigRequest,
+  UpsertTenantHrmConfigResponse,
   UserApprovalResponse,
   UserResponse
 } from "./types";
@@ -330,14 +333,31 @@ class AdminApiClient {
     return this.request<UserResponse[]>(`/api/v1/admin/users${buildQuery({ tenantId })}`);
   }
 
-  getHrmSyncStatus(): Promise<HrmSyncStatusResponse> {
-    return this.request<HrmSyncStatusResponse>("/api/v1/admin/hrm/status");
+  getHrmSyncStatus(tenantId?: string): Promise<HrmSyncStatusResponse> {
+    return this.request<HrmSyncStatusResponse>(`/api/v1/admin/hrm/status${buildQuery({ tenantId })}`);
   }
 
-  triggerHrmSync(): Promise<HrmSyncStatusResponse> {
-    return this.request<HrmSyncStatusResponse>("/api/v1/admin/hrm/sync", {
+  triggerHrmSync(tenantId?: string): Promise<HrmSyncStatusResponse> {
+    return this.request<HrmSyncStatusResponse>(`/api/v1/admin/hrm/sync${buildQuery({ tenantId })}`, {
       method: "POST"
     });
+  }
+
+  listHrmConfigs(): Promise<TenantHrmConfigView[]> {
+    return this.request<TenantHrmConfigView[]>("/api/v1/admin/hrm/configs");
+  }
+
+  upsertTenantHrmConfig(
+    tenantId: string,
+    req: UpsertTenantHrmConfigRequest
+  ): Promise<UpsertTenantHrmConfigResponse> {
+    return this.request<UpsertTenantHrmConfigResponse>(
+      `/api/v1/admin/hrm/configs/${encodeURIComponent(tenantId)}`,
+      {
+        method: "PUT",
+        body: JSON.stringify(req)
+      }
+    );
   }
 
   createLocalUser(req: CreateLocalUserRequest): Promise<UserResponse> {

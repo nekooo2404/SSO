@@ -1031,4 +1031,64 @@ describe("Custom Admin Portal", () => {
       expect(screen.getByText(/tạo mới: 1, cập nhật: 1/i)).toBeInTheDocument();
     });
   });
+
+  it("TenantsPage configures dedicated QSystem Silo HRM URL and displays one-time HMAC secret", async () => {
+    const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/admin/tenants")) {
+        return Promise.resolve(jsonResponse([SAMPLE_TENANT]));
+      }
+      if (url.endsWith("/api/v1/admin/hrm/configs")) {
+        return Promise.resolve(jsonResponse([]));
+      }
+      if (url.includes(`/api/v1/admin/hrm/configs/${TENANT_ID}`) && init?.method === "PUT") {
+        return Promise.resolve(
+          jsonResponse({
+            config: {
+              id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+              tenantId: TENANT_ID,
+              tenantSlug: SAMPLE_TENANT.slug,
+              tenantDisplayName: SAMPLE_TENANT.displayName,
+              provider: "QSYSTEM",
+              baseUrl: "http://qsystem-acme-vn-api:3001",
+              externalTenantSlug: SAMPLE_TENANT.slug,
+              hmacSecretPath: `sso/tenants/${SAMPLE_TENANT.slug}/hrm-hmac`,
+              enabled: true,
+              reconcileIntervalSeconds: 300,
+              running: false,
+              lastSyncAt: null,
+              lastSyncTrigger: null,
+              lastSyncOutcome: "NEVER",
+              lastStats: null,
+              lastError: null
+            },
+            oneTimeHmacSecret: "silo-hmac-secret-once-abcdef123456"
+          })
+        );
+      }
+      return Promise.resolve(jsonResponse({}));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const user = userEvent.setup();
+    render(<TenantsPage locale="vi" />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("config-hrm-btn-acme-vn")).toBeEnabled();
+    });
+    await user.click(screen.getByTestId("config-hrm-btn-acme-vn"));
+
+    const modal = screen.getByTestId("tenant-hrm-config-modal");
+    const urlInput = within(modal).getByTestId("hrm-base-url-input") as HTMLInputElement;
+    expect(urlInput.value).toBe("http://qsystem-acme-vn-api:3001");
+
+    await user.click(within(modal).getByTestId("save-hrm-config-btn"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("hrm-one-time-secret-panel")).toBeInTheDocument();
+      expect(screen.getByTestId("hrm-one-time-secret-value")).toHaveTextContent(
+        "silo-hmac-secret-once-abcdef123456"
+      );
+    });
+  });
 });

@@ -40,5 +40,6 @@ sso:
       enabled: false
       base-url: http://127.0.0.1:13001
       tenant-slug: cty-b
+      reconcile-tick-ms: 3600000
       reconcile-fixed-delay-ms: 3600000
       reconcile-initial-delay-ms: 3600000

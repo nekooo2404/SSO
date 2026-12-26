@@ -35,27 +35,23 @@ public class QSystemHrmHttpGateway implements QSystemHrmGateway {
 
     private final RestClient.Builder restClientBuilder;
     private final SecretStore secretStore;
-    private final HrmProperties hrmProperties;
     private final ObjectMapper objectMapper;
 
     @Autowired
     public QSystemHrmHttpGateway(
             SecretStore secretStore,
-            HrmProperties hrmProperties,
             ObjectMapper objectMapper
     ) {
-        this(RestClient.builder().requestFactory(createRequestFactory()), secretStore, hrmProperties, objectMapper);
+        this(RestClient.builder().requestFactory(createRequestFactory()), secretStore, objectMapper);
     }
 
     public QSystemHrmHttpGateway(
             RestClient.Builder restClientBuilder,
             SecretStore secretStore,
-            HrmProperties hrmProperties,
             ObjectMapper objectMapper
     ) {
         this.restClientBuilder = Objects.requireNonNull(restClientBuilder);
         this.secretStore = Objects.requireNonNull(secretStore);
-        this.hrmProperties = Objects.requireNonNull(hrmProperties);
         this.objectMapper = Objects.requireNonNull(objectMapper);
     }
 
@@ -67,19 +63,20 @@ public class QSystemHrmHttpGateway implements QSystemHrmGateway {
     }
 
     @Override
-    public List<QSystemEmployeeRecord> fetchEmployees(String tenantSlug) {
-        String baseUrl = stripTrailingSlash(hrmProperties.getQsystem().getBaseUrl());
+    public List<QSystemEmployeeRecord> fetchEmployees(QSystemHrmTarget target) {
+        Objects.requireNonNull(target, "target must not be null");
+        String baseUrl = stripTrailingSlash(target.baseUrl());
         if (!StringUtils.hasText(baseUrl)) {
-            throw new IllegalStateException("QSystem HRM baseUrl is not configured");
+            throw new IllegalStateException("QSystem HRM baseUrl is not configured for tenant " + target.tenantSlug());
         }
         String timestamp = String.valueOf(Instant.now().getEpochSecond());
-        String signature = sign(timestamp + "\nGET\n" + EMPLOYEES_PATH);
+        String signature = sign(target.hmacSecretPath(), timestamp + "\nGET\n" + EMPLOYEES_PATH);
 
         RestClient client = restClientBuilder.baseUrl(baseUrl).build();
         JsonNode root = client.get()
                 .uri(uriBuilder -> uriBuilder
                         .path(EMPLOYEES_PATH)
-                        .queryParam("tenantSlug", tenantSlug)
+                        .queryParam("tenantSlug", target.tenantSlug())
                         .build())
                 .header(TIMESTAMP_HEADER, timestamp)
                 .header(HrmHmacFilter.SIGNATURE_HEADER, "sha256=" + signature)
@@ -116,8 +113,9 @@ public class QSystemHrmHttpGateway implements QSystemHrmGateway {
     }
 
     @Override
-    public void notifyIdentityLink(QSystemIdentityLinkPayload payload) {
-        String baseUrl = stripTrailingSlash(hrmProperties.getQsystem().getBaseUrl());
+    public void notifyIdentityLink(QSystemHrmTarget target, QSystemIdentityLinkPayload payload) {
+        Objects.requireNonNull(target, "target must not be null");
+        String baseUrl = stripTrailingSlash(target.baseUrl());
         if (!StringUtils.hasText(baseUrl)) {
             return;
         }
@@ -125,7 +123,7 @@ public class QSystemHrmHttpGateway implements QSystemHrmGateway {
         String timestamp = String.valueOf(Instant.now().getEpochSecond());
         String canonical = timestamp + "\nPOST\n" + IDENTITY_LINKS_PATH + "\n"
                 + payload.userId() + "|" + payload.issuer() + "|" + payload.subject() + "|" + payload.tenantSlug();
-        String signature = sign(canonical);
+        String signature = sign(target.hmacSecretPath(), canonical);
 
         RestClient client = restClientBuilder.baseUrl(baseUrl).build();
         client.post()
@@ -138,12 +136,18 @@ public class QSystemHrmHttpGateway implements QSystemHrmGateway {
                 .toBodilessEntity();
     }
 
-    private String sign(String canonical) {
-        String signingKey = secretStore.getSecret(HrmHmacVerifier.HRM_SECRET_PATH)
+    private String sign(String secretPath, String canonical) {
+        String effectivePath = StringUtils.hasText(secretPath) ? secretPath.trim() : HrmHmacVerifier.HRM_SECRET_PATH;
+        String signingKey = secretStore.getSecret(effectivePath)
                 .map(data -> data.get(HrmHmacVerifier.SIGNING_KEY_FIELD))
                 .orElse(null);
+        if (!StringUtils.hasText(signingKey) && !HrmHmacVerifier.HRM_SECRET_PATH.equals(effectivePath)) {
+            signingKey = secretStore.getSecret(HrmHmacVerifier.HRM_SECRET_PATH)
+                    .map(data -> data.get(HrmHmacVerifier.SIGNING_KEY_FIELD))
+                    .orElse(null);
+        }
         if (!StringUtils.hasText(signingKey)) {
-            throw new IllegalStateException("HRM HMAC signing key is not configured in Vault at " + HrmHmacVerifier.HRM_SECRET_PATH);
+            throw new IllegalStateException("HRM HMAC signing key is not configured in Vault at " + effectivePath);
         }
         try {
             Mac mac = Mac.getInstance("HmacSHA256");

@@ -114,6 +114,23 @@ export interface Messages {
     updatedSuccess: string;
     decommissionRequested: string;
     finalizedSuccess: string;
+    hrmColumn: string;
+    hrmConfiguredBadge: string;
+    hrmDisabledBadge: string;
+    hrmUnconfiguredBadge: string;
+    hrmConfigButton: string;
+    hrmConfigTitle: string;
+    hrmBaseUrlLabel: string;
+    hrmBaseUrlHint: string;
+    hrmIntervalLabel: string;
+    hrmIntervalHint: string;
+    hrmEnabledLabel: string;
+    hrmEnabledHint: string;
+    hrmRotateSecretLabel: string;
+    hrmRotateSecretHint: string;
+    hrmSavedSuccess: string;
+    hrmOneTimeSecretTitle: string;
+    hrmOneTimeSecretWarning: string;
   };
   apps: {
     title: string;
@@ -373,7 +390,25 @@ export const messages: Record<Locale, Messages> = {
       approvalCreated: "Đã gửi yêu cầu tạo đơn vị (chờ phê duyệt)",
       updatedSuccess: "Đã lưu thay đổi thông tin đơn vị",
       decommissionRequested: "Đã gửi yêu cầu ngừng hoạt động đơn vị",
-      finalizedSuccess: "Đã hoàn tất xóa đơn vị"
+      finalizedSuccess: "Đã hoàn tất xóa đơn vị",
+      hrmColumn: "HRM QSystem",
+      hrmConfiguredBadge: "Đang đồng bộ",
+      hrmDisabledBadge: "Tạm dừng",
+      hrmUnconfiguredBadge: "Chưa gắn",
+      hrmConfigButton: "Kết nối HRM",
+      hrmConfigTitle: "Cấu hình HRM QSystem riêng (Silo)",
+      hrmBaseUrlLabel: "Địa chỉ QSystem API (URL nội bộ hoặc HTTPS)",
+      hrmBaseUrlHint: "Ví dụ: http://qsystem-cty-a-api:3001 hoặc https://cty-a.qsystem.vn",
+      hrmIntervalLabel: "Chu kỳ tự động đối soát (giây)",
+      hrmIntervalHint: "Từ 30 đến 86400 giây (mặc định 300 giây = 5 phút).",
+      hrmEnabledLabel: "Bật đồng bộ HRM tự động",
+      hrmEnabledHint: "SSO sẽ tự đối soát danh bạ nhân sự từ Silo QSystem của đơn vị này.",
+      hrmRotateSecretLabel: "Tạo lại khóa HMAC riêng cho đơn vị",
+      hrmRotateSecretHint: "Khóa cũ sẽ ngừng hiệu lực ngay; cần cập nhật vào file sso_hrm_hmac_secret của Silo.",
+      hrmSavedSuccess: "Đã lưu cấu hình kết nối HRM QSystem cho đơn vị",
+      hrmOneTimeSecretTitle: "Khóa ký HMAC riêng (chỉ hiển thị 1 lần)",
+      hrmOneTimeSecretWarning:
+        "Hãy sao chép ngay khóa này vào file secrets/sso_hrm_hmac_secret của Silo QSystem tương ứng. Đóng hộp thoại sẽ không thể xem lại."
     },
     apps: {
       title: "Ứng dụng kết nối",
@@ -643,7 +678,25 @@ export const messages: Record<Locale, Messages> = {
       approvalCreated: "Unit creation request submitted for approval",
       updatedSuccess: "Unit updated successfully",
       decommissionRequested: "Unit deactivation request submitted",
-      finalizedSuccess: "Unit deletion completed"
+      finalizedSuccess: "Unit deletion completed",
+      hrmColumn: "QSystem HRM",
+      hrmConfiguredBadge: "Synced",
+      hrmDisabledBadge: "Paused",
+      hrmUnconfiguredBadge: "Not linked",
+      hrmConfigButton: "Link HRM",
+      hrmConfigTitle: "Dedicated QSystem HRM Silo Configuration",
+      hrmBaseUrlLabel: "QSystem API Base URL",
+      hrmBaseUrlHint: "Example: http://qsystem-cty-a-api:3001 or https://cty-a.qsystem.vn",
+      hrmIntervalLabel: "Auto-reconcile interval (seconds)",
+      hrmIntervalHint: "Between 30 and 86400 seconds (default 300s = 5 minutes).",
+      hrmEnabledLabel: "Enable automatic HRM sync",
+      hrmEnabledHint: "SSO will continuously reconcile employee accounts from this enterprise's QSystem Silo.",
+      hrmRotateSecretLabel: "Rotate dedicated HMAC secret",
+      hrmRotateSecretHint: "Invalidates the previous key immediately; update the Silo's sso_hrm_hmac_secret file.",
+      hrmSavedSuccess: "Saved QSystem HRM connection for this unit",
+      hrmOneTimeSecretTitle: "Dedicated HMAC signing key (shown once)",
+      hrmOneTimeSecretWarning:
+        "Copy this secret into the Silo's secrets/sso_hrm_hmac_secret file now. You will not be able to view it again after closing."
     },
     apps: {
       title: "Connected Applications",

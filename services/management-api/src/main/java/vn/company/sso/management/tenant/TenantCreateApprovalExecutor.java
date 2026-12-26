@@ -130,7 +130,8 @@ public class TenantCreateApprovalExecutor implements ApprovalActionExecutor {
             if (ex.isRetryable()) {
                 transactionTemplate.executeWithoutResult(status -> {
                     Instant now = Instant.now();
-                    Instant nextRetry = now.plusSeconds(Math.max(0L, keycloakProperties.getReconcileBackoffSeconds()));
+                    long backoff = keycloakProperties.getReconcileBackoffSeconds();
+                    Instant nextRetry = backoff > 0 ? now.plusSeconds(backoff) : now.minusMillis(1);
                     upsertOperation(
                             request,
                             "PENDING_RECONCILE",

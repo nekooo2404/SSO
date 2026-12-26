@@ -4,9 +4,16 @@ import java.util.List;
 
 public interface QSystemHrmGateway {
 
-    List<QSystemEmployeeRecord> fetchEmployees(String tenantSlug);
+    List<QSystemEmployeeRecord> fetchEmployees(QSystemHrmTarget target);
 
-    void notifyIdentityLink(QSystemIdentityLinkPayload payload);
+    void notifyIdentityLink(QSystemHrmTarget target, QSystemIdentityLinkPayload payload);
+
+    record QSystemHrmTarget(
+            String baseUrl,
+            String tenantSlug,
+            String hmacSecretPath
+    ) {
+    }
 
     record QSystemEmployeeRecord(
             String userId,

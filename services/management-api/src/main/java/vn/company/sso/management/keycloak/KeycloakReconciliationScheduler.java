@@ -306,7 +306,8 @@ public class KeycloakReconciliationScheduler {
                 }
             } else {
                 managedOp.setStatus(STATUS_PENDING_RECONCILE);
-                managedOp.setNextRetryAt(now.plusSeconds(Math.max(0L, keycloakProperties.getReconcileBackoffSeconds())));
+                long backoff = keycloakProperties.getReconcileBackoffSeconds();
+                managedOp.setNextRetryAt(backoff > 0 ? now.plusSeconds(backoff) : now.minusMillis(1));
             }
             operationRepository.saveAndFlush(managedOp);
         });
@@ -352,7 +353,8 @@ public class KeycloakReconciliationScheduler {
                 }
             } else {
                 managedOp.setStatus(STATUS_PENDING_RECONCILE);
-                managedOp.setNextRetryAt(now.plusSeconds(Math.max(0L, keycloakProperties.getReconcileBackoffSeconds())));
+                long backoff = keycloakProperties.getReconcileBackoffSeconds();
+                managedOp.setNextRetryAt(backoff > 0 ? now.plusSeconds(backoff) : now.minusMillis(1));
             }
             operationRepository.saveAndFlush(managedOp);
         });

@@ -1,6 +1,6 @@
 import { type FormEvent, useCallback, useEffect, useId, useState } from "react";
 import { apiClient } from "../api/client";
-import type { IsolationMode, TenantResponse } from "../api/types";
+import type { IsolationMode, TenantHrmConfigView, TenantResponse } from "../api/types";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import {
   AlertMarkIcon,
@@ -33,7 +33,12 @@ const RESERVED_SLUGS = new Set(["master", "platform"]);
 export function TenantsPage({ locale }: TenantsPageProps) {
   const m = messages[locale];
   const headingId = useId();
+  const hrmUrlId = useId();
+  const hrmUrlHintId = useId();
+  const hrmIntervalId = useId();
+  const hrmIntervalHintId = useId();
   const [tenants, setTenants] = useState<TenantResponse[]>([]);
+  const [hrmConfigs, setHrmConfigs] = useState<Record<string, TenantHrmConfigView>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -52,18 +57,91 @@ export function TenantsPage({ locale }: TenantsPageProps) {
   const [editDisplayName, setEditDisplayName] = useState("");
   const [editLegalHold, setEditLegalHold] = useState(false);
 
+  const [configuringHrm, setConfiguringHrm] = useState<TenantResponse | null>(null);
+  const [hrmBaseUrl, setHrmBaseUrl] = useState("");
+  const [hrmIntervalSeconds, setHrmIntervalSeconds] = useState("300");
+  const [hrmEnabled, setHrmEnabled] = useState(true);
+  const [hrmRotateSecret, setHrmRotateSecret] = useState(false);
+  const [hrmSaving, setHrmSaving] = useState(false);
+  const [oneTimeHmacSecret, setOneTimeHmacSecret] = useState<string | null>(null);
+  const [secretCopied, setSecretCopied] = useState(false);
+
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const list = await apiClient.listTenants();
+      const [list, configs] = await Promise.all([
+        apiClient.listTenants(),
+        apiClient.listHrmConfigs().catch(() => [])
+      ]);
       setTenants(list);
+      const byTenant: Record<string, TenantHrmConfigView> = {};
+      if (Array.isArray(configs)) {
+        for (const cfg of configs) {
+          if (cfg && cfg.tenantId) {
+            byTenant[cfg.tenantId] = cfg;
+          }
+        }
+      }
+      setHrmConfigs(byTenant);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load units");
     } finally {
       setLoading(false);
     }
   }, []);
+
+  function startConfigureHrm(tenant: TenantResponse) {
+    setError(null);
+    setFeedback(null);
+    setOneTimeHmacSecret(null);
+    setSecretCopied(false);
+    const existing = hrmConfigs[tenant.id];
+    setConfiguringHrm(tenant);
+    setHrmBaseUrl(existing?.baseUrl ?? `http://qsystem-${tenant.slug}-api:3001`);
+    setHrmIntervalSeconds(String(existing?.reconcileIntervalSeconds ?? 300));
+    setHrmEnabled(existing ? existing.enabled : true);
+    setHrmRotateSecret(false);
+  }
+
+  async function handleSaveHrmConfig(e: FormEvent) {
+    e.preventDefault();
+    if (!configuringHrm) return;
+    setError(null);
+    setFeedback(null);
+    setHrmSaving(true);
+    try {
+      const interval = Number(hrmIntervalSeconds);
+      const res = await apiClient.upsertTenantHrmConfig(configuringHrm.id, {
+        baseUrl: hrmBaseUrl.trim(),
+        externalTenantSlug: configuringHrm.slug,
+        enabled: hrmEnabled,
+        reconcileIntervalSeconds: Number.isFinite(interval) ? interval : 300,
+        rotateSecret: hrmRotateSecret
+      });
+      setHrmConfigs((prev) => ({ ...prev, [configuringHrm.id]: res.config }));
+      setFeedback(m.tenants.hrmSavedSuccess);
+      if (res.oneTimeHmacSecret) {
+        setOneTimeHmacSecret(res.oneTimeHmacSecret);
+      } else {
+        setConfiguringHrm(null);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to save HRM configuration");
+    } finally {
+      setHrmSaving(false);
+    }
+  }
+
+  async function handleCopyHmacSecret() {
+    if (!oneTimeHmacSecret) return;
+    try {
+      await navigator.clipboard.writeText(oneTimeHmacSecret);
+      setSecretCopied(true);
+    } catch {
+      setSecretCopied(false);
+    }
+  }
 
   useEffect(() => {
     void load();
@@ -230,7 +308,7 @@ export function TenantsPage({ locale }: TenantsPageProps) {
         </div>
       </div>
 
-      {error && !showCreate && !editing && (
+      {error && !showCreate && !editing && !configuringHrm && (
         <div role="alert" className="wm-alert-error px-4 py-3 text-sm">
           {error}
         </div>
@@ -469,6 +547,179 @@ export function TenantsPage({ locale }: TenantsPageProps) {
         )}
       </ModalDialog>
 
+      <ModalDialog
+        open={configuringHrm !== null}
+        title={
+          configuringHrm
+            ? `${m.tenants.hrmConfigTitle}: ${configuringHrm.displayName}`
+            : m.tenants.hrmConfigTitle
+        }
+        subtitle={configuringHrm ? `${m.tenants.unitId}: ${configuringHrm.slug}` : undefined}
+        size="md"
+        closeLabel={m.common.close}
+        testId="tenant-hrm-config-modal"
+        onClose={() => {
+          setConfiguringHrm(null);
+          setOneTimeHmacSecret(null);
+          setSecretCopied(false);
+          setError(null);
+        }}
+      >
+        {configuringHrm && (
+          oneTimeHmacSecret ? (
+            <div data-testid="hrm-one-time-secret-panel" className="space-y-4">
+              <div className="wm-alert-warning flex items-start gap-2.5 px-4 py-3 text-xs leading-relaxed">
+                <AlertMarkIcon className="mt-0.5 h-4 w-4 shrink-0" />
+                <div>
+                  <div className="font-semibold text-[var(--text-primary)]">
+                    {m.tenants.hrmOneTimeSecretTitle}
+                  </div>
+                  <p className="mt-1 mb-0">{m.tenants.hrmOneTimeSecretWarning}</p>
+                </div>
+              </div>
+              <div className="rounded-lg border border-[var(--border-strong)] bg-[var(--surface-inset)] p-3">
+                <code
+                  data-testid="hrm-one-time-secret-value"
+                  className="block break-all font-mono text-xs text-[var(--text-primary)] select-all"
+                >
+                  {oneTimeHmacSecret}
+                </code>
+              </div>
+              <div className="flex justify-end gap-2 border-t border-[var(--border-subtle)] pt-4">
+                <button
+                  type="button"
+                  data-testid="copy-hrm-secret-btn"
+                  onClick={() => void handleCopyHmacSecret()}
+                  className="wm-btn-secondary"
+                >
+                  {secretCopied ? m.common.copied : m.common.copy}
+                </button>
+                <button
+                  type="button"
+                  data-testid="close-hrm-secret-btn"
+                  onClick={() => {
+                    setConfiguringHrm(null);
+                    setOneTimeHmacSecret(null);
+                    setSecretCopied(false);
+                  }}
+                  className="wm-btn-primary"
+                >
+                  {m.common.close}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <form onSubmit={(e) => void handleSaveHrmConfig(e)} className="space-y-5">
+              {error && (
+                <div role="alert" className="wm-alert-error px-4 py-3 text-sm">
+                  {error}
+                </div>
+              )}
+              <div className="space-y-4">
+                <div>
+                  <label
+                    htmlFor={hrmUrlId}
+                    className="block text-sm font-medium text-[var(--text-primary)]"
+                  >
+                    {m.tenants.hrmBaseUrlLabel}
+                  </label>
+                  <span id={hrmUrlHintId} className="mt-0.5 block text-xs text-[var(--text-muted)]">
+                    {m.tenants.hrmBaseUrlHint}
+                  </span>
+                  <input
+                    id={hrmUrlId}
+                    name="hrmBaseUrl"
+                    type="url"
+                    required
+                    autoCorrect="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    aria-describedby={hrmUrlHintId}
+                    data-testid="hrm-base-url-input"
+                    value={hrmBaseUrl}
+                    onChange={(e) => setHrmBaseUrl(e.target.value)}
+                    placeholder={`http://qsystem-${configuringHrm.slug}-api:3001`}
+                    className="wm-input mt-1.5 font-mono"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor={hrmIntervalId}
+                    className="block text-sm font-medium text-[var(--text-primary)]"
+                  >
+                    {m.tenants.hrmIntervalLabel}
+                  </label>
+                  <span id={hrmIntervalHintId} className="mt-0.5 block text-xs text-[var(--text-muted)]">
+                    {m.tenants.hrmIntervalHint}
+                  </span>
+                  <input
+                    id={hrmIntervalId}
+                    name="hrmIntervalSeconds"
+                    type="number"
+                    required
+                    min={30}
+                    max={86400}
+                    inputMode="numeric"
+                    aria-describedby={hrmIntervalHintId}
+                    value={hrmIntervalSeconds}
+                    onChange={(e) => setHrmIntervalSeconds(e.target.value)}
+                    className="wm-input mt-1.5 font-mono tabular-nums"
+                  />
+                </div>
+                <label className="flex items-start gap-2.5 text-sm text-[var(--text-primary)] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    name="hrmEnabled"
+                    checked={hrmEnabled}
+                    onChange={(e) => setHrmEnabled(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 rounded"
+                  />
+                  <span>
+                    <span className="font-medium block">{m.tenants.hrmEnabledLabel}</span>
+                    <span className="text-xs text-[var(--text-muted)]">{m.tenants.hrmEnabledHint}</span>
+                  </span>
+                </label>
+                {hrmConfigs[configuringHrm.id] && (
+                  <label className="flex items-start gap-2.5 text-sm text-[var(--text-primary)] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      name="hrmRotateSecret"
+                      checked={hrmRotateSecret}
+                      onChange={(e) => setHrmRotateSecret(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 rounded"
+                    />
+                    <span>
+                      <span className="font-medium block">{m.tenants.hrmRotateSecretLabel}</span>
+                      <span className="text-xs text-[var(--text-muted)]">{m.tenants.hrmRotateSecretHint}</span>
+                    </span>
+                  </label>
+                )}
+              </div>
+              <div className="flex justify-end gap-2 border-t border-[var(--border-subtle)] pt-4">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfiguringHrm(null);
+                    setError(null);
+                  }}
+                  className="wm-btn-secondary"
+                >
+                  {m.common.cancel}
+                </button>
+                <button
+                  type="submit"
+                  disabled={hrmSaving}
+                  data-testid="save-hrm-config-btn"
+                  className="wm-btn-primary"
+                >
+                  {m.common.save}
+                </button>
+              </div>
+            </form>
+          )
+        )}
+      </ModalDialog>
+
       <div tabIndex={0} role="region" aria-labelledby={headingId} className="wm-table-region">
         <table className="min-w-full text-sm">
           <thead className="text-left text-xs font-medium">
@@ -481,6 +732,9 @@ export function TenantsPage({ locale }: TenantsPageProps) {
               </th>
               <th scope="col" className="px-4 py-3">
                 {m.tenants.isolationMode}
+              </th>
+              <th scope="col" className="px-4 py-3">
+                {m.tenants.hrmColumn}
               </th>
               <th scope="col" className="px-4 py-3">
                 {m.common.status}
@@ -496,12 +750,14 @@ export function TenantsPage({ locale }: TenantsPageProps) {
           <tbody>
             {tenants.length === 0 ? (
               <tr>
-                <td colSpan={6} className="px-4 py-10 text-center text-[var(--text-secondary)]">
+                <td colSpan={7} className="px-4 py-10 text-center text-[var(--text-secondary)]">
                   {loading ? m.common.loading : m.common.noData}
                 </td>
               </tr>
             ) : (
-              tenants.map((tenant) => (
+              tenants.map((tenant) => {
+                const hrmCfg = hrmConfigs[tenant.id];
+                return (
                 <tr key={tenant.id}>
                   <th
                     scope="row"
@@ -514,6 +770,36 @@ export function TenantsPage({ locale }: TenantsPageProps) {
                   </td>
                   <td className="px-4 py-3.5 text-xs text-[var(--text-secondary)]">
                     {isolationModeLabel(tenant.isolationMode, locale)}
+                  </td>
+                  <td className="px-4 py-3.5">
+                    {hrmCfg ? (
+                      <span
+                        title={hrmCfg.baseUrl}
+                        className={`wm-pill ${
+                          !hrmCfg.enabled
+                            ? "wm-pill-neutral"
+                            : hrmCfg.lastSyncOutcome === "FAILED"
+                              ? "wm-pill-red"
+                              : "wm-pill-green"
+                        }`}
+                      >
+                        <span
+                          className={`wm-dot ${
+                            !hrmCfg.enabled
+                              ? "wm-dot-neutral"
+                              : hrmCfg.lastSyncOutcome === "FAILED"
+                                ? "wm-dot-red"
+                                : "wm-dot-green"
+                          }`}
+                          aria-hidden="true"
+                        />
+                        {hrmCfg.enabled ? m.tenants.hrmConfiguredBadge : m.tenants.hrmDisabledBadge}
+                      </span>
+                    ) : (
+                      <span className="text-xs text-[var(--text-muted)]">
+                        {m.tenants.hrmUnconfiguredBadge}
+                      </span>
+                    )}
                   </td>
                   <td className="px-4 py-3.5">
                     <span
@@ -536,6 +822,17 @@ export function TenantsPage({ locale }: TenantsPageProps) {
                   </td>
                   <td className="px-4 py-3.5 text-right">
                     <div className="inline-flex flex-wrap justify-end gap-1.5">
+                      {tenant.status === "ACTIVE" && (
+                        <button
+                          type="button"
+                          aria-haspopup="dialog"
+                          data-testid={`config-hrm-btn-${tenant.slug}`}
+                          onClick={() => startConfigureHrm(tenant)}
+                          className="wm-btn-secondary py-1 px-2.5 text-xs"
+                        >
+                          {m.tenants.hrmConfigButton}
+                        </button>
+                      )}
                       <button
                         type="button"
                         data-testid={`edit-tenant-btn-${tenant.slug}`}
@@ -579,7 +876,8 @@ export function TenantsPage({ locale }: TenantsPageProps) {
                     </div>
                   </td>
                 </tr>
-              ))
+                );
+              })
             )}
           </tbody>
         </table>

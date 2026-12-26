@@ -1,0 +1,301 @@
+# Dedicated / Silo QSystem Stack Template for Multi-Enterprise Deployment
+# Usage: docker compose -p qsystem-<slug> --env-file <silo_dir>/.env -f docker-compose.silo.yml up -d
+# Every enterprise gets isolated Postgres, Redis, RustFS, Meilisearch, API, Worker, Web and private internal network.
+# Only api (alias: qsystem-<slug>-api) and web (alias: qsystem-<slug>-web) join the shared bridge network.
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: qsystem
+      POSTGRES_USER: qsystem
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets:
+      - postgres_password
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    networks:
+      - silo_internal
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U qsystem -d qsystem']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ['redis-server', '--appendonly', 'yes']
+    volumes:
+      - redis_data:/data
+    networks:
+      - silo_internal
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  rustfs:
+    image: rustfs/rustfs:latest
+    restart: unless-stopped
+    environment:
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ACCESS_KEY_FILE: /run/secrets/s3_access_key
+      RUSTFS_SECRET_KEY_FILE: /run/secrets/s3_secret_key
+    secrets:
+      - s3_access_key
+      - s3_secret_key
+    volumes:
+      - rustfs_data:/data
+    networks:
+      - silo_internal
+    healthcheck:
+      test: ['CMD', 'curl', '-fsS', 'http://127.0.0.1:9000/health/ready']
+      interval: 15s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+
+  meilisearch:
+    image: getmeili/meilisearch:v1.12
+    restart: unless-stopped
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        export MEILI_MASTER_KEY="$$(cat /run/secrets/meili_master_key)"
+        export MEILI_ENV="production"
+        exec /bin/meilisearch
+    secrets:
+      - meili_master_key
+    volumes:
+      - meili_data:/meili_data
+    networks:
+      - silo_internal
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:7700/health']
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  s3-init:
+    image: ${QSYSTEM_API_IMAGE:-qsystem/api:latest}
+    restart: 'no'
+    depends_on:
+      rustfs:
+        condition: service_healthy
+    environment:
+      S3_ENDPOINT: http://rustfs:9000
+      S3_REGION: us-east-1
+      S3_ACCESS_KEY_FILE: /run/secrets/s3_access_key
+      S3_SECRET_KEY_FILE: /run/secrets/s3_secret_key
+    secrets:
+      - s3_access_key
+      - s3_secret_key
+    volumes:
+      - ${QSYSTEM_S3_INIT_SCRIPT:-/home/dev/QSystem/qsystem-packages/infra/deploy-192.168.1.102/s3-init.mjs}:/tmp/s3-init.mjs:ro
+    networks:
+      - silo_internal
+    command: ['node', '/tmp/s3-init.mjs']
+
+  migrate:
+    image: ${QSYSTEM_API_IMAGE:-qsystem/api:latest}
+    restart: 'no'
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      APP_ENV: production
+      DATABASE_URL_FILE: /run/secrets/rls_owner_url
+      JWT_SECRET_FILE: /run/secrets/jwt_secret
+    secrets:
+      - rls_owner_url
+      - jwt_secret
+    networks:
+      - silo_internal
+    command: ['node', '/app/apps/api/scripts/migrate-deploy.mjs']
+
+  api:
+    image: ${QSYSTEM_API_IMAGE:-qsystem/api:latest}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rustfs:
+        condition: service_healthy
+      s3-init:
+        condition: service_completed_successfully
+      meilisearch:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      APP_ENV: production
+      NODE_ENV: production
+      PORT: 3001
+      DATABASE_URL_FILE: /run/secrets/database_url
+      JWT_SECRET_FILE: /run/secrets/jwt_secret
+      METRICS_AUTH_TOKEN_FILE: /run/secrets/metrics_auth_token
+      S3_ENDPOINT: http://rustfs:9000
+      S3_BUCKET: qsystem-files
+      S3_REGION: us-east-1
+      S3_ACCESS_KEY_FILE: /run/secrets/s3_access_key
+      S3_SECRET_KEY_FILE: /run/secrets/s3_secret_key
+      MEILI_URL: http://meilisearch:7700
+      MEILI_MASTER_KEY_FILE: /run/secrets/meili_master_key
+      REDIS_URL: redis://redis:6379
+      RATE_LIMIT_STORE: redis
+      COOKIE_SECURE: 'true'
+      COOKIE_SAME_SITE: lax
+      COOKIE_PATH: /
+      TRUST_PROXY: 'true'
+      APP_ORIGIN: https://${SILO_DOMAIN}
+      CORS_ORIGINS: https://${SILO_DOMAIN}
+      BODY_LIMIT: 1mb
+      API_EMBEDDED_WORKERS: 'false'
+      ENABLED_MODULES: qtask,qhrm,qcrm,qsocial,files,notifications
+      OIDC_ISSUER: https://${SSO_PUBLIC_DOMAIN:-sso.qtsgroup.vn}/realms/${TENANT_SLUG}
+      OIDC_DISCOVERY_ISSUER: http://sso-keycloak:8080/realms/${TENANT_SLUG}
+      OIDC_PUBLIC_URL: https://${SSO_PUBLIC_DOMAIN:-sso.qtsgroup.vn}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID}
+      OIDC_CLIENT_SECRET_FILE: /run/secrets/sso_client_secret
+      OIDC_PROVIDER_NAME: Enterprise SSO (${TENANT_SLUG})
+      SSO_APP_ID: ${SSO_APP_ID}
+      SSO_TENANT_SLUG: ${TENANT_SLUG}
+      SSO_QSYSTEM_QUEUE: sso.app.qsystem.${TENANT_SLUG}.events
+      SSO_RABBITMQ_URL: ${SSO_RABBITMQ_URL:-amqp://sso_broker:dev_rmq_change_me@sso-rabbitmq:5672}
+      SSO_JIT_PROVISIONING: 'false'
+      SSO_ENFORCED: 'true'
+      BREAK_GLASS_EMAILS: ${BREAK_GLASS_EMAILS:-superadmin@qtsgroup.vn}
+      SSO_MANAGEMENT_API_URL: http://sso-management-api:8081
+      SSO_HRM_TOKEN_URL: http://sso-keycloak:8080/realms/platform/protocol/openid-connect/token
+      SSO_HRM_TOKEN_HOST: ${SSO_PUBLIC_DOMAIN:-sso.qtsgroup.vn}
+      SSO_HRM_CLIENT_ID: hrm-sync-client
+      SSO_HRM_CLIENT_SECRET_FILE: /run/secrets/sso_hrm_client_secret
+      SSO_HRM_HMAC_SECRET_FILE: /run/secrets/sso_hrm_hmac_secret
+    secrets:
+      - database_url
+      - jwt_secret
+      - metrics_auth_token
+      - s3_access_key
+      - s3_secret_key
+      - meili_master_key
+      - sso_client_secret
+      - sso_hrm_client_secret
+      - sso_hrm_hmac_secret
+    networks:
+      silo_internal: {}
+      infra_default:
+        aliases:
+          - qsystem-${TENANT_SLUG}-api
+    healthcheck:
+      test: ['CMD', 'node', '-e', "fetch('http://127.0.0.1:3001/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      start_period: 20s
+      retries: 5
+
+  worker:
+    image: ${QSYSTEM_WORKER_IMAGE:-qsystem/worker:latest}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rustfs:
+        condition: service_healthy
+      s3-init:
+        condition: service_completed_successfully
+      meilisearch:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      APP_ENV: production
+      NODE_ENV: production
+      API_EMBEDDED_WORKERS: 'false'
+      DATABASE_URL_FILE: /run/secrets/worker_database_url
+      JWT_SECRET_FILE: /run/secrets/jwt_secret
+      S3_ENDPOINT: http://rustfs:9000
+      S3_BUCKET: qsystem-files
+      S3_REGION: us-east-1
+      S3_ACCESS_KEY_FILE: /run/secrets/s3_access_key
+      S3_SECRET_KEY_FILE: /run/secrets/s3_secret_key
+      MEILI_URL: http://meilisearch:7700
+      MEILI_MASTER_KEY_FILE: /run/secrets/meili_master_key
+      REDIS_URL: redis://redis:6379
+    secrets:
+      - worker_database_url
+      - jwt_secret
+      - s3_access_key
+      - s3_secret_key
+      - meili_master_key
+    networks:
+      - silo_internal
+
+  web:
+    image: ${QSYSTEM_WEB_IMAGE:-qsystem/web:latest}
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      API_INTERNAL_URL: http://api:3001
+      NEXT_PUBLIC_APP_ORIGIN: https://${SILO_DOMAIN}
+    networks:
+      silo_internal: {}
+      infra_default:
+        aliases:
+          - qsystem-${TENANT_SLUG}-web
+    healthcheck:
+      test: ['CMD', 'node', '-e', "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.status<500?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      start_period: 20s
+      retries: 5
+
+secrets:
+  postgres_password:
+    file: ${SILO_SECRETS_DIR}/postgres_password
+  database_url:
+    file: ${SILO_SECRETS_DIR}/database_url
+  rls_owner_url:
+    file: ${SILO_SECRETS_DIR}/rls_owner_url
+  worker_database_url:
+    file: ${SILO_SECRETS_DIR}/worker_database_url
+  jwt_secret:
+    file: ${SILO_SECRETS_DIR}/jwt_secret
+  metrics_auth_token:
+    file: ${SILO_SECRETS_DIR}/metrics_auth_token
+  s3_access_key:
+    file: ${SILO_SECRETS_DIR}/s3_access_key
+  s3_secret_key:
+    file: ${SILO_SECRETS_DIR}/s3_secret_key
+  meili_master_key:
+    file: ${SILO_SECRETS_DIR}/meili_master_key
+  sso_client_secret:
+    file: ${SILO_SECRETS_DIR}/sso_client_secret
+  sso_hrm_client_secret:
+    file: ${SILO_SECRETS_DIR}/sso_hrm_client_secret
+  sso_hrm_hmac_secret:
+    file: ${SILO_SECRETS_DIR}/sso_hrm_hmac_secret
+
+networks:
+  silo_internal:
+    driver: bridge
+  infra_default:
+    external: true
+
+volumes:
+  pg_data:
+  redis_data:
+  rustfs_data:
+  meili_data:

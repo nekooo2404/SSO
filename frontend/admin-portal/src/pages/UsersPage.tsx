@@ -66,7 +66,7 @@ export function UsersPage({ locale, currentUser }: UsersPageProps) {
       const [userList, tenantList, hrmSyncState] = await Promise.all([
         apiClient.listUsers(filterTenantId || undefined),
         apiClient.listTenants().catch(() => []),
-        apiClient.getHrmSyncStatus().catch(() => null)
+        apiClient.getHrmSyncStatus(filterTenantId || undefined).catch(() => null)
       ]);
       setUsers(userList);
       setTenants(tenantList);
@@ -85,7 +85,7 @@ export function UsersPage({ locale, currentUser }: UsersPageProps) {
     setError(null);
     setFeedback(null);
     try {
-      const result = await apiClient.triggerHrmSync();
+      const result = await apiClient.triggerHrmSync(selectedTenantFilter || undefined);
       setHrmStatus(result);
       if (result.lastStats) {
         setFeedback(

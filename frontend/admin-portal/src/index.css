@@ -516,6 +516,10 @@ select {
   border-color: var(--sem-red-dot);
 }
 
+input[type="checkbox"] {
+  accent-color: var(--accent-primary);
+}
+
 .wm-input:disabled {
   background-color: var(--surface-inset);
   color: var(--text-muted);

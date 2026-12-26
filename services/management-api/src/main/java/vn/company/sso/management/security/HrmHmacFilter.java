@@ -1,5 +1,6 @@
 package vn.company.sso.management.security;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -109,13 +110,64 @@ public class HrmHmacFilter extends OncePerRequestFilter {
             );
             return;
         }
-        if (!hmacVerifier.verify(wrappedRequest.getCachedBody(), signature)) {
+
+        TenantExtraction extraction = extractTenantSlug(wrappedRequest.getCachedBody());
+        if (extraction.mixedTenants()) {
+            auditDenied(actorIss, actorSub, idempotencyKey, "mixed_tenant_batch");
+            writeError(
+                    response,
+                    HttpServletResponse.SC_BAD_REQUEST,
+                    "BAD_REQUEST",
+                    "Mixed-tenant batch is not allowed"
+            );
+            return;
+        }
+
+        if (!hmacVerifier.verifyForTenant(wrappedRequest.getCachedBody(), signature, extraction.tenantSlug())) {
             auditDenied(actorIss, actorSub, idempotencyKey, "invalid_hrm_signature");
             writeError(response, HttpServletResponse.SC_UNAUTHORIZED, "INVALID_SIGNATURE", "Invalid HRM HMAC signature");
             return;
         }
 
         filterChain.doFilter(wrappedRequest, response);
+    }
+
+    private TenantExtraction extractTenantSlug(byte[] body) {
+        if (body == null || body.length == 0) {
+            return new TenantExtraction(null, false);
+        }
+        try {
+            JsonNode root = objectMapper.readTree(body);
+            if (root == null) {
+                return new TenantExtraction(null, false);
+            }
+            if (root.isObject()) {
+                String slug = root.path("tenantSlug").asText(null);
+                return new TenantExtraction(slug != null && !slug.isBlank() ? slug.trim() : null, false);
+            }
+            if (root.isArray()) {
+                String resolved = null;
+                for (JsonNode item : root) {
+                    if (item == null || !item.isObject()) {
+                        continue;
+                    }
+                    String slug = item.path("tenantSlug").asText(null);
+                    if (slug == null || slug.isBlank()) {
+                        continue;
+                    }
+                    String trimmed = slug.trim();
+                    if (resolved == null) {
+                        resolved = trimmed;
+                    } else if (!resolved.equals(trimmed)) {
+                        return new TenantExtraction(null, true);
+                    }
+                }
+                return new TenantExtraction(resolved, false);
+            }
+        } catch (IOException ignored) {
+            // Malformed JSON falls through to HMAC verification / controller validation
+        }
+        return new TenantExtraction(null, false);
     }
 
     private boolean containsControlChars(String value) {
@@ -158,5 +210,8 @@ public class HrmHmacFilter extends OncePerRequestFilter {
         response.setStatus(status);
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         objectMapper.writeValue(response.getWriter(), Map.of("error", error, "message", message));
+    }
+
+    private record TenantExtraction(String tenantSlug, boolean mixedTenants) {
     }
 }

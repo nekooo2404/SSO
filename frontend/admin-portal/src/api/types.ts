@@ -307,6 +307,38 @@ export interface HrmReconcileStats {
   failed: number;
 }
 
+export interface TenantHrmConfigView {
+  id: string;
+  tenantId: string;
+  tenantSlug: string | null;
+  tenantDisplayName: string | null;
+  provider: string;
+  baseUrl: string;
+  externalTenantSlug: string | null;
+  hmacSecretPath: string;
+  enabled: boolean;
+  reconcileIntervalSeconds: number;
+  running: boolean;
+  lastSyncAt: string | null;
+  lastSyncTrigger: string | null;
+  lastSyncOutcome: string;
+  lastStats: HrmReconcileStats | null;
+  lastError: string | null;
+}
+
+export interface UpsertTenantHrmConfigRequest {
+  baseUrl: string;
+  externalTenantSlug?: string;
+  enabled?: boolean;
+  reconcileIntervalSeconds?: number;
+  rotateSecret?: boolean;
+}
+
+export interface UpsertTenantHrmConfigResponse {
+  config: TenantHrmConfigView;
+  oneTimeHmacSecret: string | null;
+}
+
 export interface HrmSyncStatusResponse {
   authoritativeOnly: boolean;
   qsystemEnabled: boolean;
@@ -318,6 +350,7 @@ export interface HrmSyncStatusResponse {
   lastSyncOutcome: string;
   lastStats: HrmReconcileStats | null;
   lastError: string | null;
+  configs?: TenantHrmConfigView[];
 }
 
 export interface ApprovalRequestResponse {

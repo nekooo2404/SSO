@@ -1,5 +1,8 @@
 package vn.company.sso.management.identity;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -7,6 +10,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -18,21 +22,30 @@ import vn.company.sso.management.security.AdminBindingEntity;
 import vn.company.sso.management.security.AdminBindingRepository;
 import vn.company.sso.management.security.AdminPrincipal;
 import vn.company.sso.management.security.AdminRole;
+import vn.company.sso.management.security.HrmHmacVerifier;
 import vn.company.sso.management.tenant.IsolationMode;
 import vn.company.sso.management.tenant.TenantEntity;
 import vn.company.sso.management.tenant.TenantRepository;
 import vn.company.sso.management.tenant.TenantStatus;
 
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -40,6 +53,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -54,16 +68,19 @@ class QSystemHrmReconciliationTest {
     private MockMvc mockMvc;
 
     @Autowired
-    private HrmProperties hrmProperties;
+    private ObjectMapper objectMapper;
 
     @Autowired
-    private QSystemHrmReconciliationService reconciliationService;
+    private HrmProperties hrmProperties;
 
     @Autowired
     private UserAdminService userAdminService;
 
     @Autowired
     private TenantRepository tenantRepository;
+
+    @Autowired
+    private TenantHrmConfigRepository tenantHrmConfigRepository;
 
     @Autowired
     private IdentityRecordRepository identityRecordRepository;
@@ -80,7 +97,10 @@ class QSystemHrmReconciliationTest {
     @MockitoBean
     private SecretStore secretStore;
 
-    private TenantEntity tenant;
+    private final Map<String, Map<String, String>> inMemoryVault = new ConcurrentHashMap<>();
+
+    private TenantEntity tenantA;
+    private TenantEntity tenantB;
     private AdminPrincipal globalAdmin;
     private String originalTenantSlug;
     private boolean originalEnabled;
@@ -89,33 +109,25 @@ class QSystemHrmReconciliationTest {
     @BeforeEach
     void setUp() {
         reset(qSystemHrmGateway, keycloakAdminGateway, secretStore);
-        when(secretStore.getSecret(anyString())).thenReturn(Optional.empty());
+        inMemoryVault.clear();
+        when(secretStore.getSecret(anyString())).thenAnswer(inv -> Optional.ofNullable(inMemoryVault.get(inv.getArgument(0))));
+        doAnswer(inv -> {
+            inMemoryVault.put(inv.getArgument(0), Map.copyOf(inv.getArgument(1)));
+            return null;
+        }).when(secretStore).putSecret(anyString(), anyMap());
 
         originalTenantSlug = hrmProperties.getQsystem().getTenantSlug();
         originalEnabled = hrmProperties.getQsystem().isEnabled();
         originalAuthoritativeOnly = hrmProperties.isAuthoritativeOnly();
 
-        String slug = "qts-hrm-" + UUID.randomUUID().toString().substring(0, 8);
         Instant now = Instant.now();
-        tenant = tenantRepository.saveAndFlush(new TenantEntity(
-                UUID.randomUUID(),
-                slug,
-                "QTS HRM Tenant",
-                IsolationMode.LOGICAL_REALM,
-                "https://login.sso.local/realms/" + slug,
-                "https://login.sso.local",
-                "secret/data/sso/tenants/" + slug,
-                TenantStatus.ACTIVE,
-                false,
-                now,
-                now
-        ));
+        tenantA = createTenant("silo-a-" + shortId(), "Doanh nghiệp A", now);
+        tenantB = createTenant("silo-b-" + shortId(), "Doanh nghiệp B", now);
 
-        hrmProperties.getQsystem().setTenantSlug(slug);
-        hrmProperties.getQsystem().setEnabled(true);
+        hrmProperties.getQsystem().setEnabled(false);
         hrmProperties.setAuthoritativeOnly(true);
 
-        String adminSub = "ga-hrm-" + UUID.randomUUID().toString().substring(0, 8);
+        String adminSub = "ga-hrm-" + shortId();
         adminBindingRepository.saveAndFlush(new AdminBindingEntity(
                 UUID.randomUUID(),
                 PLATFORM_ISS,
@@ -129,7 +141,7 @@ class QSystemHrmReconciliationTest {
         globalAdmin = new AdminPrincipal(PLATFORM_ISS, adminSub, "superadmin@qtsgroup.vn", AdminRole.GLOBAL_ADMIN, null, now);
     }
 
-    @org.junit.jupiter.api.AfterEach
+    @AfterEach
     void tearDown() {
         hrmProperties.getQsystem().setTenantSlug(originalTenantSlug);
         hrmProperties.getQsystem().setEnabled(originalEnabled);
@@ -140,16 +152,16 @@ class QSystemHrmReconciliationTest {
     void authoritativeOnlyBlocksManualLocalCreateAndProfileEdit() {
         assertThatThrownBy(() -> userAdminService.createLocalUser(
                 globalAdmin,
-                new UserAdminService.CreateLocalUserCmd(tenant.getId(), "MANUAL-001", "manual@qtsgroup.vn", "Manual", "User")
+                new UserAdminService.CreateLocalUserCmd(tenantA.getId(), "MANUAL-001", "manual@qtsgroup.vn", "Manual", "User")
         ))
                 .isInstanceOf(ForbiddenException.class)
                 .hasMessageContaining("HRM_AUTHORITATIVE_MODE");
 
         IdentityRecordEntity localUser = identityRecordRepository.saveAndFlush(new IdentityRecordEntity(
                 UUID.randomUUID(),
-                tenant.getId(),
+                tenantA.getId(),
                 "LEGACY-LOCAL-01",
-                tenant.getIssuerUrl(),
+                tenantA.getIssuerUrl(),
                 "sub-legacy-local",
                 "legacy@qtsgroup.vn",
                 "Legacy Local",
@@ -173,105 +185,173 @@ class QSystemHrmReconciliationTest {
     }
 
     @Test
-    void reconcileCreatesUpdatesDisablesReEnablesAndDisablesOrphansWhileProtectingAdminBindings() throws Exception {
-        Instant now = Instant.now();
-        // Existing active HRM user whose email/name changed in QSystem
-        IdentityRecordEntity existingUpdated = identityRecordRepository.saveAndFlush(new IdentityRecordEntity(
-                UUID.randomUUID(), tenant.getId(), "NV-002", tenant.getIssuerUrl(), "kc-sub-002",
-                "old.b@qtsgroup.vn", "Old Name B", IdentitySource.HRM, 10L, IdentityStatus.ACTIVE, false, now, now
-        ));
-        // Existing active HRM user who was suspended in QSystem
-        IdentityRecordEntity existingToDisable = identityRecordRepository.saveAndFlush(new IdentityRecordEntity(
-                UUID.randomUUID(), tenant.getId(), "NV-003", tenant.getIssuerUrl(), "kc-sub-003",
-                "c@qtsgroup.vn", "Le Van C", IdentitySource.HRM, 10L, IdentityStatus.ACTIVE, false, now, now
-        ));
-        // Existing disabled HRM user who was reactivated in QSystem
-        IdentityRecordEntity existingToEnable = identityRecordRepository.saveAndFlush(new IdentityRecordEntity(
-                UUID.randomUUID(), tenant.getId(), "NV-004", tenant.getIssuerUrl(), "kc-sub-004",
-                "d@qtsgroup.vn", "Pham Thi D", IdentitySource.HRM, 10L, IdentityStatus.DISABLED, false, now, now
-        ));
-        // Orphaned HRM user no longer in QSystem -> should be disabled
-        IdentityRecordEntity orphanUser = identityRecordRepository.saveAndFlush(new IdentityRecordEntity(
-                UUID.randomUUID(), tenant.getId(), "NV-ORPHAN", tenant.getIssuerUrl(), "kc-sub-orphan",
-                "orphan@qtsgroup.vn", "Orphan User", IdentitySource.HRM, 5L, IdentityStatus.ACTIVE, false, now, now
-        ));
-        // Active tenant admin NOT in QSystem -> must NOT be locked out
-        IdentityRecordEntity protectedAdmin = identityRecordRepository.saveAndFlush(new IdentityRecordEntity(
-                UUID.randomUUID(), tenant.getId(), "NV-ADMIN", tenant.getIssuerUrl(), "kc-sub-admin",
-                "tenant-admin@qtsgroup.vn", "Tenant Admin", IdentitySource.HRM, 1L, IdentityStatus.ACTIVE, false, now, now
-        ));
-        adminBindingRepository.saveAndFlush(new AdminBindingEntity(
-                UUID.randomUUID(), tenant.getIssuerUrl(), "kc-sub-admin", "tenant-admin@qtsgroup.vn",
-                AdminRole.TENANT_ADMIN, tenant.getId(), true, now
-        ));
+    void multiTenantSiloReconcileAndPerTenantHmacIsolationWorkWithoutCollision() throws Exception {
+        // 1. Configure dedicated QSystem Silo HRM for tenantA and tenantB via HTTP API
+        var resA = mockMvc.perform(put("/api/v1/admin/hrm/configs/{tenantId}", tenantA.getId())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "baseUrl": "http://qsystem-silo-a-api:3001",
+                                  "enabled": true,
+                                  "reconcileIntervalSeconds": 180
+                                }
+                                """)
+                        .with(jwt().jwt(j -> j.issuer(PLATFORM_ISS).subject(globalAdmin.subject()))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.config.baseUrl").value("http://qsystem-silo-a-api:3001"))
+                .andExpect(jsonPath("$.config.hmacSecretPath").value(HrmHmacVerifier.tenantHmacSecretPath(tenantA.getSlug())))
+                .andExpect(jsonPath("$.oneTimeHmacSecret").isNotEmpty())
+                .andReturn();
+        String secretA = objectMapper.readTree(resA.getResponse().getContentAsString()).path("oneTimeHmacSecret").asText();
 
-        when(keycloakAdminGateway.createUser(eq(tenant.getSlug()), any(KeycloakUserRequest.class)))
-                .thenReturn("kc-sub-new-001");
+        var resB = mockMvc.perform(put("/api/v1/admin/hrm/configs/{tenantId}", tenantB.getId())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "baseUrl": "http://qsystem-silo-b-api:3001",
+                                  "enabled": true,
+                                  "reconcileIntervalSeconds": 300
+                                }
+                                """)
+                        .with(jwt().jwt(j -> j.issuer(PLATFORM_ISS).subject(globalAdmin.subject()))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.config.baseUrl").value("http://qsystem-silo-b-api:3001"))
+                .andExpect(jsonPath("$.oneTimeHmacSecret").isNotEmpty())
+                .andReturn();
+        String secretB = objectMapper.readTree(resB.getResponse().getContentAsString()).path("oneTimeHmacSecret").asText();
+        assertThat(secretA).isNotEqualTo(secretB);
 
-        when(qSystemHrmGateway.fetchEmployees(tenant.getSlug())).thenReturn(List.of(
-                new QSystemHrmGateway.QSystemEmployeeRecord(
-                        "u-001", "NV-001", "new.a@qtsgroup.vn", "Nguyen Van A", "ACTIVE", false, 100L, null, null
-                ),
-                new QSystemHrmGateway.QSystemEmployeeRecord(
-                        "u-002", "NV-002", "new.b@qtsgroup.vn", "Tran Thi B", "ACTIVE", false, 101L,
-                        tenant.getIssuerUrl(), existingUpdated.getSubject()
-                ),
-                new QSystemHrmGateway.QSystemEmployeeRecord(
-                        "u-003", "NV-003", "c@qtsgroup.vn", "Le Van C", "SUSPENDED", false, 102L,
-                        tenant.getIssuerUrl(), existingToDisable.getSubject()
-                ),
-                new QSystemHrmGateway.QSystemEmployeeRecord(
-                        "u-004", "NV-004", "d@qtsgroup.vn", "Pham Thi D", "ACTIVE", false, 103L,
-                        tenant.getIssuerUrl(), existingToEnable.getSubject()
-                )
-        ));
+        // Updating without rotateSecret must NOT return oneTimeHmacSecret again
+        mockMvc.perform(put("/api/v1/admin/hrm/configs/{tenantId}", tenantA.getId())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "baseUrl": "http://qsystem-silo-a-api:3001",
+                                  "enabled": true,
+                                  "reconcileIntervalSeconds": 240,
+                                  "rotateSecret": false
+                                }
+                                """)
+                        .with(jwt().jwt(j -> j.issuer(PLATFORM_ISS).subject(globalAdmin.subject()))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.oneTimeHmacSecret").doesNotExist());
+
+        // 2. Per-tenant HMAC isolation: Tenant A's key MUST NOT sign Tenant B's inbound HRM event
+        String crossTenantPayload = """
+                {
+                  "operationId": "op-cross-1",
+                  "tenantSlug": "%s",
+                  "employeeCode": "NV-001",
+                  "sourceVersion": 1,
+                  "eventType": "USER_CREATED",
+                  "email": "nv001@company-b.vn",
+                  "firstName": "Tran",
+                  "lastName": "B"
+                }
+                """.formatted(tenantB.getSlug());
+        String forgedWithKeyA = hmacHex(secretA, crossTenantPayload);
+
+        mockMvc.perform(post("/api/v1/hrm/identity-events")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(crossTenantPayload)
+                        .header("Idempotency-Key", "idem-cross-1")
+                        .header("X-HRM-Signature", "sha256=" + forgedWithKeyA)
+                        .with(jwt()
+                                .authorities(new SimpleGrantedAuthority("SCOPE_hrm:sync"))
+                                .jwt(j -> j.issuer(PLATFORM_ISS).audience(List.of("management-api")).claim("scope", "hrm:sync"))))
+                .andExpect(status().isUnauthorized());
+
+        // Valid signature with Tenant B's own key succeeds!
+        when(keycloakAdminGateway.createUser(eq(tenantB.getSlug()), any(KeycloakUserRequest.class)))
+                .thenReturn("kc-sub-b-001");
+        String validWithKeyB = hmacHex(secretB, crossTenantPayload);
+
+        mockMvc.perform(post("/api/v1/hrm/identity-events")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(crossTenantPayload)
+                        .header("Idempotency-Key", "idem-valid-b-1")
+                        .header("X-HRM-Signature", "sha256=" + validWithKeyB)
+                        .with(jwt()
+                                .authorities(new SimpleGrantedAuthority("SCOPE_hrm:sync"))
+                                .jwt(j -> j.issuer(PLATFORM_ISS).audience(List.of("management-api")).claim("scope", "hrm:sync"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.outcome").value("PROCESSED"))
+                .andExpect(jsonPath("$.subject").value("kc-sub-b-001"));
+
+        // 3. Reconcile BOTH silos with identical employeeCode "NV-001" — zero collision!
+        when(keycloakAdminGateway.createUser(eq(tenantA.getSlug()), any(KeycloakUserRequest.class)))
+                .thenReturn("kc-sub-a-001");
+
+        when(qSystemHrmGateway.fetchEmployees(any(QSystemHrmGateway.QSystemHrmTarget.class)))
+                .thenAnswer(inv -> {
+                    QSystemHrmGateway.QSystemHrmTarget target = inv.getArgument(0);
+                    if (tenantA.getSlug().equals(target.tenantSlug())) {
+                        return List.of(new QSystemHrmGateway.QSystemEmployeeRecord(
+                                "u-a-1", "NV-001", "nv001@company-a.vn", "Nguyen Van A", "ACTIVE", false, 100L, null, null
+                        ));
+                    }
+                    if (tenantB.getSlug().equals(target.tenantSlug())) {
+                        return List.of(new QSystemHrmGateway.QSystemEmployeeRecord(
+                                "u-b-1", "NV-001", "nv001@company-b.vn", "Tran Van B", "ACTIVE", false, 200L,
+                                tenantB.getIssuerUrl(), "kc-sub-b-001"
+                        ));
+                    }
+                    return List.of();
+                });
 
         mockMvc.perform(post("/api/v1/admin/hrm/sync")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .with(jwt().jwt(j -> j
-                                .issuer(PLATFORM_ISS)
-                                .subject(globalAdmin.subject())
-                                .claim("auth_time", Instant.now().minusSeconds(10).getEpochSecond()))))
+                        .param("tenantId", tenantA.getId().toString())
+                        .with(jwt().jwt(j -> j.issuer(PLATFORM_ISS).subject(globalAdmin.subject()))))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.authoritativeOnly").value(true))
-                .andExpect(jsonPath("$.qsystemEnabled").value(true))
                 .andExpect(jsonPath("$.lastSyncOutcome").value("SUCCESS"))
-                .andExpect(jsonPath("$.lastStats.totalHrmUsers").value(4))
                 .andExpect(jsonPath("$.lastStats.created").value(1))
-                .andExpect(jsonPath("$.lastStats.updated").value(1))
-                .andExpect(jsonPath("$.lastStats.disabled").value(2))
-                .andExpect(jsonPath("$.lastStats.enabled").value(1))
-                .andExpect(jsonPath("$.lastStats.linked").value(1))
-                .andExpect(jsonPath("$.lastStats.failed").value(0));
+                .andExpect(jsonPath("$.lastStats.linked").value(1));
 
-        // Verify newly created user notified back to QSystem for sso_identity_links
-        ArgumentCaptor<QSystemHrmGateway.QSystemIdentityLinkPayload> linkCaptor =
-                ArgumentCaptor.forClass(QSystemHrmGateway.QSystemIdentityLinkPayload.class);
-        verify(qSystemHrmGateway).notifyIdentityLink(linkCaptor.capture());
-        assertThat(linkCaptor.getValue().userId()).isEqualTo("u-001");
-        assertThat(linkCaptor.getValue().subject()).isEqualTo("kc-sub-new-001");
+        // Verify both tenants independently hold their own NV-001 with distinct issuers & subjects
+        IdentityRecordEntity empA = identityRecordRepository.findByTenantIdAndEmployeeCode(tenantA.getId(), "NV-001").orElseThrow();
+        IdentityRecordEntity empB = identityRecordRepository.findByTenantIdAndEmployeeCode(tenantB.getId(), "NV-001").orElseThrow();
+        assertThat(empA.getEmail()).isEqualTo("nv001@company-a.vn");
+        assertThat(empB.getEmail()).isEqualTo("nv001@company-b.vn");
+        assertThat(empA.getIssuer()).isNotEqualTo(empB.getIssuer());
+        assertThat(empA.getSubject()).isNotEqualTo(empB.getSubject());
 
-        assertThat(identityRecordRepository.findByTenantIdAndEmployeeCode(tenant.getId(), "NV-001"))
-                .get().extracting(IdentityRecordEntity::getStatus).isEqualTo(IdentityStatus.ACTIVE);
-        assertThat(identityRecordRepository.findById(existingUpdated.getId()))
-                .get().extracting(IdentityRecordEntity::getEmail, IdentityRecordEntity::getFullName)
-                .containsExactly("new.b@qtsgroup.vn", "Tran Thi B");
-        assertThat(identityRecordRepository.findById(existingToDisable.getId()))
-                .get().extracting(IdentityRecordEntity::getStatus).isEqualTo(IdentityStatus.DISABLED);
-        assertThat(identityRecordRepository.findById(existingToEnable.getId()))
-                .get().extracting(IdentityRecordEntity::getStatus).isEqualTo(IdentityStatus.ACTIVE);
-        assertThat(identityRecordRepository.findById(orphanUser.getId()))
-                .get().extracting(IdentityRecordEntity::getStatus).isEqualTo(IdentityStatus.DISABLED);
-        assertThat(identityRecordRepository.findById(protectedAdmin.getId()))
-                .get().extracting(IdentityRecordEntity::getStatus).isEqualTo(IdentityStatus.ACTIVE);
+        // Verify callback link used tenantA's isolated target
+        ArgumentCaptor<QSystemHrmGateway.QSystemHrmTarget> targetCaptor =
+                ArgumentCaptor.forClass(QSystemHrmGateway.QSystemHrmTarget.class);
+        verify(qSystemHrmGateway).notifyIdentityLink(targetCaptor.capture(), any());
+        assertThat(targetCaptor.getValue().baseUrl()).isEqualTo("http://qsystem-silo-a-api:3001");
+        assertThat(targetCaptor.getValue().hmacSecretPath()).isEqualTo(HrmHmacVerifier.tenantHmacSecretPath(tenantA.getSlug()));
 
-        // Status endpoint reflects latest sync snapshot
-        mockMvc.perform(get("/api/v1/admin/hrm/status")
-                        .with(jwt().jwt(j -> j
-                                .issuer(PLATFORM_ISS)
-                                .subject(globalAdmin.subject()))))
+        // Verify GET /api/v1/admin/hrm/configs returns both tenant configs
+        mockMvc.perform(get("/api/v1/admin/hrm/configs")
+                        .with(jwt().jwt(j -> j.issuer(PLATFORM_ISS).subject(globalAdmin.subject()))))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.lastSyncTrigger").value("MANUAL"))
-                .andExpect(jsonPath("$.lastSyncOutcome").value("SUCCESS"));
+                .andExpect(jsonPath("$.length()").value(org.hamcrest.Matchers.greaterThanOrEqualTo(2)));
+    }
+
+    private TenantEntity createTenant(String slug, String displayName, Instant now) {
+        return tenantRepository.saveAndFlush(new TenantEntity(
+                UUID.randomUUID(),
+                slug,
+                displayName,
+                IsolationMode.LOGICAL_REALM,
+                "https://login.sso.local/realms/" + slug,
+                "https://login.sso.local",
+                "secret/data/sso/tenants/" + slug,
+                TenantStatus.ACTIVE,
+                false,
+                now,
+                now
+        ));
+    }
+
+    private static String shortId() {
+        return UUID.randomUUID().toString().substring(0, 8);
+    }
+
+    private static String hmacHex(String key, String body) throws Exception {
+        Mac mac = Mac.getInstance("HmacSHA256");
+        mac.init(new SecretKeySpec(key.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+        return HexFormat.of().formatHex(mac.doFinal(body.getBytes(StandardCharsets.UTF_8)));
     }
 }

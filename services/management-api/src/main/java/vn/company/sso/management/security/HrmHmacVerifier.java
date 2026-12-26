@@ -1,7 +1,12 @@
 package vn.company.sso.management.security;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
+import org.springframework.util.StringUtils;
+import vn.company.sso.management.identity.TenantHrmConfigEntity;
+import vn.company.sso.management.identity.TenantHrmConfigRepository;
 import vn.company.sso.management.secret.SecretStore;
+import vn.company.sso.management.tenant.TenantRepository;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -11,8 +16,8 @@ import java.security.MessageDigest;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 
 @Component
 public class HrmHmacVerifier {
@@ -22,18 +27,37 @@ public class HrmHmacVerifier {
     private static final String HMAC_ALGORITHM = "HmacSHA256";
 
     private final SecretStore secretStore;
+    private final TenantRepository tenantRepository;
+    private final TenantHrmConfigRepository tenantHrmConfigRepository;
+
+    @Autowired
+    public HrmHmacVerifier(
+            SecretStore secretStore,
+            TenantRepository tenantRepository,
+            TenantHrmConfigRepository tenantHrmConfigRepository
+    ) {
+        this.secretStore = Objects.requireNonNull(secretStore, "secretStore must not be null");
+        this.tenantRepository = tenantRepository;
+        this.tenantHrmConfigRepository = tenantHrmConfigRepository;
+    }
 
     public HrmHmacVerifier(SecretStore secretStore) {
-        this.secretStore = Objects.requireNonNull(secretStore, "secretStore must not be null");
+        this(secretStore, null, null);
+    }
+
+    public static String tenantHmacSecretPath(String tenantSlug) {
+        return "sso/tenants/" + tenantSlug.trim() + "/hrm-hmac";
     }
 
     public boolean verify(byte[] rawBody, String signatureHeader) {
+        return verifyForTenant(rawBody, signatureHeader, null);
+    }
+
+    public boolean verifyForTenant(byte[] rawBody, String signatureHeader, String tenantSlug) {
         if (rawBody == null || signatureHeader == null || signatureHeader.isBlank()) {
             return false;
         }
-        String signingKey = secretStore.getSecret(HRM_SECRET_PATH)
-                .map(data -> data.get(SIGNING_KEY_FIELD))
-                .orElse(null);
+        String signingKey = resolveSigningKey(tenantSlug);
         if (signingKey == null || signingKey.isBlank()) {
             return false;
         }
@@ -56,6 +80,43 @@ public class HrmHmacVerifier {
                 candidate.getBytes(StandardCharsets.UTF_8)
         );
         return hexMatch || base64Match;
+    }
+
+    private String resolveSigningKey(String tenantSlug) {
+        if (StringUtils.hasText(tenantSlug)) {
+            String trimmedSlug = tenantSlug.trim();
+            // 1. Check explicit per-tenant config path if present in DB
+            if (tenantRepository != null && tenantHrmConfigRepository != null) {
+                Optional<String> configuredPath = tenantRepository.findBySlug(trimmedSlug)
+                        .flatMap(t -> tenantHrmConfigRepository.findByTenantId(t.getId()))
+                        .map(TenantHrmConfigEntity::getHmacSecretPath)
+                        .filter(StringUtils::hasText);
+                if (configuredPath.isPresent()) {
+                    String path = configuredPath.get().trim();
+                    Optional<String> perTenantKey = readKey(path);
+                    if (perTenantKey.isPresent()) {
+                        return perTenantKey.get();
+                    }
+                    // If a non-global tenant-specific secret path was explicitly configured, do NOT downgrade to global key
+                    if (!HRM_SECRET_PATH.equals(path)) {
+                        return null;
+                    }
+                }
+            }
+            // 2. Check convention path sso/tenants/{slug}/hrm-hmac (strictly isolated if present)
+            Optional<String> conventionKey = readKey(tenantHmacSecretPath(trimmedSlug));
+            if (conventionKey.isPresent()) {
+                return conventionKey.get();
+            }
+        }
+        // 3. Fallback to legacy global HRM HMAC key
+        return readKey(HRM_SECRET_PATH).orElse(null);
+    }
+
+    private Optional<String> readKey(String secretPath) {
+        return secretStore.getSecret(secretPath)
+                .map(data -> data.get(SIGNING_KEY_FIELD))
+                .filter(StringUtils::hasText);
     }
 
     private byte[] computeHmac(String signingKey, byte[] rawBody) {
