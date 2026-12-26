@@ -1,6 +1,12 @@
 import { type FormEvent, useCallback, useEffect, useId, useState } from "react";
 import { apiClient } from "../api/client";
-import type { IsolationMode, TenantHrmConfigView, TenantResponse } from "../api/types";
+import type {
+  IsolationMode,
+  SiloBootstrapResult,
+  SiloDeploymentView,
+  TenantHrmConfigView,
+  TenantResponse
+} from "../api/types";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import {
   AlertMarkIcon,
@@ -39,11 +45,21 @@ export function TenantsPage({ locale }: TenantsPageProps) {
   const hrmIntervalHintId = useId();
   const [tenants, setTenants] = useState<TenantResponse[]>([]);
   const [hrmConfigs, setHrmConfigs] = useState<Record<string, TenantHrmConfigView>>({});
+  const [silos, setSilos] = useState<Record<string, SiloDeploymentView>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [confirmState, setConfirmState] = useState<PendingConfirm | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
+
+  const [managingSilo, setManagingSilo] = useState<TenantResponse | null>(null);
+  const [siloDomain, setSiloDomain] = useState("");
+  const [siloApiUrl, setSiloApiUrl] = useState("");
+  const [siloAdminEmail, setSiloAdminEmail] = useState("");
+  const [siloRotateHmac, setSiloRotateHmac] = useState(false);
+  const [siloBusy, setSiloBusy] = useState(false);
+  const [siloBootstrapResult, setSiloBootstrapResult] = useState<SiloBootstrapResult | null>(null);
+  const [siloCmdCopied, setSiloCmdCopied] = useState(false);
 
   const [showCreate, setShowCreate] = useState(false);
   const [slug, setSlug] = useState("");
@@ -70,9 +86,10 @@ export function TenantsPage({ locale }: TenantsPageProps) {
     setLoading(true);
     setError(null);
     try {
-      const [list, configs] = await Promise.all([
+      const [list, configs, siloList] = await Promise.all([
         apiClient.listTenants(),
-        apiClient.listHrmConfigs().catch(() => [])
+        apiClient.listHrmConfigs().catch(() => []),
+        apiClient.listSilos().catch(() => [])
       ]);
       setTenants(list);
       const byTenant: Record<string, TenantHrmConfigView> = {};
@@ -84,12 +101,104 @@ export function TenantsPage({ locale }: TenantsPageProps) {
         }
       }
       setHrmConfigs(byTenant);
+      const silosByTenant: Record<string, SiloDeploymentView> = {};
+      if (Array.isArray(siloList)) {
+        for (const s of siloList) {
+          if (s && s.tenantId) {
+            silosByTenant[s.tenantId] = s;
+          }
+        }
+      }
+      setSilos(silosByTenant);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load units");
     } finally {
       setLoading(false);
     }
   }, []);
+
+  function startManageSilo(tenant: TenantResponse) {
+    setError(null);
+    setFeedback(null);
+    setSiloBootstrapResult(null);
+    setSiloCmdCopied(false);
+    const existingSilo = silos[tenant.id];
+    const existingHrm = hrmConfigs[tenant.id];
+    setManagingSilo(tenant);
+    setSiloDomain(existingSilo?.publicDomain ?? `${tenant.slug}.qsystem.vn`);
+    setSiloApiUrl(existingSilo?.apiBaseUrl ?? existingHrm?.baseUrl ?? `http://qsystem-${tenant.slug}-api:3001`);
+    setSiloAdminEmail(`director@${existingSilo?.publicDomain ?? `${tenant.slug}.qsystem.vn`}`);
+    setSiloRotateHmac(false);
+  }
+
+  async function handleBootstrapSilo(e: FormEvent) {
+    e.preventDefault();
+    if (!managingSilo) return;
+    setError(null);
+    setFeedback(null);
+    setSiloBusy(true);
+    try {
+      const result = await apiClient.bootstrapSilo(managingSilo.id, {
+        publicDomain: siloDomain.trim(),
+        apiBaseUrl: siloApiUrl.trim(),
+        adminEmail: siloAdminEmail.trim() || undefined,
+        rotateHmacSecret: siloRotateHmac
+      });
+      setSilos((prev) => ({ ...prev, [managingSilo.id]: result.deployment }));
+      setSiloBootstrapResult(result);
+      setFeedback(
+        locale === "vi"
+          ? `Đã khởi tạo bản thiết kế Silo cho ${managingSilo.slug} (${result.deployment.healthStatus}).`
+          : `Bootstrapped Silo blueprint for ${managingSilo.slug} (${result.deployment.healthStatus}).`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to bootstrap Silo");
+    } finally {
+      setSiloBusy(false);
+    }
+  }
+
+  async function handleProbeSilo(tenant: TenantResponse) {
+    setError(null);
+    setFeedback(null);
+    setSiloBusy(true);
+    try {
+      const updated = await apiClient.probeSilo(tenant.id);
+      setSilos((prev) => ({ ...prev, [tenant.id]: updated }));
+      setFeedback(
+        locale === "vi"
+          ? `Silo ${tenant.slug}: ${updated.healthStatus}${updated.lastProbeLatencyMs ? ` (${updated.lastProbeLatencyMs}ms)` : ""}`
+          : `Silo ${tenant.slug}: ${updated.healthStatus}${updated.lastProbeLatencyMs ? ` (${updated.lastProbeLatencyMs}ms)` : ""}`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Silo health probe failed");
+    } finally {
+      setSiloBusy(false);
+    }
+  }
+
+  async function handlePushSiloEntitlements(tenant: TenantResponse) {
+    setError(null);
+    setFeedback(null);
+    setSiloBusy(true);
+    try {
+      const res = await apiClient.pushSiloEntitlements(tenant.id, "qsystem");
+      if (res.pushed) {
+        setFeedback(
+          locale === "vi"
+            ? `Đã đẩy bản quyền tức thì tới Silo ${tenant.slug}.`
+            : `Pushed live entitlements to Silo ${tenant.slug}.`
+        );
+      } else {
+        setError(res.detail || "Push failed");
+      }
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Entitlement push failed");
+    } finally {
+      setSiloBusy(false);
+    }
+  }
 
   function startConfigureHrm(tenant: TenantResponse) {
     setError(null);
@@ -823,15 +932,26 @@ export function TenantsPage({ locale }: TenantsPageProps) {
                   <td className="px-4 py-3.5 text-right">
                     <div className="inline-flex flex-wrap justify-end gap-1.5">
                       {tenant.status === "ACTIVE" && (
-                        <button
-                          type="button"
-                          aria-haspopup="dialog"
-                          data-testid={`config-hrm-btn-${tenant.slug}`}
-                          onClick={() => startConfigureHrm(tenant)}
-                          className="wm-btn-secondary py-1 px-2.5 text-xs"
-                        >
-                          {m.tenants.hrmConfigButton}
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            aria-haspopup="dialog"
+                            data-testid={`silo-control-btn-${tenant.slug}`}
+                            onClick={() => startManageSilo(tenant)}
+                            className="wm-btn-secondary py-1 px-2.5 text-xs"
+                          >
+                            {locale === "vi" ? "Silo & Sức khỏe" : "Silo & Health"}
+                          </button>
+                          <button
+                            type="button"
+                            aria-haspopup="dialog"
+                            data-testid={`config-hrm-btn-${tenant.slug}`}
+                            onClick={() => startConfigureHrm(tenant)}
+                            className="wm-btn-secondary py-1 px-2.5 text-xs"
+                          >
+                            {m.tenants.hrmConfigButton}
+                          </button>
+                        </>
                       )}
                       <button
                         type="button"
@@ -882,6 +1002,217 @@ export function TenantsPage({ locale }: TenantsPageProps) {
           </tbody>
         </table>
       </div>
+
+      <ModalDialog
+        open={managingSilo !== null}
+        title={
+          managingSilo
+            ? locale === "vi"
+              ? `Điều phối Silo: ${managingSilo.displayName}`
+              : `Silo Control Plane: ${managingSilo.displayName}`
+            : "Silo Control Plane"
+        }
+        subtitle={managingSilo ? `${m.tenants.unitId}: ${managingSilo.slug}` : undefined}
+        size="lg"
+        closeLabel={m.common.close}
+        testId="silo-control-modal"
+        onClose={() => {
+          setManagingSilo(null);
+          setSiloBootstrapResult(null);
+          setSiloCmdCopied(false);
+          setError(null);
+        }}
+      >
+        {managingSilo && (() => {
+          const activeSilo = silos[managingSilo.id];
+          return (
+            <div className="space-y-5">
+              {error && (
+                <div role="alert" className="wm-alert-error px-4 py-3 text-sm">
+                  {error}
+                </div>
+              )}
+
+              {activeSilo && (
+                <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-4 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={`wm-pill ${
+                          activeSilo.healthStatus === "HEALTHY"
+                            ? "wm-pill-green"
+                            : activeSilo.healthStatus === "UNREACHABLE"
+                              ? "wm-pill-red"
+                              : "wm-pill-neutral"
+                        }`}
+                      >
+                        <span
+                          className={`wm-dot ${
+                            activeSilo.healthStatus === "HEALTHY"
+                              ? "wm-dot-green"
+                              : activeSilo.healthStatus === "UNREACHABLE"
+                                ? "wm-dot-red"
+                                : "wm-dot-neutral"
+                          }`}
+                          aria-hidden="true"
+                        />
+                        {activeSilo.healthStatus}
+                      </span>
+                      {activeSilo.lastProbeLatencyMs !== null && (
+                        <span className="font-mono text-xs text-[var(--text-secondary)] tabular-nums">
+                          {activeSilo.lastProbeLatencyMs} ms
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        disabled={siloBusy}
+                        data-testid="silo-probe-now-btn"
+                        onClick={() => void handleProbeSilo(managingSilo)}
+                        className="wm-btn-secondary py-1 px-2.5 text-xs"
+                      >
+                        {locale === "vi" ? "Kiểm tra sức khỏe ngay" : "Probe Health Now"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={siloBusy}
+                        data-testid="silo-push-now-btn"
+                        onClick={() => void handlePushSiloEntitlements(managingSilo)}
+                        className="wm-btn-primary py-1 px-2.5 text-xs"
+                      >
+                        {locale === "vi" ? "Đẩy quyền tức thì" : "Push Entitlements Now"}
+                      </button>
+                    </div>
+                  </div>
+                  {activeSilo.lastProbeSummary && (
+                    <p className="m-0 font-mono text-xs text-[var(--text-secondary)] break-all">
+                      {activeSilo.lastProbeSummary}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              <form onSubmit={(e) => void handleBootstrapSilo(e)} className="space-y-4">
+                <div className="grid gap-4 md:grid-cols-2">
+                  <label className="block text-sm">
+                    <span className="font-medium text-[var(--text-primary)]">
+                      {locale === "vi" ? "Tên miền Silo công khai" : "Public Silo Domain"}
+                    </span>
+                    <input
+                      required
+                      name="siloDomain"
+                      data-testid="silo-domain-input"
+                      value={siloDomain}
+                      onChange={(e) => setSiloDomain(e.target.value)}
+                      placeholder={`${managingSilo.slug}.qsystem.vn`}
+                      className="wm-input mt-1.5 font-mono"
+                    />
+                  </label>
+                  <label className="block text-sm">
+                    <span className="font-medium text-[var(--text-primary)]">
+                      {locale === "vi" ? "Địa chỉ nội bộ QSystem API" : "Internal QSystem API URL"}
+                    </span>
+                    <input
+                      required
+                      type="url"
+                      name="siloApiUrl"
+                      data-testid="silo-api-url-input"
+                      value={siloApiUrl}
+                      onChange={(e) => setSiloApiUrl(e.target.value)}
+                      placeholder={`http://qsystem-${managingSilo.slug}-api:3001`}
+                      className="wm-input mt-1.5 font-mono"
+                    />
+                  </label>
+                  <label className="block text-sm md:col-span-2">
+                    <span className="font-medium text-[var(--text-primary)]">
+                      {locale === "vi" ? "Email Giám đốc / Chủ doanh nghiệp" : "Enterprise Admin Email"}
+                    </span>
+                    <input
+                      type="email"
+                      name="siloAdminEmail"
+                      value={siloAdminEmail}
+                      onChange={(e) => setSiloAdminEmail(e.target.value)}
+                      className="wm-input mt-1.5"
+                    />
+                  </label>
+                  <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)] md:col-span-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={siloRotateHmac}
+                      onChange={(e) => setSiloRotateHmac(e.target.checked)}
+                    />
+                    {locale === "vi"
+                      ? "Xoay vòng (rotate) khóa HMAC Vault mới cho doanh nghiệp này"
+                      : "Rotate per-tenant Vault HMAC key"}
+                  </label>
+                </div>
+
+                {siloBootstrapResult && (
+                  <div
+                    data-testid="silo-bootstrap-blueprint"
+                    className="rounded-xl border border-[var(--border-strong)] bg-[var(--surface-inset)] p-4 space-y-3"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-[var(--text-primary)]">
+                        {locale === "vi" ? "Lệnh dựng Silo trên máy chủ" : "Server Provision Command"}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await navigator.clipboard.writeText(siloBootstrapResult.provisionCommand);
+                            setSiloCmdCopied(true);
+                          } catch {
+                            setSiloCmdCopied(false);
+                          }
+                        }}
+                        className="wm-btn-secondary py-1 px-2 text-xs"
+                      >
+                        {siloCmdCopied ? m.common.copied : m.common.copy}
+                      </button>
+                    </div>
+                    <pre className="m-0 overflow-x-auto rounded-lg bg-[var(--surface-card)] p-3 font-mono text-[11px] text-[var(--text-primary)]">
+                      {siloBootstrapResult.provisionCommand}
+                    </pre>
+                    {siloBootstrapResult.oneTimeHmacSecret && (
+                      <div className="wm-alert-warning px-3 py-2 text-xs">
+                        <div className="font-semibold">
+                          {locale === "vi" ? "Khóa HMAC hiển thị 1 lần:" : "One-time HMAC Secret:"}
+                        </div>
+                        <code className="block break-all font-mono mt-1 select-all">
+                          {siloBootstrapResult.oneTimeHmacSecret}
+                        </code>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <div className="flex justify-end gap-2 border-t border-[var(--border-subtle)] pt-4">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setManagingSilo(null);
+                      setSiloBootstrapResult(null);
+                    }}
+                    className="wm-btn-secondary"
+                  >
+                    {m.common.close}
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={siloBusy}
+                    data-testid="silo-bootstrap-submit-btn"
+                    className="wm-btn-primary"
+                  >
+                    {locale === "vi" ? "Lưu cấu hình & Sinh lệnh Silo" : "Bootstrap Silo Blueprint"}
+                  </button>
+                </div>
+              </form>
+            </div>
+          );
+        })()}
+      </ModalDialog>
 
       <ConfirmDialog
         open={confirmState !== null}

@@ -26,6 +26,8 @@ public class QSystemHrmHttpGateway implements QSystemHrmGateway {
     public static final String TIMESTAMP_HEADER = "X-HRM-Timestamp";
     private static final String EMPLOYEES_PATH = "/api/v1/internal/sso/hrm-employees";
     private static final String IDENTITY_LINKS_PATH = "/api/v1/internal/sso/identity-links";
+    private static final String ENTITLEMENTS_PUSH_PATH = "/api/v1/internal/sso/entitlements-push";
+    private static final String REGISTRY_ENTITLEMENTS_PATH = "/registry/entitlements";
     private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(5);
     private static final Duration READ_TIMEOUT = Duration.ofSeconds(15);
 
@@ -138,6 +140,71 @@ public class QSystemHrmHttpGateway implements QSystemHrmGateway {
                 .body(rawBody)
                 .retrieve()
                 .toBodilessEntity();
+    }
+
+    @Override
+    public SiloHealthProbeResult probeSiloHealth(String rawBaseUrl) {
+        String baseUrl = stripTrailingSlash(rawBaseUrl);
+        if (!StringUtils.hasText(baseUrl)) {
+            return new SiloHealthProbeResult(false, 0, null, null, null, 0, "Missing Silo API base URL");
+        }
+        long startNanos = System.nanoTime();
+        try {
+            RestClient client = restClientBuilder.baseUrl(baseUrl).build();
+            JsonNode root = client.get()
+                    .uri(REGISTRY_ENTITLEMENTS_PATH)
+                    .retrieve()
+                    .body(JsonNode.class);
+            int latencyMs = (int) Math.max(1L, (System.nanoTime() - startNanos) / 1_000_000L);
+            if (root == null) {
+                return new SiloHealthProbeResult(false, latencyMs, null, null, null, 0, "Empty response from Silo");
+            }
+            String tenantSlug = textOrNull(root, "tenantSlug");
+            String governanceMode = textOrNull(root, "governanceMode");
+            String commercialStatus = root.has("commercial") && root.get("commercial").isObject()
+                    ? textOrNull(root.get("commercial"), "commercialStatus")
+                    : "ACTIVE";
+            int moduleCount = root.has("enabledModules") && root.get("enabledModules").isArray()
+                    ? root.get("enabledModules").size()
+                    : 0;
+            String summary = "OK (" + latencyMs + "ms) · mode=" + (governanceMode != null ? governanceMode : "UNKNOWN")
+                    + " · status=" + (commercialStatus != null ? commercialStatus : "ACTIVE")
+                    + " · modules=" + moduleCount;
+            return new SiloHealthProbeResult(true, latencyMs, tenantSlug, governanceMode, commercialStatus, moduleCount, summary);
+        } catch (RuntimeException ex) {
+            int latencyMs = (int) Math.max(1L, (System.nanoTime() - startNanos) / 1_000_000L);
+            String msg = ex.getMessage() != null ? ex.getMessage() : ex.getClass().getSimpleName();
+            if (msg.length() > 280) {
+                msg = msg.substring(0, 280);
+            }
+            return new SiloHealthProbeResult(false, latencyMs, null, null, null, 0, "UNREACHABLE: " + msg);
+        }
+    }
+
+    @Override
+    public boolean pushEntitlementSnapshot(QSystemHrmTarget target, String productCode, Object snapshotPayload) {
+        Objects.requireNonNull(target, "target must not be null");
+        String baseUrl = stripTrailingSlash(target.baseUrl());
+        if (!StringUtils.hasText(baseUrl) || snapshotPayload == null) {
+            return false;
+        }
+        String rawBody = toJson(snapshotPayload);
+        String timestamp = String.valueOf(Instant.now().getEpochSecond());
+        String effectiveProduct = StringUtils.hasText(productCode) ? productCode.trim().toLowerCase() : "qsystem";
+        String canonical = timestamp + "\nPOST\n" + ENTITLEMENTS_PUSH_PATH + "\n"
+                + target.tenantSlug() + "|" + effectiveProduct;
+        String signature = sign(target.hmacSecretPath(), canonical);
+
+        RestClient client = restClientBuilder.baseUrl(baseUrl).build();
+        client.post()
+                .uri(ENTITLEMENTS_PUSH_PATH)
+                .contentType(MediaType.APPLICATION_JSON)
+                .header(TIMESTAMP_HEADER, timestamp)
+                .header(HrmHmacFilter.SIGNATURE_HEADER, "sha256=" + signature)
+                .body(rawBody)
+                .retrieve()
+                .toBodilessEntity();
+        return true;
     }
 
     private String sign(String secretPath, String canonical) {

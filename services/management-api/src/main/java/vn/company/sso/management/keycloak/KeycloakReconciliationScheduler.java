@@ -4,12 +4,14 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import vn.company.sso.management.audit.AuditRecordCmd;
 import vn.company.sso.management.audit.AuditService;
+import vn.company.sso.management.coordination.SchedulerLeaseService;
 import vn.company.sso.management.governance.ActionType;
 import vn.company.sso.management.governance.ApprovalRequestRepository;
 import vn.company.sso.management.governance.ApprovalStatus;
@@ -22,6 +24,7 @@ import vn.company.sso.management.tenant.TenantProvisioner;
 import vn.company.sso.management.tenant.TenantRepository;
 import vn.company.sso.management.tenant.TenantStatus;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
@@ -45,6 +48,39 @@ public class KeycloakReconciliationScheduler {
     private final KeycloakProperties keycloakProperties;
     private final ObjectMapper objectMapper;
     private final TransactionTemplate transactionTemplate;
+    private final SchedulerLeaseService schedulerLeaseService;
+
+    @Autowired
+    public KeycloakReconciliationScheduler(
+            OperationRepository operationRepository,
+            ApprovalRequestRepository approvalRequestRepository,
+            TenantRepository tenantRepository,
+            List<TenantProvisioner> provisioners,
+            KeycloakAdminGateway keycloakAdminGateway,
+            OutboxService outboxService,
+            AuditService auditService,
+            KeycloakProperties keycloakProperties,
+            ObjectMapper objectMapper,
+            PlatformTransactionManager transactionManager,
+            SchedulerLeaseService schedulerLeaseService
+    ) {
+        this.operationRepository = Objects.requireNonNull(operationRepository);
+        this.approvalRequestRepository = Objects.requireNonNull(approvalRequestRepository);
+        this.tenantRepository = Objects.requireNonNull(tenantRepository);
+        this.keycloakAdminGateway = Objects.requireNonNull(keycloakAdminGateway);
+        this.outboxService = Objects.requireNonNull(outboxService);
+        this.auditService = Objects.requireNonNull(auditService);
+        this.keycloakProperties = Objects.requireNonNull(keycloakProperties);
+        this.objectMapper = Objects.requireNonNull(objectMapper);
+        this.transactionTemplate = new TransactionTemplate(Objects.requireNonNull(transactionManager));
+        this.schedulerLeaseService = schedulerLeaseService;
+        this.provisionersByMode = new EnumMap<>(IsolationMode.class);
+        if (provisioners != null) {
+            for (TenantProvisioner provisioner : provisioners) {
+                this.provisionersByMode.put(provisioner.supportedMode(), provisioner);
+            }
+        }
+    }
 
     public KeycloakReconciliationScheduler(
             OperationRepository operationRepository,
@@ -58,21 +94,9 @@ public class KeycloakReconciliationScheduler {
             ObjectMapper objectMapper,
             PlatformTransactionManager transactionManager
     ) {
-        this.operationRepository = Objects.requireNonNull(operationRepository);
-        this.approvalRequestRepository = Objects.requireNonNull(approvalRequestRepository);
-        this.tenantRepository = Objects.requireNonNull(tenantRepository);
-        this.keycloakAdminGateway = Objects.requireNonNull(keycloakAdminGateway);
-        this.outboxService = Objects.requireNonNull(outboxService);
-        this.auditService = Objects.requireNonNull(auditService);
-        this.keycloakProperties = Objects.requireNonNull(keycloakProperties);
-        this.objectMapper = Objects.requireNonNull(objectMapper);
-        this.transactionTemplate = new TransactionTemplate(Objects.requireNonNull(transactionManager));
-        this.provisionersByMode = new EnumMap<>(IsolationMode.class);
-        if (provisioners != null) {
-            for (TenantProvisioner provisioner : provisioners) {
-                this.provisionersByMode.put(provisioner.supportedMode(), provisioner);
-            }
-        }
+        this(operationRepository, approvalRequestRepository, tenantRepository, provisioners,
+                keycloakAdminGateway, outboxService, auditService, keycloakProperties,
+                objectMapper, transactionManager, null);
     }
 
     @Scheduled(
@@ -85,6 +109,14 @@ public class KeycloakReconciliationScheduler {
                 operationRepository.findByStatusAndNextRetryAtLessThanEqual(STATUS_PENDING_RECONCILE, now);
 
         for (OperationEntity op : pendingOps) {
+            String leaseKey = "kc-reconcile:" + op.getOperationId();
+            boolean leaseAcquired = false;
+            if (schedulerLeaseService != null) {
+                leaseAcquired = schedulerLeaseService.tryAcquire(leaseKey, Duration.ofMinutes(2));
+                if (!leaseAcquired) {
+                    continue;
+                }
+            }
             try {
                 reconcileSingle(op);
             } catch (UnsupportedOperationException ex) {
@@ -96,6 +128,10 @@ public class KeycloakReconciliationScheduler {
             } catch (Exception ex) {
                 log.warn("Unexpected error reconciling operation {}: {}", op.getOperationId(), ex.getMessage());
                 handleUnexpectedFailure(op, ex);
+            } finally {
+                if (leaseAcquired && schedulerLeaseService != null) {
+                    schedulerLeaseService.release(leaseKey);
+                }
             }
         }
     }

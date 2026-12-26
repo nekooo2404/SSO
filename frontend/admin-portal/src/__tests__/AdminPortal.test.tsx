@@ -1363,4 +1363,148 @@ describe("Custom Admin Portal", () => {
       });
     }
   });
+
+  it("AuditDlqPage allows retrying PUBLISHED events with DLQ deliveries and sends pagination params", async () => {
+    const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/api/v1/admin/outbox/evt-dlq-1/retry") && init?.method === "POST") {
+        return Promise.resolve(jsonResponse({ id: "o1", eventId: "evt-dlq-1", status: "PENDING" }));
+      }
+      if (url.includes("/api/v1/admin/outbox")) {
+        return Promise.resolve(
+          jsonResponse([
+            {
+              id: "o1",
+              eventId: "evt-dlq-1",
+              tenantId: TENANT_ID,
+              tenantSlug: "acme-vn",
+              issuer: "https://sso.qtsgroup.vn/realms/acme-vn",
+              subject: "sub-1",
+              eventType: "USER_UPDATED",
+              eventVersion: 3,
+              payloadJson: "{}",
+              status: "PUBLISHED",
+              attempts: 1,
+              nextRetryAt: null,
+              createdAt: "2026-12-27T04:00:00Z",
+              updatedAt: "2026-12-27T04:00:00Z",
+              deliveries: [
+                {
+                  id: "d1",
+                  eventId: "evt-dlq-1",
+                  applicationId: "app-1",
+                  status: "DLQ",
+                  ackedAt: null,
+                  attempts: 5,
+                  createdAt: "2026-12-27T04:00:00Z",
+                  updatedAt: "2026-12-27T04:01:00Z"
+                }
+              ]
+            }
+          ])
+        );
+      }
+      if (url.includes("/api/v1/admin/audit-logs")) {
+        return Promise.resolve(jsonResponse([]));
+      }
+      return Promise.resolve(jsonResponse([]));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const user = userEvent.setup();
+    render(<AuditDlqPage locale="vi" />);
+
+    const retryBtn = await screen.findByTestId("retry-outbox-btn-evt-dlq-1");
+    expect(retryBtn).toBeEnabled();
+    expect(
+      fetchMock.mock.calls.some(([u]) => String(u).includes("/api/v1/admin/outbox") && String(u).includes("limit=50"))
+    ).toBe(true);
+
+    await user.click(retryBtn);
+    await waitFor(() => {
+      expect(
+        fetchMock.mock.calls.some(
+          ([u, init]) => String(u).includes("/api/v1/admin/outbox/evt-dlq-1/retry") && init?.method === "POST"
+        )
+      ).toBe(true);
+    });
+  });
+
+  it("TenantsPage opens Silo Control Plane dialog (closedby=any), bootstraps blueprint, probes health & pushes entitlements", async () => {
+    const siloView = {
+      id: "silo-1",
+      tenantId: TENANT_ID,
+      tenantSlug: SAMPLE_TENANT.slug,
+      productCode: "qsystem",
+      publicDomain: "acme-vn.qsystem.vn",
+      apiBaseUrl: "http://qsystem-acme-vn-api:3001",
+      oidcClientId: "acme-vn-qsystem-prod",
+      oidcAppId: null,
+      status: "ACTIVE",
+      healthStatus: "HEALTHY",
+      lastProbeAt: "2026-12-27T04:00:00Z",
+      lastProbeLatencyMs: 22,
+      lastProbeSummary: "OK (22ms) · mode=SINGLE_APP_OWNER",
+      lastPushAt: null,
+      lastPushStatus: null,
+      updatedAt: "2026-12-27T04:00:00Z"
+    };
+
+    const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/admin/tenants")) {
+        return Promise.resolve(jsonResponse([SAMPLE_TENANT]));
+      }
+      if (url.endsWith("/api/v1/admin/hrm/configs")) {
+        return Promise.resolve(jsonResponse([]));
+      }
+      if (url.endsWith("/api/v1/admin/silos")) {
+        return Promise.resolve(jsonResponse([siloView]));
+      }
+      if (url.includes(`/api/v1/admin/tenants/${TENANT_ID}/silo/bootstrap`) && init?.method === "POST") {
+        return Promise.resolve(
+          jsonResponse({
+            deployment: siloView,
+            provisionCommand: "./infra/silo/provision-silo.sh acme-vn acme-vn.qsystem.vn --register-caddy",
+            oneTimeHmacSecret: "silo-wave2-hmac-secret-999",
+            hmacSecretPath: "sso/tenants/acme-vn/hrm-hmac"
+          })
+        );
+      }
+      if (url.includes(`/api/v1/admin/tenants/${TENANT_ID}/silo/probe`) && init?.method === "POST") {
+        return Promise.resolve(jsonResponse({ ...siloView, lastProbeLatencyMs: 14 }));
+      }
+      if (url.includes(`/api/v1/admin/tenants/${TENANT_ID}/silo/push-entitlements`) && init?.method === "POST") {
+        return Promise.resolve(
+          jsonResponse({ pushed: true, tenantSlug: "acme-vn", pushedAt: "2026-12-27T04:05:00Z", detail: "OK" })
+        );
+      }
+      return Promise.resolve(jsonResponse({}));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const user = userEvent.setup();
+    render(<TenantsPage locale="vi" />);
+
+    const siloBtn = await screen.findByTestId("silo-control-btn-acme-vn");
+    await user.click(siloBtn);
+
+    const modal = screen.getByTestId("silo-control-modal");
+    expect(modal).toHaveAttribute("closedby", "any");
+
+    await user.click(within(modal).getByTestId("silo-bootstrap-submit-btn"));
+    await waitFor(() => {
+      expect(screen.getByTestId("silo-bootstrap-blueprint")).toHaveTextContent("provision-silo.sh acme-vn");
+      expect(screen.getByTestId("silo-bootstrap-blueprint")).toHaveTextContent("silo-wave2-hmac-secret-999");
+    });
+
+    await user.click(within(modal).getByTestId("silo-push-now-btn"));
+    await waitFor(() => {
+      expect(
+        fetchMock.mock.calls.some(
+          ([u, init]) => String(u).includes("/silo/push-entitlements") && init?.method === "POST"
+        )
+      ).toBe(true);
+    });
+  });
 });

@@ -621,3 +621,46 @@ export interface UpsertUserGrantRequest {
   grantedModules: string[];
   grantedFeatures: string[];
 }
+
+export interface SiloDeploymentView {
+  id: string;
+  tenantId: string;
+  tenantSlug: string;
+  productCode: string;
+  publicDomain: string;
+  apiBaseUrl: string;
+  oidcClientId: string;
+  oidcAppId: string | null;
+  status: string;
+  healthStatus: "HEALTHY" | "UNREACHABLE" | "UNKNOWN" | string;
+  lastProbeAt: string | null;
+  lastProbeLatencyMs: number | null;
+  lastProbeSummary: string | null;
+  lastPushAt: string | null;
+  lastPushStatus: string | null;
+  updatedAt: string;
+}
+
+export interface BootstrapSiloRequest {
+  productCode?: string;
+  publicDomain?: string;
+  apiBaseUrl?: string;
+  reconcileIntervalSeconds?: number;
+  rotateHmacSecret?: boolean;
+  adminEmail?: string;
+  adminName?: string;
+}
+
+export interface SiloBootstrapResult {
+  deployment: SiloDeploymentView;
+  provisionCommand: string;
+  oneTimeHmacSecret: string | null;
+  hmacSecretPath: string;
+}
+
+export interface SiloPushResult {
+  pushed: boolean;
+  tenantSlug: string;
+  pushedAt: string | null;
+  detail: string;
+}

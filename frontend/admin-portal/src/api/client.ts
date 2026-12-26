@@ -100,11 +100,14 @@ function generateCorrelationId(): string {
   });
 }
 
-function buildQuery(params: Record<string, string | undefined | null>): string {
+function buildQuery(params: Record<string, string | number | undefined | null>): string {
   const qs = new URLSearchParams();
   for (const [key, val] of Object.entries(params)) {
-    if (val !== undefined && val !== null && val.trim() !== "") {
-      qs.set(key, val.trim());
+    if (val !== undefined && val !== null) {
+      const str = String(val).trim();
+      if (str !== "") {
+        qs.set(key, str);
+      }
     }
   }
   const encoded = qs.toString();
@@ -450,6 +453,8 @@ class AdminApiClient {
     operationId?: string;
     correlationId?: string;
     tenantId?: string;
+    limit?: number;
+    offset?: number;
   }): Promise<AuditLogResponse[]> {
     return this.request<AuditLogResponse[]>(
       `/api/v1/admin/audit-logs${buildQuery(params ?? {})}`
@@ -459,6 +464,8 @@ class AdminApiClient {
   listOutbox(params?: {
     tenantId?: string;
     status?: string;
+    limit?: number;
+    offset?: number;
   }): Promise<OutboxEventResponse[]> {
     return this.request<OutboxEventResponse[]>(
       `/api/v1/admin/outbox${buildQuery(params ?? {})}`
@@ -593,6 +600,40 @@ class AdminApiClient {
       method: "POST",
       body: JSON.stringify(req)
     });
+  }
+
+  listSilos(): Promise<import("./types").SiloDeploymentView[]> {
+    return this.request<import("./types").SiloDeploymentView[]>("/api/v1/admin/silos");
+  }
+
+  bootstrapSilo(
+    tenantId: string,
+    req: import("./types").BootstrapSiloRequest
+  ): Promise<import("./types").SiloBootstrapResult> {
+    return this.request<import("./types").SiloBootstrapResult>(
+      `/api/v1/admin/tenants/${encodeURIComponent(tenantId)}/silo/bootstrap`,
+      {
+        method: "POST",
+        body: JSON.stringify(req)
+      }
+    );
+  }
+
+  probeSilo(tenantId: string): Promise<import("./types").SiloDeploymentView> {
+    return this.request<import("./types").SiloDeploymentView>(
+      `/api/v1/admin/tenants/${encodeURIComponent(tenantId)}/silo/probe`,
+      { method: "POST" }
+    );
+  }
+
+  pushSiloEntitlements(
+    tenantId: string,
+    productCode = "qsystem"
+  ): Promise<import("./types").SiloPushResult> {
+    return this.request<import("./types").SiloPushResult>(
+      `/api/v1/admin/tenants/${encodeURIComponent(tenantId)}/silo/push-entitlements${buildQuery({ productCode })}`,
+      { method: "POST" }
+    );
   }
 }
 

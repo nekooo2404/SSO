@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
@@ -58,7 +59,9 @@ public class UserAdminService {
     private final ObjectMapper objectMapper;
     private final TransactionTemplate transactionTemplate;
     private final HrmProperties hrmProperties;
+    private final IdentityLifecycle identityLifecycle;
 
+    @Autowired
     public UserAdminService(
             IdentityRecordRepository identityRecordRepository,
             TenantRepository tenantRepository,
@@ -72,7 +75,8 @@ public class UserAdminService {
             AuditService auditService,
             ObjectMapper objectMapper,
             PlatformTransactionManager transactionManager,
-            HrmProperties hrmProperties
+            HrmProperties hrmProperties,
+            IdentityLifecycle identityLifecycle
     ) {
         this.identityRecordRepository = Objects.requireNonNull(identityRecordRepository);
         this.tenantRepository = Objects.requireNonNull(tenantRepository);
@@ -87,6 +91,7 @@ public class UserAdminService {
         this.objectMapper = Objects.requireNonNull(objectMapper);
         this.transactionTemplate = new TransactionTemplate(Objects.requireNonNull(transactionManager));
         this.hrmProperties = Objects.requireNonNull(hrmProperties);
+        this.identityLifecycle = Objects.requireNonNull(identityLifecycle);
     }
 
     @Transactional(readOnly = true)
@@ -138,92 +143,25 @@ public class UserAdminService {
         String email = cmd.email().trim();
         String firstName = cmd.firstName().trim();
         String lastName = cmd.lastName().trim();
-        String fullName = HrmSyncService.composeFullName(firstName, lastName, employeeCode);
 
         TenantEntity tenant = tenantRepository.findById(targetTenantId)
                 .orElseThrow(() -> new NotFoundException("Tenant not found: " + targetTenantId));
         if (tenant.getStatus() != TenantStatus.ACTIVE) {
             throw new ConflictException("Tenant " + tenant.getSlug() + " is not ACTIVE (status=" + tenant.getStatus() + ")");
         }
-        if (identityRecordRepository.existsByTenantIdAndEmployeeCode(tenant.getId(), employeeCode)) {
-            throw new ConflictException("Identity already exists for employeeCode=" + employeeCode);
-        }
 
-        String subject = keycloakAdminGateway.createUser(
-                tenant.getSlug(),
-                new KeycloakUserRequest(
-                        employeeCode,
-                        email,
-                        firstName,
-                        lastName,
-                        true,
-                        HrmSyncService.ONBOARDING_REQUIRED_ACTIONS
-                )
-        );
-
-        String correlationId = CorrelationIdFilter.currentCorrelationId();
-        try {
-            keycloakAdminGateway.sendExecuteActionsEmail(
-                    tenant.getSlug(),
-                    subject,
-                    HrmSyncService.ONBOARDING_REQUIRED_ACTIONS
-            );
-        } catch (RuntimeException ex) {
-            log.warn("Failed to send Keycloak execute-actions email for LOCAL user tenant={} employeeCode={} sub={}: {}",
-                    tenant.getSlug(), employeeCode, subject, ex.getMessage());
-            recordAudit(correlationId, null, actor, tenant.getId(), "USER_CREATE_LOCAL_EMAIL", subject, "WARNING",
-                    Map.of("employeeCode", employeeCode,
-                            "subject", subject,
-                            "warning", "execute_actions_email_failed",
-                            "error", ex.getMessage() != null ? ex.getMessage() : ex.getClass().getSimpleName()));
-        }
-
-        IdentityRecordEntity saved = Objects.requireNonNull(transactionTemplate.execute(status -> {
-            Instant now = Instant.now();
-            IdentityRecordEntity entity = new IdentityRecordEntity(
-                    UUID.randomUUID(),
-                    tenant.getId(),
-                    employeeCode,
-                    tenant.getIssuerUrl(),
-                    subject,
-                    email,
-                    fullName,
-                    IdentitySource.LOCAL,
-                    1L,
-                    IdentityStatus.ACTIVE,
-                    false,
-                    now,
-                    now
-            );
-            entity = identityRecordRepository.saveAndFlush(entity);
-
-            Map<String, Object> payload = new LinkedHashMap<>();
-            payload.put("identityId", entity.getId().toString());
-            payload.put("tenantId", tenant.getId().toString());
-            payload.put("tenantSlug", tenant.getSlug());
-            payload.put("employeeCode", entity.getEmployeeCode());
-            payload.put("issuer", entity.getIssuer());
-            payload.put("subject", entity.getSubject());
-            payload.put("email", entity.getEmail());
-            payload.put("fullName", entity.getFullName());
-            payload.put("identitySource", IdentitySource.LOCAL.name());
-            payload.put("reason", "local_user_created");
-
-            outboxService.enqueueEvent(
-                    tenant.getId(),
-                    tenant.getSlug(),
-                    entity.getIssuer(),
-                    entity.getSubject(),
-                    "USER_CREATED",
-                    1L,
-                    payload
-            );
-            return entity;
-        }));
-
-        recordAudit(correlationId, null, actor, tenant.getId(), "USER_CREATE_LOCAL", saved.getId().toString(), "SUCCESS",
-                Map.of("employeeCode", employeeCode, "subject", subject, "identitySource", IdentitySource.LOCAL.name()));
-        return saved;
+        return identityLifecycle.provision(new IdentityLifecycle.ProvisionCmd(
+                actor,
+                tenant,
+                employeeCode,
+                email,
+                firstName,
+                lastName,
+                IdentitySource.LOCAL,
+                false,
+                "USER_CREATE_LOCAL",
+                "local_user_created"
+        ));
     }
 
     public IdentityRecordEntity updateUser(AdminPrincipal actor, UUID userId, UpdateUserCmd cmd) {

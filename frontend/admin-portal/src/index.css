@@ -147,6 +147,16 @@ select {
   outline-offset: 2px;
 }
 
+/* Post-interaction form validation per Modern Web Guidance (never flag untouched inputs) */
+.wm-input:is(:user-invalid) {
+  border-color: var(--sem-red-dot);
+  background-color: var(--sem-red-bg);
+}
+
+.wm-input:is(:user-valid):not(:placeholder-shown) {
+  border-color: var(--sem-green-border);
+}
+
 .font-editorial {
   font-family: var(--font-sans);
   letter-spacing: -0.02em;

@@ -9,6 +9,8 @@ interface AuditDlqPageProps {
   locale: Locale;
 }
 
+const PAGE_SIZE = 50;
+
 export function AuditDlqPage({ locale }: AuditDlqPageProps) {
   const m = messages[locale];
   const outboxHeadingId = useId();
@@ -22,31 +24,40 @@ export function AuditDlqPage({ locale }: AuditDlqPageProps) {
   const [operationId, setOperationId] = useState("");
   const [correlationId, setCorrelationId] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
+  const [outboxOffset, setOutboxOffset] = useState(0);
+  const [auditOffset, setAuditOffset] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
-  const loadAll = useCallback(async (opId?: string, corrId?: string, status?: string) => {
-    setLoading(true);
-    setError(null);
-    try {
-      const [logs, events] = await Promise.all([
-        apiClient.listAuditLogs({
-          operationId: opId || undefined,
-          correlationId: corrId || undefined
-        }),
-        apiClient.listOutbox({
-          status: status || undefined
-        })
-      ]);
-      setAuditLogs(logs);
-      setOutboxEvents(events);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load activity logs");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const loadAll = useCallback(
+    async (opId?: string, corrId?: string, status?: string, nextOutboxOffset = 0, nextAuditOffset = 0) => {
+      setLoading(true);
+      setError(null);
+      try {
+        const [logs, events] = await Promise.all([
+          apiClient.listAuditLogs({
+            operationId: opId || undefined,
+            correlationId: corrId || undefined,
+            limit: PAGE_SIZE,
+            offset: nextAuditOffset
+          }),
+          apiClient.listOutbox({
+            status: status || undefined,
+            limit: PAGE_SIZE,
+            offset: nextOutboxOffset
+          })
+        ]);
+        setAuditLogs(logs);
+        setOutboxEvents(events);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Failed to load activity logs");
+      } finally {
+        setLoading(false);
+      }
+    },
+    []
+  );
 
   useEffect(() => {
     void loadAll();
@@ -54,7 +65,8 @@ export function AuditDlqPage({ locale }: AuditDlqPageProps) {
 
   function handleSearch(e: FormEvent) {
     e.preventDefault();
-    void loadAll(operationId, correlationId, statusFilter);
+    setAuditOffset(0);
+    void loadAll(operationId, correlationId, statusFilter, outboxOffset, 0);
   }
 
   async function handleRetry(eventId: string) {
@@ -63,10 +75,18 @@ export function AuditDlqPage({ locale }: AuditDlqPageProps) {
     try {
       await apiClient.retryOutboxEvent(eventId);
       setFeedback(`${m.auditDlq.retriedSuccess}: ${eventId}`);
-      await loadAll(operationId, correlationId, statusFilter);
+      await loadAll(operationId, correlationId, statusFilter, outboxOffset, auditOffset);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Retry failed");
     }
+  }
+
+  function isEventRetryable(ev: OutboxEventResponse): boolean {
+    if (ev.status === "FAILED") return true;
+    return (
+      ev.status === "PUBLISHED" &&
+      ev.deliveries.some((d) => d.status === "FAILED" || d.status === "DLQ")
+    );
   }
 
   return (
@@ -82,7 +102,7 @@ export function AuditDlqPage({ locale }: AuditDlqPageProps) {
         </div>
         <button
           type="button"
-          onClick={() => void loadAll(operationId, correlationId, statusFilter)}
+          onClick={() => void loadAll(operationId, correlationId, statusFilter, outboxOffset, auditOffset)}
           className="wm-btn-secondary"
         >
           <RefreshArrowsIcon
@@ -119,7 +139,8 @@ export function AuditDlqPage({ locale }: AuditDlqPageProps) {
               onChange={(e) => {
                 const val = e.target.value;
                 setStatusFilter(val);
-                void loadAll(operationId, correlationId, val);
+                setOutboxOffset(0);
+                void loadAll(operationId, correlationId, val, 0, auditOffset);
               }}
               className="wm-input w-auto py-1 px-2.5 text-xs"
             >
@@ -195,7 +216,7 @@ export function AuditDlqPage({ locale }: AuditDlqPageProps) {
                       )}
                     </td>
                     <td className="px-4 py-3 text-right">
-                      {ev.status === "FAILED" && (
+                      {isEventRetryable(ev) && (
                         <button
                           type="button"
                           data-testid={`retry-outbox-btn-${ev.eventId}`}
@@ -211,6 +232,39 @@ export function AuditDlqPage({ locale }: AuditDlqPageProps) {
               )}
             </tbody>
           </table>
+        </div>
+        <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
+          <span className="tabular-nums">
+            {locale === "vi"
+              ? `Hiển thị ${outboxEvents.length} sự kiện (từ vị trí ${outboxOffset + 1})`
+              : `Showing ${outboxEvents.length} events (offset ${outboxOffset})`}
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={outboxOffset === 0 || loading}
+              onClick={() => {
+                const prev = Math.max(0, outboxOffset - PAGE_SIZE);
+                setOutboxOffset(prev);
+                void loadAll(operationId, correlationId, statusFilter, prev, auditOffset);
+              }}
+              className="wm-btn-secondary py-1 px-2.5 text-xs"
+            >
+              {locale === "vi" ? "Trang trước" : "Previous"}
+            </button>
+            <button
+              type="button"
+              disabled={outboxEvents.length < PAGE_SIZE || loading}
+              onClick={() => {
+                const next = outboxOffset + PAGE_SIZE;
+                setOutboxOffset(next);
+                void loadAll(operationId, correlationId, statusFilter, next, auditOffset);
+              }}
+              className="wm-btn-secondary py-1 px-2.5 text-xs"
+            >
+              {locale === "vi" ? "Trang sau" : "Next"}
+            </button>
+          </div>
         </div>
       </section>
 
@@ -320,6 +374,39 @@ export function AuditDlqPage({ locale }: AuditDlqPageProps) {
               )}
             </tbody>
           </table>
+        </div>
+        <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
+          <span className="tabular-nums">
+            {locale === "vi"
+              ? `Hiển thị ${auditLogs.length} nhật ký (từ vị trí ${auditOffset + 1})`
+              : `Showing ${auditLogs.length} audit logs (offset ${auditOffset})`}
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={auditOffset === 0 || loading}
+              onClick={() => {
+                const prev = Math.max(0, auditOffset - PAGE_SIZE);
+                setAuditOffset(prev);
+                void loadAll(operationId, correlationId, statusFilter, outboxOffset, prev);
+              }}
+              className="wm-btn-secondary py-1 px-2.5 text-xs"
+            >
+              {locale === "vi" ? "Trang trước" : "Previous"}
+            </button>
+            <button
+              type="button"
+              disabled={auditLogs.length < PAGE_SIZE || loading}
+              onClick={() => {
+                const next = auditOffset + PAGE_SIZE;
+                setAuditOffset(next);
+                void loadAll(operationId, correlationId, statusFilter, outboxOffset, next);
+              }}
+              className="wm-btn-secondary py-1 px-2.5 text-xs"
+            >
+              {locale === "vi" ? "Trang sau" : "Next"}
+            </button>
+          </div>
         </div>
       </section>
     </div>

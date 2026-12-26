@@ -4,11 +4,13 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 import vn.company.sso.management.audit.AuditRecordCmd;
 import vn.company.sso.management.audit.AuditService;
+import vn.company.sso.management.coordination.SchedulerLeaseService;
 import vn.company.sso.management.exception.ConflictException;
 import vn.company.sso.management.exception.ForbiddenException;
 import vn.company.sso.management.exception.NotFoundException;
@@ -25,6 +27,7 @@ import vn.company.sso.management.tenant.TenantStatus;
 
 import java.net.URI;
 import java.security.SecureRandom;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -60,8 +63,38 @@ public class QSystemHrmReconciliationService {
     private final SecretStore secretStore;
     private final AuditService auditService;
     private final ObjectMapper objectMapper;
+    private final SchedulerLeaseService schedulerLeaseService;
 
     private final ConcurrentHashMap<UUID, AtomicBoolean> runningByTenant = new ConcurrentHashMap<>();
+
+    @Autowired
+    public QSystemHrmReconciliationService(
+            HrmProperties hrmProperties,
+            QSystemHrmGateway qSystemHrmGateway,
+            HrmSyncService hrmSyncService,
+            TenantRepository tenantRepository,
+            TenantHrmConfigRepository tenantHrmConfigRepository,
+            IdentityRecordRepository identityRecordRepository,
+            AdminBindingRepository adminBindingRepository,
+            AdminPrincipalResolver adminPrincipalResolver,
+            SecretStore secretStore,
+            AuditService auditService,
+            ObjectMapper objectMapper,
+            SchedulerLeaseService schedulerLeaseService
+    ) {
+        this.hrmProperties = Objects.requireNonNull(hrmProperties);
+        this.qSystemHrmGateway = Objects.requireNonNull(qSystemHrmGateway);
+        this.hrmSyncService = Objects.requireNonNull(hrmSyncService);
+        this.tenantRepository = Objects.requireNonNull(tenantRepository);
+        this.tenantHrmConfigRepository = Objects.requireNonNull(tenantHrmConfigRepository);
+        this.identityRecordRepository = Objects.requireNonNull(identityRecordRepository);
+        this.adminBindingRepository = Objects.requireNonNull(adminBindingRepository);
+        this.adminPrincipalResolver = Objects.requireNonNull(adminPrincipalResolver);
+        this.secretStore = Objects.requireNonNull(secretStore);
+        this.auditService = Objects.requireNonNull(auditService);
+        this.objectMapper = Objects.requireNonNull(objectMapper);
+        this.schedulerLeaseService = schedulerLeaseService;
+    }
 
     public QSystemHrmReconciliationService(
             HrmProperties hrmProperties,
@@ -76,17 +109,9 @@ public class QSystemHrmReconciliationService {
             AuditService auditService,
             ObjectMapper objectMapper
     ) {
-        this.hrmProperties = Objects.requireNonNull(hrmProperties);
-        this.qSystemHrmGateway = Objects.requireNonNull(qSystemHrmGateway);
-        this.hrmSyncService = Objects.requireNonNull(hrmSyncService);
-        this.tenantRepository = Objects.requireNonNull(tenantRepository);
-        this.tenantHrmConfigRepository = Objects.requireNonNull(tenantHrmConfigRepository);
-        this.identityRecordRepository = Objects.requireNonNull(identityRecordRepository);
-        this.adminBindingRepository = Objects.requireNonNull(adminBindingRepository);
-        this.adminPrincipalResolver = Objects.requireNonNull(adminPrincipalResolver);
-        this.secretStore = Objects.requireNonNull(secretStore);
-        this.auditService = Objects.requireNonNull(auditService);
-        this.objectMapper = Objects.requireNonNull(objectMapper);
+        this(hrmProperties, qSystemHrmGateway, hrmSyncService, tenantRepository, tenantHrmConfigRepository,
+                identityRecordRepository, adminBindingRepository, adminPrincipalResolver, secretStore,
+                auditService, objectMapper, null);
     }
 
     public List<TenantHrmConfigView> listConfigs(AdminPrincipal viewer) {
@@ -407,6 +432,18 @@ public class QSystemHrmReconciliationService {
             }
             return config;
         }
+        String leaseKey = "hrm-reconcile:" + config.getTenantId();
+        boolean leaseAcquired = false;
+        if (schedulerLeaseService != null) {
+            leaseAcquired = schedulerLeaseService.tryAcquire(leaseKey, Duration.ofMinutes(5));
+            if (!leaseAcquired) {
+                flag.set(false);
+                if ("MANUAL".equals(trigger)) {
+                    throw new ConflictException("HRM synchronization lease is currently held by another node for tenant " + config.getTenantId());
+                }
+                return config;
+            }
+        }
 
         String operationId = "hrm-reconcile-" + UUID.randomUUID();
         String correlationId = CorrelationIdFilter.currentCorrelationId();
@@ -658,6 +695,9 @@ public class QSystemHrmReconciliationService {
             recordAudit(correlationId, operationId, actor, config.getTenantId(), tenantSlugForAudit, trigger, "FAILED", null, errMsg);
             throw ex;
         } finally {
+            if (leaseAcquired && schedulerLeaseService != null) {
+                schedulerLeaseService.release(leaseKey);
+            }
             flag.set(false);
         }
     }

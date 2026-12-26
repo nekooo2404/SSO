@@ -60,15 +60,32 @@ export function ModalDialog({
   return (
     <dialog
       ref={dialogRef}
-      {...({ closedby: "closerequest" } as Record<string, string>)}
+      {...({ closedby: "any" } as Record<string, string>)}
       aria-labelledby={titleId}
       data-testid={testId}
       onCancel={(e) => {
         e.preventDefault();
         onClose();
       }}
+      onClose={() => {
+        onClose();
+      }}
       onClick={(e) => {
-        if (e.target === dialogRef.current) {
+        const dialog = dialogRef.current;
+        if (!dialog || e.target !== dialog) return;
+        // Fallback for browsers without native <dialog closedby="any"> support (e.g. Safari)
+        const hasNativeClosedBy =
+          typeof HTMLDialogElement !== "undefined" && "closedBy" in HTMLDialogElement.prototype;
+        if (hasNativeClosedBy) return;
+        const rect = dialog.getBoundingClientRect();
+        const isInsideContent =
+          rect.width > 0 &&
+          rect.height > 0 &&
+          rect.top <= e.clientY &&
+          e.clientY <= rect.top + rect.height &&
+          rect.left <= e.clientX &&
+          e.clientX <= rect.left + rect.width;
+        if (!isInsideContent) {
           onClose();
         }
       }}

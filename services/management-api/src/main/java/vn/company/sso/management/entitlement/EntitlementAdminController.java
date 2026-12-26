@@ -28,6 +28,7 @@ import vn.company.sso.management.entitlement.EntitlementDtos.UpsertUserGrantRequ
 import org.springframework.web.bind.annotation.RequestParam;
 import vn.company.sso.management.security.AdminPrincipal;
 import vn.company.sso.management.security.AdminPrincipalResolver;
+import vn.company.sso.management.silo.SiloDeploymentService;
 
 import java.util.List;
 import java.util.UUID;
@@ -38,13 +39,16 @@ public class EntitlementAdminController {
 
     private final TenantEntitlementService entitlementService;
     private final AdminPrincipalResolver adminPrincipalResolver;
+    private final SiloDeploymentService siloDeploymentService;
 
     public EntitlementAdminController(
             TenantEntitlementService entitlementService,
-            AdminPrincipalResolver adminPrincipalResolver
+            AdminPrincipalResolver adminPrincipalResolver,
+            SiloDeploymentService siloDeploymentService
     ) {
         this.entitlementService = entitlementService;
         this.adminPrincipalResolver = adminPrincipalResolver;
+        this.siloDeploymentService = siloDeploymentService;
     }
 
     @GetMapping("/catalog")
@@ -90,7 +94,9 @@ public class EntitlementAdminController {
             Authentication authentication
     ) {
         AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
-        return entitlementService.upsertTenantEntitlement(principal, tenantId, productCode, request);
+        TenantGovernanceOverview result = entitlementService.upsertTenantEntitlement(principal, tenantId, productCode, request);
+        siloDeploymentService.pushEntitlementsQuietly(tenantId, productCode, principal);
+        return result;
     }
 
     @PutMapping("/tenants/{tenantId}/products/{productCode}/admins")
@@ -101,7 +107,9 @@ public class EntitlementAdminController {
             Authentication authentication
     ) {
         AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
-        return entitlementService.setProductAppAdmins(principal, tenantId, productCode, request.identityIds());
+        TenantGovernanceOverview result = entitlementService.setProductAppAdmins(principal, tenantId, productCode, request.identityIds());
+        siloDeploymentService.pushEntitlementsQuietly(tenantId, productCode, principal);
+        return result;
     }
 
     @PostMapping("/tenants/{tenantId}/employees")
@@ -134,7 +142,9 @@ public class EntitlementAdminController {
             Authentication authentication
     ) {
         AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
-        return entitlementService.upsertUserAppGrant(principal, tenantId, identityId, request);
+        TenantGovernanceOverview result = entitlementService.upsertUserAppGrant(principal, tenantId, identityId, request);
+        siloDeploymentService.pushEntitlementsQuietly(tenantId, request.productCode(), principal);
+        return result;
     }
 
     @PutMapping("/tenants/{tenantId}/commercial")
@@ -144,7 +154,9 @@ public class EntitlementAdminController {
             Authentication authentication
     ) {
         AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
-        return entitlementService.updateCommercialProfile(principal, tenantId, request);
+        TenantGovernanceOverview result = entitlementService.updateCommercialProfile(principal, tenantId, request);
+        siloDeploymentService.pushEntitlementsQuietly(tenantId, "qsystem", principal);
+        return result;
     }
 
     @GetMapping("/access-requests")
@@ -163,6 +175,10 @@ public class EntitlementAdminController {
             Authentication authentication
     ) {
         AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
-        return entitlementService.decideAccessRequest(principal, id, body);
+        AccessRequestView decided = entitlementService.decideAccessRequest(principal, id, body);
+        if ("APPROVED".equals(decided.status())) {
+            siloDeploymentService.pushEntitlementsQuietly(decided.tenantId(), decided.productCode(), principal);
+        }
+        return decided;
     }
 }
