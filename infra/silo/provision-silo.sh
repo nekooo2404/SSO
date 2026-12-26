@@ -85,11 +85,14 @@ fi
 
 if [ -f "$SHARED_HRM_CLIENT_SECRET_FILE" ]; then
   cp -f "$SHARED_HRM_CLIENT_SECRET_FILE" "$SECRETS_DIR/sso_hrm_client_secret"
-  chmod 600 "$SECRETS_DIR/sso_hrm_client_secret"
 elif [ ! -f "$SECRETS_DIR/sso_hrm_client_secret" ]; then
   echo "ERROR: Missing $SHARED_HRM_CLIENT_SECRET_FILE (Vault hrm-sync-client secret)." >&2
   exit 1
 fi
+
+# Directory stays 0700 (blocks other host users); files are 0644 so non-root container UIDs (rustfs, node, postgres) can read /run/secrets/*
+chmod 700 "$SECRETS_DIR"
+chmod 644 "$SECRETS_DIR"/*
 
 cat <<EOF > "$SILO_DIR/.env"
 TENANT_SLUG=${TENANT_SLUG}
