@@ -105,7 +105,7 @@ BREAK_GLASS_EMAILS=${ADMIN_EMAIL:-superadmin@qtsgroup.vn}
 EOF
 
 PROJECT="qsystem-${TENANT_SLUG}"
-echo "=== [1/4] Starting isolated Postgres & bootstrapping DB roles for ${PROJECT} ==="
+echo "=== [1/5] Starting isolated Postgres & running QSystem migrations (${PROJECT}) ==="
 docker compose -p "$PROJECT" --env-file "$SILO_DIR/.env" -f "$SCRIPT_DIR/docker-compose.silo.yml" up -d postgres
 
 PG_CONTAINER="${PROJECT}-postgres-1"
@@ -114,6 +114,9 @@ for i in $(seq 1 30); do
   sleep 1
 done
 
+docker compose -p "$PROJECT" --env-file "$SILO_DIR/.env" -f "$SCRIPT_DIR/docker-compose.silo.yml" run --rm migrate
+
+echo "=== [2/5] Syncing RLS DB role passwords & installing SSO HRM functions (${PG_CONTAINER}) ==="
 docker exec -i "$PG_CONTAINER" psql -U qsystem -d qsystem <<SQL
 DO \$\$
 BEGIN
@@ -129,26 +132,7 @@ BEGIN
   END IF;
 END \$\$;
 GRANT USAGE ON SCHEMA public TO qsystem_app, qsystem_worker;
-SQL
 
-echo "=== [2/4] Starting full Silo stack (${PROJECT}) ==="
-docker compose -p "$PROJECT" --env-file "$SILO_DIR/.env" -f "$SCRIPT_DIR/docker-compose.silo.yml" up -d
-
-API_CONTAINER="${PROJECT}-api-1"
-for i in $(seq 1 45); do
-  st="$(docker inspect -f '{{.State.Health.Status}}' "$API_CONTAINER" 2>/dev/null || echo starting)"
-  echo "health tick=$i ${API_CONTAINER}=$st"
-  if [ "$st" = "healthy" ]; then break; fi
-  sleep 2
-done
-if [ "$st" != "healthy" ]; then
-  echo "ERROR: ${API_CONTAINER} failed to become healthy" >&2
-  docker logs --tail 40 "$API_CONTAINER" >&2
-  exit 1
-fi
-
-echo "=== [3/4] Installing SSO HRM SECURITY DEFINER functions in ${PG_CONTAINER} ==="
-docker exec -i "$PG_CONTAINER" psql -U qsystem -d qsystem <<SQL
 CREATE OR REPLACE FUNCTION sso_hrm_employee_directory(
   p_user_id text DEFAULT NULL,
   p_tenant_slug text DEFAULT '${TENANT_SLUG}'
@@ -255,6 +239,7 @@ GRANT EXECUTE ON FUNCTION sso_hrm_upsert_identity_link(text, text, text, text, t
 SQL
 
 if [ -n "$ADMIN_EMAIL" ]; then
+  echo "=== [3/5] Bootstrapping initial HRM director record (${ADMIN_EMAIL}) ==="
   docker exec -i "$PG_CONTAINER" psql -U qsystem -d qsystem <<SQL
 INSERT INTO tenants (id, slug, name, status, created_at, updated_at)
 VALUES ('qsystem-default', '${TENANT_SLUG}', '${TENANT_SLUG}', 'ACTIVE', NOW(), NOW())
@@ -271,7 +256,23 @@ ON CONFLICT (user_id) DO NOTHING;
 SQL
 fi
 
-echo "=== [4/4] Silo provisioning complete ==="
+echo "=== [4/5] Starting full Silo stack (${PROJECT}) ==="
+docker compose -p "$PROJECT" --env-file "$SILO_DIR/.env" -f "$SCRIPT_DIR/docker-compose.silo.yml" up -d
+
+API_CONTAINER="${PROJECT}-api-1"
+for i in $(seq 1 45); do
+  st="$(docker inspect -f '{{.State.Health.Status}}' "$API_CONTAINER" 2>/dev/null || echo starting)"
+  echo "health tick=$i ${API_CONTAINER}=$st"
+  if [ "$st" = "healthy" ]; then break; fi
+  sleep 2
+done
+if [ "$st" != "healthy" ]; then
+  echo "ERROR: ${API_CONTAINER} failed to become healthy" >&2
+  docker logs --tail 40 "$API_CONTAINER" >&2
+  exit 1
+fi
+
+echo "=== [5/5] Silo provisioning complete ==="
 echo "Project       : ${PROJECT}"
 echo "Internal API  : http://qsystem-${TENANT_SLUG}-api:3001"
 echo "Internal Web  : http://qsystem-${TENANT_SLUG}-web:3000"
