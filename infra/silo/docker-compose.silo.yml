@@ -16,7 +16,9 @@ services:
     volumes:
       - pg_data:/var/lib/postgresql/data
     networks:
-      - silo_internal
+      silo_internal:
+        aliases:
+          - silo-${TENANT_SLUG}-postgres
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U qsystem -d qsystem']
       interval: 10s
@@ -30,7 +32,9 @@ services:
     volumes:
       - redis_data:/data
     networks:
-      - silo_internal
+      silo_internal:
+        aliases:
+          - silo-${TENANT_SLUG}-redis
     healthcheck:
       test: ['CMD', 'redis-cli', 'ping']
       interval: 10s
@@ -50,7 +54,9 @@ services:
     volumes:
       - rustfs_data:/data
     networks:
-      - silo_internal
+      silo_internal:
+        aliases:
+          - silo-${TENANT_SLUG}-rustfs
     healthcheck:
       test: ['CMD', 'curl', '-fsS', 'http://127.0.0.1:9000/health/ready']
       interval: 15s
@@ -73,7 +79,9 @@ services:
     volumes:
       - meili_data:/meili_data
     networks:
-      - silo_internal
+      silo_internal:
+        aliases:
+          - silo-${TENANT_SLUG}-meilisearch
     healthcheck:
       test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:7700/health']
       interval: 15s
@@ -88,7 +96,7 @@ services:
       rustfs:
         condition: service_healthy
     environment:
-      S3_ENDPOINT: http://rustfs:9000
+      S3_ENDPOINT: http://silo-${TENANT_SLUG}-rustfs:9000
       S3_REGION: us-east-1
       S3_ACCESS_KEY_FILE: /run/secrets/s3_access_key
       S3_SECRET_KEY_FILE: /run/secrets/s3_secret_key
@@ -141,14 +149,14 @@ services:
       DATABASE_URL_FILE: /run/secrets/database_url
       JWT_SECRET_FILE: /run/secrets/jwt_secret
       METRICS_AUTH_TOKEN_FILE: /run/secrets/metrics_auth_token
-      S3_ENDPOINT: http://rustfs:9000
+      S3_ENDPOINT: http://silo-${TENANT_SLUG}-rustfs:9000
       S3_BUCKET: qsystem-docs
       S3_REGION: us-east-1
       S3_ACCESS_KEY_FILE: /run/secrets/s3_access_key
       S3_SECRET_KEY_FILE: /run/secrets/s3_secret_key
-      MEILI_URL: http://meilisearch:7700
+      MEILI_URL: http://silo-${TENANT_SLUG}-meilisearch:7700
       MEILI_MASTER_KEY_FILE: /run/secrets/meili_master_key
-      REDIS_URL: redis://redis:6379
+      REDIS_URL: redis://silo-${TENANT_SLUG}-redis:6379
       RATE_LIMIT_STORE: redis
       COOKIE_SECURE: 'true'
       COOKIE_SAME_SITE: lax
@@ -189,7 +197,9 @@ services:
       - sso_hrm_client_secret
       - sso_hrm_hmac_secret
     networks:
-      silo_internal: {}
+      silo_internal:
+        aliases:
+          - silo-${TENANT_SLUG}-api
       infra_default:
         aliases:
           - qsystem-${TENANT_SLUG}-api
@@ -222,14 +232,14 @@ services:
       API_EMBEDDED_WORKERS: 'false'
       DATABASE_URL_FILE: /run/secrets/worker_database_url
       JWT_SECRET_FILE: /run/secrets/jwt_secret
-      S3_ENDPOINT: http://rustfs:9000
+      S3_ENDPOINT: http://silo-${TENANT_SLUG}-rustfs:9000
       S3_BUCKET: qsystem-docs
       S3_REGION: us-east-1
       S3_ACCESS_KEY_FILE: /run/secrets/s3_access_key
       S3_SECRET_KEY_FILE: /run/secrets/s3_secret_key
-      MEILI_URL: http://meilisearch:7700
+      MEILI_URL: http://silo-${TENANT_SLUG}-meilisearch:7700
       MEILI_MASTER_KEY_FILE: /run/secrets/meili_master_key
-      REDIS_URL: redis://redis:6379
+      REDIS_URL: redis://silo-${TENANT_SLUG}-redis:6379
     secrets:
       - worker_database_url
       - jwt_secret
@@ -248,7 +258,7 @@ services:
     environment:
       NODE_ENV: production
       PORT: 3000
-      API_INTERNAL_URL: http://api:3001
+      API_INTERNAL_URL: http://silo-${TENANT_SLUG}-api:3001
       NEXT_PUBLIC_APP_ORIGIN: https://${SILO_DOMAIN}
     networks:
       silo_internal: {}

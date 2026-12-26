@@ -67,9 +67,9 @@ PG_PASS="$(cat "$SECRETS_DIR/postgres_password")"
 APP_PASS="$(cat "$SECRETS_DIR/app_db_password")"
 WRK_PASS="$(cat "$SECRETS_DIR/worker_db_password")"
 
-echo -n "postgresql://qsystem:${PG_PASS}@postgres:5432/qsystem?schema=public" > "$SECRETS_DIR/rls_owner_url"
-echo -n "postgresql://qsystem_app:${APP_PASS}@postgres:5432/qsystem?schema=public" > "$SECRETS_DIR/database_url"
-echo -n "postgresql://qsystem_worker:${WRK_PASS}@postgres:5432/qsystem?schema=public" > "$SECRETS_DIR/worker_database_url"
+echo -n "postgresql://qsystem:${PG_PASS}@silo-${TENANT_SLUG}-postgres:5432/qsystem?schema=public" > "$SECRETS_DIR/rls_owner_url"
+echo -n "postgresql://qsystem_app:${APP_PASS}@silo-${TENANT_SLUG}-postgres:5432/qsystem?schema=public" > "$SECRETS_DIR/database_url"
+echo -n "postgresql://qsystem_worker:${WRK_PASS}@silo-${TENANT_SLUG}-postgres:5432/qsystem?schema=public" > "$SECRETS_DIR/worker_database_url"
 
 if [ -n "$OIDC_CLIENT_SECRET" ]; then
   echo -n "$OIDC_CLIENT_SECRET" > "$SECRETS_DIR/sso_client_secret"
