@@ -1,6 +1,11 @@
 import { type FormEvent, useCallback, useEffect, useId, useState } from "react";
 import { apiClient } from "../api/client";
-import type { AdminMeResponse, TenantResponse, UserResponse } from "../api/types";
+import type {
+  AdminMeResponse,
+  HrmSyncStatusResponse,
+  TenantResponse,
+  UserResponse
+} from "../api/types";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import {
   LockMarkIcon,
@@ -30,6 +35,8 @@ export function UsersPage({ locale, currentUser }: UsersPageProps) {
 
   const [users, setUsers] = useState<UserResponse[]>([]);
   const [tenants, setTenants] = useState<TenantResponse[]>([]);
+  const [hrmStatus, setHrmStatus] = useState<HrmSyncStatusResponse | null>(null);
+  const [syncingHrm, setSyncingHrm] = useState(false);
   const [selectedTenantFilter, setSelectedTenantFilter] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -49,22 +56,54 @@ export function UsersPage({ locale, currentUser }: UsersPageProps) {
   const [editFirstName, setEditFirstName] = useState("");
   const [editLastName, setEditLastName] = useState("");
 
+  const authoritativeOnly = hrmStatus?.authoritativeOnly === true;
+  const qsystemEnabled = hrmStatus?.qsystemEnabled === true;
+
   const load = useCallback(async (filterTenantId?: string) => {
     setLoading(true);
     setError(null);
     try {
-      const [userList, tenantList] = await Promise.all([
+      const [userList, tenantList, hrmSyncState] = await Promise.all([
         apiClient.listUsers(filterTenantId || undefined),
-        apiClient.listTenants().catch(() => [])
+        apiClient.listTenants().catch(() => []),
+        apiClient.getHrmSyncStatus().catch(() => null)
       ]);
       setUsers(userList);
       setTenants(tenantList);
+      if (hrmSyncState && typeof hrmSyncState.authoritativeOnly === "boolean") {
+        setHrmStatus(hrmSyncState);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load users");
     } finally {
       setLoading(false);
     }
   }, []);
+
+  async function handleSyncHrmNow() {
+    setSyncingHrm(true);
+    setError(null);
+    setFeedback(null);
+    try {
+      const result = await apiClient.triggerHrmSync();
+      setHrmStatus(result);
+      if (result.lastStats) {
+        setFeedback(
+          m.users.hrmSyncSuccess(
+            result.lastStats.created,
+            result.lastStats.updated,
+            result.lastStats.disabled,
+            result.lastStats.enabled
+          )
+        );
+      }
+      await load(selectedTenantFilter);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to sync HRM");
+    } finally {
+      setSyncingHrm(false);
+    }
+  }
 
   useEffect(() => {
     void load(selectedTenantFilter);
@@ -191,27 +230,99 @@ export function UsersPage({ locale, currentUser }: UsersPageProps) {
             />
             {m.common.refresh}
           </button>
-          <button
-            type="button"
-            aria-haspopup="dialog"
-            data-testid="open-create-local-user-btn"
-            onClick={() => {
-              setError(null);
-              setFeedback(null);
-              setShowCreate(true);
-            }}
-            className="wm-btn-primary"
-          >
-            <PlusMarkIcon className="h-4 w-4" />
-            {m.users.createLocalButton}
-          </button>
+          {qsystemEnabled && (
+            <button
+              type="button"
+              data-testid="sync-hrm-now-btn"
+              disabled={syncingHrm || hrmStatus?.running}
+              onClick={() => void handleSyncHrmNow()}
+              className="wm-btn-primary"
+            >
+              <RefreshArrowsIcon
+                className={`h-4 w-4 ${syncingHrm || hrmStatus?.running ? "animate-spin" : ""}`}
+              />
+              {syncingHrm || hrmStatus?.running ? m.users.hrmSyncing : m.users.hrmSyncNowButton}
+            </button>
+          )}
+          {!authoritativeOnly && (
+            <button
+              type="button"
+              aria-haspopup="dialog"
+              data-testid="open-create-local-user-btn"
+              onClick={() => {
+                setError(null);
+                setFeedback(null);
+                setShowCreate(true);
+              }}
+              className="wm-btn-primary"
+            >
+              <PlusMarkIcon className="h-4 w-4" />
+              {m.users.createLocalButton}
+            </button>
+          )}
         </div>
       </div>
 
-      <div className="wm-alert-info flex items-start gap-2.5 px-4 py-3 text-xs leading-relaxed">
-        <LockMarkIcon className="mt-0.5 h-4 w-4 shrink-0" />
-        <span>{m.users.hrmNotice}</span>
-      </div>
+      {authoritativeOnly || qsystemEnabled ? (
+        <div
+          data-testid="hrm-authoritative-banner"
+          className="wm-alert-info flex flex-wrap items-start justify-between gap-3 px-4 py-3 text-xs leading-relaxed"
+        >
+          <div className="flex items-start gap-2.5">
+            <LockMarkIcon className="mt-0.5 h-4 w-4 shrink-0" />
+            <div>
+              <div className="font-semibold text-[var(--text-primary)]">
+                {m.users.hrmAuthoritativeTitle}
+              </div>
+              <p className="mt-0.5 mb-0 text-[var(--text-secondary)]">
+                {m.users.hrmAuthoritativeNotice}
+              </p>
+              {hrmStatus && (
+                <div className="mt-1.5 flex flex-wrap items-center gap-3 text-[11px] text-[var(--text-secondary)]">
+                  <span>
+                    {m.users.hrmLastSyncLabel}:{" "}
+                    <strong className="font-medium text-[var(--text-primary)] tabular-nums">
+                      {hrmStatus.lastSyncAt
+                        ? new Date(hrmStatus.lastSyncAt).toLocaleString(locale === "vi" ? "vi-VN" : "en-US")
+                        : m.users.hrmNeverSynced}
+                    </strong>
+                  </span>
+                  {hrmStatus.reconcileIntervalMs > 0 && (
+                    <span>
+                      · {m.users.hrmIntervalHint(Math.max(1, Math.round(hrmStatus.reconcileIntervalMs / 60000)))}
+                    </span>
+                  )}
+                  {hrmStatus.lastError && (
+                    <span className="text-[var(--danger-text)]">· {hrmStatus.lastError}</span>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+          {qsystemEnabled && (
+            <span
+              className={`wm-pill shrink-0 ${
+                hrmStatus?.lastSyncOutcome === "FAILED" ? "wm-pill-red" : "wm-pill-green"
+              }`}
+            >
+              <span
+                className={`wm-dot ${
+                  hrmStatus?.lastSyncOutcome === "FAILED" ? "wm-dot-red" : "wm-dot-green"
+                }`}
+                aria-hidden="true"
+              />
+              {hrmStatus?.lastSyncOutcome === "FAILED"
+                ? m.users.hrmFailedBadge
+                : m.users.hrmConnectedBadge}
+            </span>
+          )}
+        </div>
+      ) : (
+        <div className="wm-alert-info flex items-start gap-2.5 px-4 py-3 text-xs leading-relaxed">
+          <LockMarkIcon className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>{m.users.hrmNotice}</span>
+        </div>
+      )}
 
       {error && !showCreate && !editingUser && (
         <div role="alert" className="wm-alert-error px-4 py-3 text-sm">
@@ -486,7 +597,7 @@ export function UsersPage({ locale, currentUser }: UsersPageProps) {
                     </td>
                     <td className="px-4 py-3.5 text-right">
                       <div className="inline-flex flex-wrap justify-end gap-1.5">
-                        {isLocal && (
+                        {isLocal && !authoritativeOnly && (
                           <button
                             type="button"
                             data-testid={`edit-profile-btn-${user.employeeCode}`}

@@ -296,7 +296,7 @@ public class KeycloakAdminHttpGateway implements KeycloakAdminGateway {
                 .uri("/admin/realms/{realm}/users/{userId}", realmSlug, userId)
                 .header(HttpHeaders.AUTHORIZATION, bearerToken())
                 .contentType(MediaType.APPLICATION_JSON)
-                .body(toUserPayload(req))
+                .body(toUserPayload(req, false))
                 .retrieve()
                 .toBodilessEntity());
     }
@@ -481,8 +481,14 @@ public class KeycloakAdminHttpGateway implements KeycloakAdminGateway {
     }
 
     private Map<String, Object> toUserPayload(KeycloakUserRequest req) {
+        return toUserPayload(req, true);
+    }
+
+    private Map<String, Object> toUserPayload(KeycloakUserRequest req, boolean includeUsername) {
         Map<String, Object> body = new LinkedHashMap<>();
-        body.put("username", req.username());
+        if (includeUsername && StringUtils.hasText(req.username())) {
+            body.put("username", req.username());
+        }
         body.put("email", req.email());
         if (req.firstName() != null) {
             body.put("firstName", req.firstName());

@@ -34,3 +34,11 @@ sso:
     reconcile-initial-delay-ms: 3600000
     reconcile-max-attempts: 5
     reconcile-backoff-seconds: 0
+  hrm:
+    authoritative-only: false
+    qsystem:
+      enabled: false
+      base-url: http://127.0.0.1:13001
+      tenant-slug: cty-b
+      reconcile-fixed-delay-ms: 3600000
+      reconcile-initial-delay-ms: 3600000

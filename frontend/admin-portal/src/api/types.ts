@@ -296,6 +296,30 @@ export interface FinalizeUserDeleteResponse {
   user: UserResponse;
 }
 
+export interface HrmReconcileStats {
+  totalHrmUsers: number;
+  created: number;
+  updated: number;
+  disabled: number;
+  enabled: number;
+  unchanged: number;
+  linked: number;
+  failed: number;
+}
+
+export interface HrmSyncStatusResponse {
+  authoritativeOnly: boolean;
+  qsystemEnabled: boolean;
+  tenantSlug: string;
+  reconcileIntervalMs: number;
+  running: boolean;
+  lastSyncAt: string | null;
+  lastSyncTrigger: string | null;
+  lastSyncOutcome: string;
+  lastStats: HrmReconcileStats | null;
+  lastError: string | null;
+}
+
 export interface ApprovalRequestResponse {
   id: string;
   operationId: string;

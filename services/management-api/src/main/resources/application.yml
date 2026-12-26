@@ -60,6 +60,13 @@ sso:
     reconcile-max-attempts: ${SSO_RECONCILE_MAX_ATTEMPTS:5}
     reconcile-backoff-seconds: ${SSO_RECONCILE_BACKOFF_SECONDS:30}
   hrm:
+    authoritative-only: ${SSO_HRM_AUTHORITATIVE_ONLY:true}
+    qsystem:
+      enabled: ${SSO_HRM_QSYSTEM_ENABLED:false}
+      base-url: ${SSO_HRM_QSYSTEM_BASE_URL:http://infra-api-1:3001}
+      tenant-slug: ${SSO_HRM_QSYSTEM_TENANT_SLUG:cty-b}
+      reconcile-fixed-delay-ms: ${SSO_HRM_QSYSTEM_RECONCILE_DELAY_MS:300000}
+      reconcile-initial-delay-ms: ${SSO_HRM_QSYSTEM_RECONCILE_INITIAL_DELAY_MS:15000}
     throttle:
       enabled: ${SSO_HRM_THROTTLE_ENABLED:true}
       max-events-per-minute: ${SSO_HRM_THROTTLE_MAX_EVENTS_PER_MINUTE:600}

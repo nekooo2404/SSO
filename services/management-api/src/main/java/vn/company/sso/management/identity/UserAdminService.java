@@ -57,6 +57,7 @@ public class UserAdminService {
     private final AuditService auditService;
     private final ObjectMapper objectMapper;
     private final TransactionTemplate transactionTemplate;
+    private final HrmProperties hrmProperties;
 
     public UserAdminService(
             IdentityRecordRepository identityRecordRepository,
@@ -70,7 +71,8 @@ public class UserAdminService {
             OutboxService outboxService,
             AuditService auditService,
             ObjectMapper objectMapper,
-            PlatformTransactionManager transactionManager
+            PlatformTransactionManager transactionManager,
+            HrmProperties hrmProperties
     ) {
         this.identityRecordRepository = Objects.requireNonNull(identityRecordRepository);
         this.tenantRepository = Objects.requireNonNull(tenantRepository);
@@ -84,6 +86,7 @@ public class UserAdminService {
         this.auditService = Objects.requireNonNull(auditService);
         this.objectMapper = Objects.requireNonNull(objectMapper);
         this.transactionTemplate = new TransactionTemplate(Objects.requireNonNull(transactionManager));
+        this.hrmProperties = Objects.requireNonNull(hrmProperties);
     }
 
     @Transactional(readOnly = true)
@@ -111,6 +114,15 @@ public class UserAdminService {
         requireAdminMutatorRole(actor, cmd.tenantId(), "USER_CREATE_LOCAL", null);
         UUID targetTenantId = resolveTargetTenantId(actor, cmd.tenantId());
         adminPrincipalResolver.assertCanAccessTenant(actor, targetTenantId, "USER_CREATE_LOCAL", null);
+
+        if (hrmProperties.isAuthoritativeOnly()) {
+            recordAudit(CorrelationIdFilter.currentCorrelationId(), null, actor, targetTenantId,
+                    "USER_CREATE_LOCAL", null, "DENIED",
+                    Map.of("reason", "HRM_AUTHORITATIVE_MODE"));
+            throw new ForbiddenException(
+                    "HRM_AUTHORITATIVE_MODE: Manual user creation is disabled; manage employees in QSystem HRM"
+            );
+        }
 
         if (!StringUtils.hasText(cmd.employeeCode())) {
             throw new IllegalArgumentException("employeeCode must not be blank");
@@ -229,13 +241,16 @@ public class UserAdminService {
         String correlationId = CorrelationIdFilter.currentCorrelationId();
 
         // 2. HRM Source-of-Truth read-only guard (must reject profile edits with 403 + DENIED audit without calling Keycloak)
-        if (hasProfileEdit && user.getIdentitySource() == IdentitySource.HRM) {
+        if (hasProfileEdit && (hrmProperties.isAuthoritativeOnly() || user.getIdentitySource() == IdentitySource.HRM)) {
+            String reason = user.getIdentitySource() == IdentitySource.HRM
+                    ? "HRM_SOURCE_READ_ONLY"
+                    : "HRM_AUTHORITATIVE_MODE";
             recordAudit(correlationId, null, actor, user.getTenantId(), "USER_UPDATE", user.getId().toString(), "DENIED",
-                    Map.of("reason", "HRM_SOURCE_READ_ONLY",
+                    Map.of("reason", reason,
                             "identitySource", user.getIdentitySource().name(),
                             "employeeCode", user.getEmployeeCode()));
             throw new ForbiddenException(
-                    "HRM_SOURCE_READ_ONLY: Direct profile edits are forbidden for HRM-managed identity " + user.getEmployeeCode()
+                    reason + ": Direct profile edits are forbidden; manage employee profiles in QSystem HRM (" + user.getEmployeeCode() + ")"
             );
         }
 

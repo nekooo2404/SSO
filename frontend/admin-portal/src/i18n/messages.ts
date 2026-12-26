@@ -195,6 +195,16 @@ export interface Messages {
     confirmDeleteBody: (code: string) => string;
     confirmFinalizeDeleteTitle: string;
     confirmFinalizeDeleteBody: (code: string) => string;
+    hrmAuthoritativeTitle: string;
+    hrmAuthoritativeNotice: string;
+    hrmSyncNowButton: string;
+    hrmSyncing: string;
+    hrmSyncSuccess: (created: number, updated: number, disabled: number, enabled: number) => string;
+    hrmLastSyncLabel: string;
+    hrmNeverSynced: string;
+    hrmIntervalHint: (minutes: number) => string;
+    hrmConnectedBadge: string;
+    hrmFailedBadge: string;
   };
   approvals: {
     title: string;
@@ -454,7 +464,19 @@ export const messages: Record<Locale, Messages> = {
         `Gửi yêu cầu phê duyệt xóa tài khoản "${code}" khỏi hệ thống QTS SSO?`,
       confirmFinalizeDeleteTitle: "Xác nhận xóa vĩnh viễn tài khoản",
       confirmFinalizeDeleteBody: (code) =>
-        `Xóa vĩnh viễn tài khoản "${code}" và ẩn thông tin cá nhân liên quan? Thao tác này không thể hoàn tác.`
+        `Xóa vĩnh viễn tài khoản "${code}" và ẩn thông tin cá nhân liên quan? Thao tác này không thể hoàn tác.`,
+      hrmAuthoritativeTitle: "HRM QSystem là nguồn dữ liệu nhân sự trung tâm",
+      hrmAuthoritativeNotice:
+        "Tạo, sửa và khóa nhân sự được thực hiện trực tiếp tại HRM QSystem và đồng bộ tự động sang QTS SSO. Trên SSO Portal chỉ giữ thao tác bảo mật (đăng xuất khẩn cấp, đặt lại 2FA, khóa chống xóa).",
+      hrmSyncNowButton: "Đồng bộ HRM ngay",
+      hrmSyncing: "Đang đồng bộ HRM...",
+      hrmSyncSuccess: (created, updated, disabled, enabled) =>
+        `Đã đồng bộ HRM QSystem (tạo mới: ${created}, cập nhật: ${updated}, khóa: ${disabled}, mở lại: ${enabled}).`,
+      hrmLastSyncLabel: "Lần đồng bộ gần nhất",
+      hrmNeverSynced: "Chưa đồng bộ",
+      hrmIntervalHint: (minutes) => `Tự động đối soát mỗi ${minutes} phút`,
+      hrmConnectedBadge: "Đang đồng bộ QSystem HRM",
+      hrmFailedBadge: "Lỗi đồng bộ HRM"
     },
     approvals: {
       title: "Phê duyệt yêu cầu",
@@ -712,7 +734,19 @@ export const messages: Record<Locale, Messages> = {
         `Submit a request to delete "${code}" from QTS SSO?`,
       confirmFinalizeDeleteTitle: "Confirm permanent account deletion",
       confirmFinalizeDeleteBody: (code) =>
-        `Permanently remove "${code}" and anonymize personal data? This cannot be undone.`
+        `Permanently remove "${code}" and anonymize personal data? This cannot be undone.`,
+      hrmAuthoritativeTitle: "QSystem HRM is the authoritative employee directory",
+      hrmAuthoritativeNotice:
+        "Employee creation, profile updates, and offboarding are managed in QSystem HRM and synced automatically to QTS SSO. Manual user creation and profile edits are disabled here.",
+      hrmSyncNowButton: "Sync HRM now",
+      hrmSyncing: "Syncing HRM...",
+      hrmSyncSuccess: (created, updated, disabled, enabled) =>
+        `Synced from QSystem HRM (created: ${created}, updated: ${updated}, disabled: ${disabled}, re-enabled: ${enabled}).`,
+      hrmLastSyncLabel: "Last synced",
+      hrmNeverSynced: "Not synced yet",
+      hrmIntervalHint: (minutes) => `Auto-reconciles every ${minutes} min`,
+      hrmConnectedBadge: "QSystem HRM connected",
+      hrmFailedBadge: "HRM sync error"
     },
     approvals: {
       title: "Approvals",

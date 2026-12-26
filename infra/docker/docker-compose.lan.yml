@@ -31,6 +31,16 @@ services:
       SSO_KEYCLOAK_PUBLIC_BASE_URL: https://${SSO_PUBLIC_DOMAIN:-sso.qtsgroup.vn}
       SSO_SECURITY_PLATFORM_ISSUER: https://${SSO_PUBLIC_DOMAIN:-sso.qtsgroup.vn}/realms/platform
       SSO_SECURITY_TRUSTED_ISSUERS_0: https://${SSO_PUBLIC_DOMAIN:-sso.qtsgroup.vn}/realms/platform
+      SSO_HRM_AUTHORITATIVE_ONLY: "true"
+      SSO_HRM_QSYSTEM_ENABLED: "true"
+      SSO_HRM_QSYSTEM_BASE_URL: http://infra-api-1:3001
+      SSO_HRM_QSYSTEM_TENANT_SLUG: cty-b
+      SSO_HRM_QSYSTEM_RECONCILE_DELAY_MS: "300000"
+      SSO_HRM_QSYSTEM_RECONCILE_INITIAL_DELAY_MS: "15000"
+    networks:
+      - sso-edge
+      - sso-internal
+      - infra_default
 
   demo-crm:
     environment:

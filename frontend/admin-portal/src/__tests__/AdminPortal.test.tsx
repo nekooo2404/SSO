@@ -961,4 +961,74 @@ describe("Custom Admin Portal", () => {
       expect(body.slug).toBeUndefined();
     });
   });
+
+  it("UsersPage enforces QSystem HRM authoritative mode (hides local create/edit) and triggers manual HRM sync", async () => {
+    const hrmStatus = {
+      authoritativeOnly: true,
+      qsystemEnabled: true,
+      tenantSlug: "cty-b",
+      reconcileIntervalMs: 300000,
+      running: false,
+      lastSyncAt: "2026-12-27T00:00:00Z",
+      lastSyncTrigger: "SCHEDULED",
+      lastSyncOutcome: "SUCCESS",
+      lastStats: {
+        totalHrmUsers: 2,
+        created: 0,
+        updated: 0,
+        disabled: 0,
+        enabled: 0,
+        unchanged: 2,
+        linked: 0,
+        failed: 0
+      },
+      lastError: null
+    };
+
+    const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/api/v1/admin/hrm/status")) {
+        return Promise.resolve(jsonResponse(hrmStatus));
+      }
+      if (url.includes("/api/v1/admin/hrm/sync") && init?.method === "POST") {
+        return Promise.resolve(
+          jsonResponse({
+            ...hrmStatus,
+            lastSyncTrigger: "MANUAL",
+            lastStats: { ...hrmStatus.lastStats, created: 1, updated: 1 }
+          })
+        );
+      }
+      if (url.includes("/api/v1/admin/users")) {
+        return Promise.resolve(jsonResponse(SAMPLE_USERS));
+      }
+      if (url.includes("/api/v1/admin/tenants")) {
+        return Promise.resolve(jsonResponse([SAMPLE_TENANT]));
+      }
+      return Promise.resolve(jsonResponse({}));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const user = userEvent.setup();
+    render(<UsersPage locale="vi" currentUser={CURRENT_USER} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("hrm-authoritative-banner")).toBeInTheDocument();
+    });
+
+    expect(screen.queryByTestId("open-create-local-user-btn")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("edit-profile-btn-EXT-009")).not.toBeInTheDocument();
+
+    const syncBtn = screen.getByTestId("sync-hrm-now-btn");
+    expect(syncBtn).toBeEnabled();
+    await user.click(syncBtn);
+
+    await waitFor(() => {
+      const postSync = fetchMock.mock.calls.find(
+        ([url, init]) => String(url).includes("/api/v1/admin/hrm/sync") && init?.method === "POST"
+      );
+      expect(postSync).toBeDefined();
+      expect(screen.getByText(/tạo mới: 1, cập nhật: 1/i)).toBeInTheDocument();
+    });
+  });
 });

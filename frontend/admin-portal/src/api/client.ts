@@ -14,6 +14,7 @@ import type {
   FinalizeDecommissionResponse,
   FinalizeOffboardResponse,
   FinalizeUserDeleteResponse,
+  HrmSyncStatusResponse,
   IpChangeRequest,
   LogoutResponse,
   OffboardRequest,
@@ -327,6 +328,16 @@ class AdminApiClient {
 
   listUsers(tenantId?: string): Promise<UserResponse[]> {
     return this.request<UserResponse[]>(`/api/v1/admin/users${buildQuery({ tenantId })}`);
+  }
+
+  getHrmSyncStatus(): Promise<HrmSyncStatusResponse> {
+    return this.request<HrmSyncStatusResponse>("/api/v1/admin/hrm/status");
+  }
+
+  triggerHrmSync(): Promise<HrmSyncStatusResponse> {
+    return this.request<HrmSyncStatusResponse>("/api/v1/admin/hrm/sync", {
+      method: "POST"
+    });
   }
 
   createLocalUser(req: CreateLocalUserRequest): Promise<UserResponse> {

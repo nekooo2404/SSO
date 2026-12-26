@@ -6,6 +6,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.scheduling.annotation.EnableScheduling;
 import vn.company.sso.management.config.GovernanceProperties;
 import vn.company.sso.management.config.SecurityProperties;
+import vn.company.sso.management.identity.HrmProperties;
 import vn.company.sso.management.keycloak.KeycloakProperties;
 import vn.company.sso.management.secret.VaultProperties;
 
@@ -15,7 +16,8 @@ import vn.company.sso.management.secret.VaultProperties;
         GovernanceProperties.class,
         SecurityProperties.class,
         VaultProperties.class,
-        KeycloakProperties.class
+        KeycloakProperties.class,
+        HrmProperties.class
 })
 public class ManagementApiApplication {
 
