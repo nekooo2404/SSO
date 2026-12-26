@@ -30,6 +30,8 @@ infra/docker/certs/*.key
 infra/docker/certs/*.crt
 infra/docker/certs/*.pem
 infra/docker/vault/.vault-init.json
+infra/docker/vault/unseal/
+.vault-unseal/
 infra/docker/keycloak/providers/*.jar
 
 # IDE & OS

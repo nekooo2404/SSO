@@ -12,16 +12,20 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import vn.company.sso.management.entitlement.EntitlementDtos.AccessRequestView;
 import vn.company.sso.management.entitlement.EntitlementDtos.CreateCoreHrmEmployeeRequest;
+import vn.company.sso.management.entitlement.EntitlementDtos.DecideAccessRequestBody;
 import vn.company.sso.management.entitlement.EntitlementDtos.EmployeeGovernanceView;
 import vn.company.sso.management.entitlement.EntitlementDtos.ProductCatalogResponse;
 import vn.company.sso.management.entitlement.EntitlementDtos.ProvisionCompanyOwnerRequest;
 import vn.company.sso.management.entitlement.EntitlementDtos.SetAppAdminsRequest;
 import vn.company.sso.management.entitlement.EntitlementDtos.TenantGovernanceOverview;
+import vn.company.sso.management.entitlement.EntitlementDtos.UpdateCommercialProfileRequest;
 import vn.company.sso.management.entitlement.EntitlementDtos.UpdateCoreHrmEmployeeRequest;
 import vn.company.sso.management.entitlement.EntitlementDtos.UpsertProductCatalogRequest;
 import vn.company.sso.management.entitlement.EntitlementDtos.UpsertTenantEntitlementRequest;
 import vn.company.sso.management.entitlement.EntitlementDtos.UpsertUserGrantRequest;
+import org.springframework.web.bind.annotation.RequestParam;
 import vn.company.sso.management.security.AdminPrincipal;
 import vn.company.sso.management.security.AdminPrincipalResolver;
 
@@ -131,5 +135,34 @@ public class EntitlementAdminController {
     ) {
         AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
         return entitlementService.upsertUserAppGrant(principal, tenantId, identityId, request);
+    }
+
+    @PutMapping("/tenants/{tenantId}/commercial")
+    public TenantGovernanceOverview updateCommercialProfile(
+            @PathVariable("tenantId") UUID tenantId,
+            @Valid @RequestBody UpdateCommercialProfileRequest request,
+            Authentication authentication
+    ) {
+        AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
+        return entitlementService.updateCommercialProfile(principal, tenantId, request);
+    }
+
+    @GetMapping("/access-requests")
+    public List<AccessRequestView> listAccessRequests(
+            @RequestParam(value = "tenantId", required = false) UUID tenantId,
+            Authentication authentication
+    ) {
+        AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
+        return entitlementService.listAccessRequests(principal, tenantId);
+    }
+
+    @PostMapping("/access-requests/{id}/decide")
+    public AccessRequestView decideAccessRequest(
+            @PathVariable("id") UUID id,
+            @Valid @RequestBody DecideAccessRequestBody body,
+            Authentication authentication
+    ) {
+        AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
+        return entitlementService.decideAccessRequest(principal, id, body);
     }
 }

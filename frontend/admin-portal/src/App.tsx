@@ -28,8 +28,10 @@ import { DashboardPage } from "./pages/DashboardPage";
 import { GovernancePage } from "./pages/GovernancePage";
 import { TenantsPage } from "./pages/TenantsPage";
 import { UsersPage } from "./pages/UsersPage";
+import { WorkspaceLauncherPage } from "./pages/WorkspaceLauncherPage";
 
 export type NavKey =
+  | "launcher"
   | "dashboard"
   | "tenants"
   | "governance"
@@ -39,6 +41,7 @@ export type NavKey =
   | "audit";
 
 const VALID_NAV_KEYS: readonly NavKey[] = [
+  "launcher",
   "dashboard",
   "tenants",
   "governance",
@@ -108,6 +111,8 @@ export function App() {
 
   const [companyId, setCompanyId] = useState<string>(() => readRememberedCompanyId());
   const [wasRemembered, setWasRemembered] = useState<boolean>(() => readRememberedCompanyId() !== "");
+  const [discoveryNotice, setDiscoveryNotice] = useState<string | null>(null);
+  const [discovering, setDiscovering] = useState(false);
 
   const [authErrorFromUrl] = useState(() => {
     if (typeof window === "undefined") {
@@ -181,6 +186,11 @@ export function App() {
             setCompanyId(authenticatedRealm);
             setWasRemembered(true);
           }
+          if (me.persona === "EMPLOYEE" || me.persona === "APP_ADMIN") {
+            setActiveNav("launcher");
+          } else if (!me.global && (activeNav === "tenants" || activeNav === "apps" || activeNav === "audit")) {
+            setActiveNav("governance");
+          }
         }
       })
       .catch((err) => {
@@ -213,13 +223,44 @@ export function App() {
     navigateTo(`/oauth2/authorization/${encodeURIComponent(realmSlug)}?max_age=${maxAge}`);
   }
 
-  function handleUnifiedLogin(e: FormEvent) {
+  async function handleUnifiedLogin(e: FormEvent) {
     e.preventDefault();
+    setDiscoveryNotice(null);
     const normalized = companyId.trim();
+    const promptSuffix = loggedOutFromUrl ? "?prompt=login" : "";
+
+    // Email Domain Discovery: corporate email routes directly to the matching Enterprise realm
+    if (normalized.includes("@")) {
+      setDiscovering(true);
+      try {
+        const res = await apiClient.discoverByEmail(normalized);
+        if (res.matched && res.tenantSlug) {
+          saveRememberedCompanyId(res.tenantSlug);
+          setCompanyId(res.tenantSlug);
+          setWasRemembered(true);
+          navigateTo(`/oauth2/authorization/${encodeURIComponent(res.tenantSlug)}${promptSuffix}`);
+          return;
+        }
+        setDiscoveryNotice(
+          locale === "vi"
+            ? "Email này không gắn tên miền doanh nghiệp tự động. Vui lòng nhập Mã công ty (VD: cty-b) để tiếp tục."
+            : "This email is not linked to an automatic enterprise domain. Enter your Company ID (e.g. cty-b) to continue."
+        );
+      } catch {
+        setDiscoveryNotice(
+          locale === "vi"
+            ? "Không thể nhận diện tự động tên miền. Vui lòng nhập Mã công ty."
+            : "Could not resolve email domain automatically. Please enter your Company ID."
+        );
+      } finally {
+        setDiscovering(false);
+      }
+      return;
+    }
+
     saveRememberedCompanyId(normalized);
     setWasRemembered(normalized !== "" && normalized.toLowerCase() !== "platform");
     const target = normalized || "platform";
-    const promptSuffix = loggedOutFromUrl ? "?prompt=login" : "";
     navigateTo(`/oauth2/authorization/${encodeURIComponent(target)}${promptSuffix}`);
   }
 
@@ -250,35 +291,70 @@ export function App() {
     }
   }
 
+  const isEndUserPersona =
+    currentUser?.persona === "EMPLOYEE" || currentUser?.persona === "APP_ADMIN";
+  const isGlobalScope = Boolean(currentUser?.global);
+
   const navGroups: Array<{
     id: string;
     heading: string;
     items: Array<{ key: NavKey; label: string; icon: typeof OverviewIcon }>;
-  }> = [
-    {
-      id: "core",
-      heading: m.app.navCoreGroup,
-      items: [
-        { key: "dashboard", label: m.nav.dashboard, icon: OverviewIcon },
-        { key: "approvals", label: m.nav.approvals, icon: ApprovalCheckIcon }
+  }> = isEndUserPersona
+    ? [
+        {
+          id: "workspace",
+          heading: locale === "vi" ? "Không gian làm việc" : "Workspace",
+          items: [
+            {
+              key: "launcher",
+              label: locale === "vi" ? "Ứng dụng của tôi" : "My Apps",
+              icon: AppGridIcon
+            }
+          ]
+        }
       ]
-    },
-    {
-      id: "directory",
-      heading: m.app.navDirectoryGroup,
-      items: [
-        { key: "tenants", label: m.nav.tenants, icon: BuildingIcon },
-        { key: "governance", label: m.nav.governance, icon: ShieldMarkIcon },
-        { key: "apps", label: m.nav.apps, icon: AppGridIcon },
-        { key: "users", label: m.nav.users, icon: DirectoryUsersIcon }
-      ]
-    },
-    {
-      id: "governance",
-      heading: m.app.navGovernanceGroup,
-      items: [{ key: "audit", label: m.nav.auditDlq, icon: LedgerScrollIcon }]
-    }
-  ];
+    : isGlobalScope
+      ? [
+          {
+            id: "core",
+            heading: m.app.navCoreGroup,
+            items: [
+              { key: "dashboard", label: m.nav.dashboard, icon: OverviewIcon },
+              { key: "approvals", label: m.nav.approvals, icon: ApprovalCheckIcon }
+            ]
+          },
+          {
+            id: "directory",
+            heading: m.app.navDirectoryGroup,
+            items: [
+              { key: "tenants", label: m.nav.tenants, icon: BuildingIcon },
+              { key: "governance", label: m.nav.governance, icon: ShieldMarkIcon },
+              { key: "apps", label: m.nav.apps, icon: AppGridIcon },
+              { key: "users", label: m.nav.users, icon: DirectoryUsersIcon }
+            ]
+          },
+          {
+            id: "governance",
+            heading: m.app.navGovernanceGroup,
+            items: [{ key: "audit", label: m.nav.auditDlq, icon: LedgerScrollIcon }]
+          }
+        ]
+      : [
+          {
+            id: "workspace",
+            heading: locale === "vi" ? "Doanh nghiệp" : "Enterprise",
+            items: [
+              {
+                key: "launcher",
+                label: locale === "vi" ? "Ứng dụng của tôi" : "My Apps",
+                icon: AppGridIcon
+              },
+              { key: "governance", label: m.nav.governance, icon: ShieldMarkIcon },
+              { key: "users", label: m.nav.users, icon: DirectoryUsersIcon },
+              { key: "approvals", label: m.nav.approvals, icon: ApprovalCheckIcon }
+            ]
+          }
+        ];
 
   if (sessionStatus === "loading") {
     return (
@@ -429,14 +505,14 @@ export function App() {
                 </div>
               )}
 
-              <form onSubmit={handleUnifiedLogin} className="mt-8 space-y-5">
+              <form onSubmit={(e) => void handleUnifiedLogin(e)} className="mt-8 space-y-5">
                 <div>
                   <div className="mb-2 flex items-center justify-between gap-2">
                     <label
                       htmlFor="login-company-id"
                       className="block text-sm font-medium text-[var(--text-primary)]"
                     >
-                      {m.app.loginCompanyIdLabel}
+                      {locale === "vi" ? "Email công việc hoặc ID công ty" : "Work Email or Company ID"}
                     </label>
                     {hasCompanyId && (
                       <button
@@ -458,16 +534,28 @@ export function App() {
                     onChange={(e) => {
                       setCompanyId(e.target.value);
                       setWasRemembered(false);
+                      setDiscoveryNotice(null);
                     }}
-                    autoComplete="organization"
+                    autoComplete="username"
                     autoCorrect="off"
                     autoCapitalize="none"
                     spellCheck={false}
                     enterKeyHint="go"
-                    placeholder={m.app.loginCompanyIdPlaceholder}
+                    placeholder={
+                      locale === "vi" ? "VD: ten@congty.vn hoặc cty-b" : "e.g. name@company.vn or cty-b"
+                    }
                     className="wm-input h-12 px-4 text-base font-mono"
                   />
-                  {wasRemembered && hasCompanyId && (
+                  {discoveryNotice && (
+                    <p
+                      role="status"
+                      data-testid="email-discovery-notice"
+                      className="mt-2 mb-0 text-xs leading-relaxed text-[var(--sem-amber-text)]"
+                    >
+                      {discoveryNotice}
+                    </p>
+                  )}
+                  {wasRemembered && hasCompanyId && !discoveryNotice && (
                     <p className="mt-2 mb-0 text-xs leading-relaxed text-[var(--text-muted)]">
                       {m.app.loginCompanyIdRemembered}
                     </p>
@@ -476,6 +564,7 @@ export function App() {
 
                 <button
                   type="submit"
+                  disabled={discovering}
                   data-testid="login-platform-btn"
                   className="wm-btn-primary h-12 w-full text-base font-semibold"
                 >
@@ -580,7 +669,7 @@ export function App() {
             >
               <div className="flex items-center gap-2 font-medium text-[var(--text-primary)]">
                 <span className="wm-dot wm-dot-blue" aria-hidden="true" />
-                <span className="truncate">{roleLabel(currentUser.role, locale)}</span>
+                <span className="truncate">{roleLabel(currentUser.persona ?? currentUser.role, locale)}</span>
               </div>
               <div className="mt-1 truncate text-[var(--text-secondary)]">
                 {currentUser.email ?? currentUser.subject}
@@ -685,6 +774,9 @@ export function App() {
         )}
 
         <main className="mx-auto w-full max-w-[1160px] flex-1 px-5 py-7 sm:px-8 lg:px-10 lg:py-9">
+          {activeNav === "launcher" && currentUser && (
+            <WorkspaceLauncherPage locale={locale} currentUser={currentUser} />
+          )}
           {activeNav === "dashboard" && (
             <DashboardPage locale={locale} onNavigate={selectNav} />
           )}

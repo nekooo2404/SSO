@@ -1249,4 +1249,118 @@ describe("Custom Admin Portal", () => {
       expect(screen.getByTestId("delegate-admins-qpos")).toBeEnabled();
     });
   });
+
+  it("App routes corporate email via Email Domain Discovery and renders WorkspaceLauncherPage for EMPLOYEE persona without Global Admin tabs", async () => {
+    const originalLocation = window.location;
+    const assignSpy = vi.fn();
+    Object.defineProperty(window, "location", {
+      configurable: true,
+      value: {
+        ...originalLocation,
+        assign: assignSpy,
+        search: "",
+        hash: ""
+      }
+    });
+
+    try {
+      // 1. Unauthenticated login with corporate email triggers POST /api/v1/auth/discover -> redirects to tenant realm
+      const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.endsWith("/api/v1/auth/me")) {
+          return Promise.resolve(jsonResponse({ error: "UNAUTHORIZED" }, 401));
+        }
+        if (url.endsWith("/api/v1/auth/discover") && init?.method === "POST") {
+          const body = JSON.parse(String(init.body));
+          if (body.email === "alice@corp-x.vn") {
+            return Promise.resolve(
+              jsonResponse({
+                matched: true,
+                tenantSlug: "corp-x",
+                displayName: "Corp X",
+                logoUrl: null,
+                primaryColor: null
+              })
+            );
+          }
+          return Promise.resolve(jsonResponse({ matched: false, tenantSlug: null, displayName: null, logoUrl: null, primaryColor: null }));
+        }
+        return Promise.resolve(jsonResponse([]));
+      });
+      vi.stubGlobal("fetch", fetchMock);
+
+      const user = userEvent.setup();
+      const unauthView = render(<App />);
+      await waitFor(() => expect(screen.getByTestId("login-company-id-input")).toBeInTheDocument());
+
+      // Public email shows helpful prompt without redirecting
+      await user.type(screen.getByTestId("login-company-id-input"), "alice@gmail.com");
+      await user.click(screen.getByTestId("login-platform-btn"));
+      await waitFor(() => expect(screen.getByTestId("email-discovery-notice")).toBeInTheDocument());
+      expect(assignSpy).not.toHaveBeenCalled();
+
+      // Corporate email redirects straight to /oauth2/authorization/corp-x
+      await user.clear(screen.getByTestId("login-company-id-input"));
+      await user.type(screen.getByTestId("login-company-id-input"), "alice@corp-x.vn");
+      await user.click(screen.getByTestId("login-platform-btn"));
+      await waitFor(() => {
+        expect(assignSpy).toHaveBeenCalledWith("/oauth2/authorization/corp-x");
+      });
+      unauthView.unmount();
+
+      // 2. Authenticated EMPLOYEE lands on WorkspaceLauncherPage with 1-click app card and ZERO Global Admin tabs
+      const empFetch = vi.fn().mockImplementation((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith("/api/v1/auth/me")) {
+          return Promise.resolve(
+            jsonResponse({
+              issuer: "https://sso.qtsgroup.vn/realms/corp-x",
+              subject: "emp-sub-1",
+              email: "alice@corp-x.vn",
+              role: null,
+              tenantId: TENANT_ID,
+              authTime: "2026-12-27T00:00:00Z",
+              global: false,
+              persona: "EMPLOYEE",
+              companyOwner: false,
+              tenantSlug: "corp-x",
+              tenantDisplayName: "Corp X",
+              logoUrl: null,
+              primaryColor: null,
+              appAdminProducts: [],
+              entitledApps: [
+                {
+                  productCode: "qsystem",
+                  displayName: "QSystem ERP",
+                  launchUrl: "https://qsystem.is-local.org",
+                  appRole: "EMPLOYEE",
+                  appAdmin: false,
+                  effectiveModules: ["qtask", "qhrm"],
+                  effectiveFeatures: ["qtask.tasks"]
+                }
+              ],
+              accountConsoleUrl: "https://sso.qtsgroup.vn/realms/corp-x/account"
+            })
+          );
+        }
+        return Promise.resolve(jsonResponse([]));
+      });
+      vi.stubGlobal("fetch", empFetch);
+
+      render(<App />);
+      await waitFor(() => expect(screen.getByTestId("workspace-launcher-page")).toBeInTheDocument());
+      expect(screen.getByTestId("launcher-card-qsystem")).toBeInTheDocument();
+      expect(screen.getByTestId("self-service-security-link")).toHaveAttribute(
+        "href",
+        "https://sso.qtsgroup.vn/realms/corp-x/account"
+      );
+      expect(screen.queryByTestId("nav-tenants")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("nav-audit")).not.toBeInTheDocument();
+    } finally {
+      Object.defineProperty(window, "location", {
+        configurable: true,
+        value: originalLocation
+      });
+    }
+  });
 });

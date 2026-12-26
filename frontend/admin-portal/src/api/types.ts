@@ -49,14 +49,49 @@ export interface ApiErrorBody {
   maxAge?: number;
 }
 
+export type SessionPersona =
+  | "GLOBAL_ADMIN"
+  | "SECURITY_APPROVER"
+  | "COMPANY_OWNER"
+  | "TENANT_ADMIN"
+  | "APP_ADMIN"
+  | "EMPLOYEE";
+
+export interface LauncherAppItem {
+  productCode: string;
+  displayName: string;
+  launchUrl: string | null;
+  appRole: string;
+  appAdmin: boolean;
+  effectiveModules: string[];
+  effectiveFeatures: string[];
+}
+
+export interface EmailDiscoveryResult {
+  matched: boolean;
+  tenantSlug: string | null;
+  displayName: string | null;
+  logoUrl: string | null;
+  primaryColor: string | null;
+}
+
 export interface AdminMeResponse {
   issuer: string;
   subject: string;
   email: string | null;
-  role: AdminRole;
+  role: AdminRole | null;
   tenantId: string | null;
   authTime: string | null;
   global: boolean;
+  persona?: SessionPersona;
+  companyOwner?: boolean;
+  tenantSlug?: string | null;
+  tenantDisplayName?: string | null;
+  logoUrl?: string | null;
+  primaryColor?: string | null;
+  appAdminProducts?: string[];
+  entitledApps?: LauncherAppItem[];
+  accountConsoleUrl?: string | null;
 }
 
 export interface DashboardSummaryResponse {
@@ -502,6 +537,47 @@ export interface EmployeeGovernanceView {
   grants: UserEffectiveGrantView[];
 }
 
+export interface CommercialProfileSummary {
+  commercialStatus: "ACTIVE" | "GRACE_PERIOD" | "READ_ONLY";
+  seatLimit: number | null;
+  activeSeats: number;
+  seatWarning: boolean;
+  expiresAt: string | null;
+  gracePeriodDays: number;
+  graceEndsAt: string | null;
+  allowedEmailDomains: string[];
+  logoUrl: string | null;
+  primaryColor: string | null;
+}
+
+export interface UpdateCommercialProfileRequest {
+  seatLimit: number | null;
+  expiresAt: string | null;
+  gracePeriodDays: number;
+  allowedEmailDomains: string[];
+  logoUrl: string | null;
+  primaryColor: string | null;
+}
+
+export interface AccessRequestView {
+  id: string;
+  tenantId: string;
+  tenantSlug: string;
+  requestScope: "USER_FEATURE_ACCESS" | "TENANT_PACKAGE_UPGRADE";
+  requesterIdentityId: string | null;
+  requesterEmail: string;
+  requesterName: string | null;
+  productCode: string;
+  moduleCode: string | null;
+  featureCode: string | null;
+  reason: string | null;
+  status: "PENDING" | "APPROVED" | "REJECTED";
+  decidedBySub: string | null;
+  decisionNote: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface TenantGovernanceOverview {
   tenantId: string;
   tenantSlug: string;
@@ -509,6 +585,7 @@ export interface TenantGovernanceOverview {
   governanceMode: GovernanceMode;
   activeProductCount: number;
   canDelegateAppAdmins: boolean;
+  commercial?: CommercialProfileSummary;
   companyOwner: CompanyOwnerSummary | null;
   entitlements: TenantProductEntitlementView[];
   employees: EmployeeGovernanceView[];

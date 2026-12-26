@@ -88,6 +88,9 @@ class TenantEntitlementGovernanceTest {
     private TenantHrmConfigRepository tenantHrmConfigRepository;
 
     @Autowired
+    private AccessRequestRepository accessRequestRepository;
+
+    @Autowired
     private OutboxEventRepository outboxEventRepository;
 
     @MockitoBean
@@ -145,6 +148,7 @@ class TenantEntitlementGovernanceTest {
 
     @AfterEach
     void tearDown() {
+        accessRequestRepository.deleteAll();
         userAppGrantRepository.deleteAll();
         tenantAppAdminRepository.deleteAll();
         tenantEntitlementRepository.deleteAll();
@@ -347,6 +351,143 @@ class TenantEntitlementGovernanceTest {
                 .anyMatch(e -> "TENANT_ENTITLEMENT_UPDATED".equals(e.getEventType()))
                 .anyMatch(e -> "APP_ADMIN_UPDATED".equals(e.getEventType()))
                 .anyMatch(e -> "USER_ACCESS_UPDATED".equals(e.getEventType()));
+    }
+
+    @Test
+    void wave1CommercialGuardrails_emailDiscovery_accessRequests_andEndUserSessionContext() throws Exception {
+        // 1. Global Admin sets commercial profile: seatLimit=2, allowedEmailDomains=['corp-x.vn'], expiresAt in grace period
+        String commercialBody = objectMapper.writeValueAsString(Map.of(
+                "seatLimit", 2,
+                "expiresAt", Instant.now().minusSeconds(3600).toString(),
+                "gracePeriodDays", 7,
+                "allowedEmailDomains", List.of("corp-x.vn"),
+                "logoUrl", "https://corp-x.vn/logo.png",
+                "primaryColor", "#0f766e"
+        ));
+        mockMvc.perform(put("/api/v1/admin/entitlements/tenants/" + tenant.getId() + "/commercial")
+                        .with(jwt().jwt(j -> j.issuer(PLATFORM_ISS).subject(globalSub)))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(commercialBody))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.commercial.commercialStatus").value("GRACE_PERIOD"))
+                .andExpect(jsonPath("$.commercial.seatLimit").value(2))
+                .andExpect(jsonPath("$.commercial.allowedEmailDomains[0]").value("corp-x.vn"))
+                .andExpect(jsonPath("$.commercial.logoUrl").value("https://corp-x.vn/logo.png"));
+
+        // 2. Email Domain Discovery routes corporate email cleanly and hides public domains
+        mockMvc.perform(post("/api/v1/auth/discover")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("email", "alice@corp-x.vn"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.matched").value(true))
+                .andExpect(jsonPath("$.tenantSlug").value(tenant.getSlug()))
+                .andExpect(jsonPath("$.logoUrl").value("https://corp-x.vn/logo.png"));
+
+        mockMvc.perform(post("/api/v1/auth/discover")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("email", "alice@gmail.com"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.matched").value(false));
+
+        // 3. Provision Company Owner (seat 1/2) with qsystem (qhrm + qtask)
+        String ownerRes = mockMvc.perform(post("/api/v1/admin/entitlements/tenants/" + tenant.getId() + "/owner")
+                        .with(jwt().jwt(j -> j.issuer(PLATFORM_ISS).subject(globalSub)))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "employeeCode", "OWN-1",
+                                "email", "owner@corp-x.vn",
+                                "firstName", "Boss",
+                                "lastName", "CorpX",
+                                "initialEntitlements", List.of(Map.of(
+                                        "productCode", "qsystem",
+                                        "enabled", true,
+                                        "enabledModules", List.of("qhrm", "qtask"),
+                                        "enabledFeatures", List.of("qhrm.directory", "qtask.tasks")
+                                ))
+                        ))))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        JsonNode ownerNode = objectMapper.readTree(ownerRes).path("companyOwner");
+        String ownerIss = ownerNode.path("issuer").asText();
+        String ownerSub = ownerNode.path("subject").asText();
+
+        // 4. Reject disallowed email domain (403)
+        mockMvc.perform(post("/api/v1/admin/entitlements/tenants/" + tenant.getId() + "/employees")
+                        .with(jwt().jwt(j -> j.issuer(ownerIss).subject(ownerSub)))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "employeeCode", "EMP-BAD",
+                                "email", "outsider@gmail.com",
+                                "firstName", "Out",
+                                "lastName", "Sider"
+                        ))))
+                .andExpect(status().isForbidden());
+
+        // 5. Add employee 2 (seat 2/2 succeeds)
+        String emp2Res = mockMvc.perform(post("/api/v1/admin/entitlements/tenants/" + tenant.getId() + "/employees")
+                        .with(jwt().jwt(j -> j.issuer(ownerIss).subject(ownerSub)))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "employeeCode", "EMP-2",
+                                "email", "emp2@corp-x.vn",
+                                "firstName", "Staff",
+                                "lastName", "Two"
+                        ))))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        JsonNode emp2Node = objectMapper.readTree(emp2Res);
+        String emp2Iss = emp2Node.path("issuer").asText();
+        String emp2Sub = emp2Node.path("subject").asText();
+
+        // 6. Add employee 3 exceeds seatLimit=2 -> 403 SEAT_LIMIT_REACHED
+        mockMvc.perform(post("/api/v1/admin/entitlements/tenants/" + tenant.getId() + "/employees")
+                        .with(jwt().jwt(j -> j.issuer(ownerIss).subject(ownerSub)))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "employeeCode", "EMP-3",
+                                "email", "emp3@corp-x.vn",
+                                "firstName", "Staff",
+                                "lastName", "Three"
+                        ))))
+                .andExpect(status().isForbidden());
+
+        // 7. Regular employee (no admin_bindings) can call GET /api/v1/auth/me -> SessionContext persona=EMPLOYEE!
+        mockMvc.perform(get("/api/v1/auth/me")
+                        .with(jwt().jwt(j -> j.issuer(emp2Iss).subject(emp2Sub))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.persona").value("EMPLOYEE"))
+                .andExpect(jsonPath("$.tenantSlug").value(tenant.getSlug()))
+                .andExpect(jsonPath("$.accountConsoleUrl").isNotEmpty());
+
+        // 8. Employee submits Guided Access Request for qtask.tasks (already bought by company) -> routed to Owner
+        String reqRes = mockMvc.perform(post("/api/v1/workspace/access-requests")
+                        .with(jwt().jwt(j -> j.issuer(emp2Iss).subject(emp2Sub)))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "productCode", "qsystem",
+                                "moduleCode", "qtask",
+                                "featureCode", "qtask.tasks",
+                                "reason", "Need task board for sprint"
+                        ))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.requestScope").value("USER_FEATURE_ACCESS"))
+                .andExpect(jsonPath("$.status").value("PENDING"))
+                .andReturn().getResponse().getContentAsString();
+        String reqId = objectMapper.readTree(reqRes).path("id").asText();
+
+        // 9. Company Owner approves in 1 click -> employee immediately receives qtask.tasks in SessionContext!
+        mockMvc.perform(post("/api/v1/admin/entitlements/access-requests/" + reqId + "/decide")
+                        .with(jwt().jwt(j -> j.issuer(ownerIss).subject(ownerSub)))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("approve", true, "decisionNote", "Approved"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("APPROVED"));
+
+        mockMvc.perform(get("/api/v1/auth/me")
+                        .with(jwt().jwt(j -> j.issuer(emp2Iss).subject(emp2Sub))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.entitledApps[0].productCode").value("qsystem"))
+                .andExpect(jsonPath("$.entitledApps[0].effectiveFeatures[0]").value("qtask.tasks"));
     }
 
     private String hmacSha256(String body, String secret) throws Exception {

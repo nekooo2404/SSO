@@ -1,16 +1,23 @@
 package vn.company.sso.management.governance;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
+import vn.company.sso.management.entitlement.EntitlementDtos.AccessRequestView;
+import vn.company.sso.management.entitlement.EntitlementDtos.SubmitAccessRequestCmd;
+import vn.company.sso.management.entitlement.TenantEntitlementService;
 import vn.company.sso.management.security.AdminPrincipal;
 import vn.company.sso.management.security.AdminPrincipalResolver;
 import vn.company.sso.management.security.AdminRole;
+import vn.company.sso.management.security.SessionContextService;
 import vn.company.sso.management.tenant.TenantRepository;
 import vn.company.sso.management.tenant.TenantStatus;
 
@@ -24,15 +31,21 @@ public class ApprovalController {
     private final ApprovalService approvalService;
     private final AdminPrincipalResolver adminPrincipalResolver;
     private final TenantRepository tenantRepository;
+    private final SessionContextService sessionContextService;
+    private final TenantEntitlementService entitlementService;
 
     public ApprovalController(
             ApprovalService approvalService,
             AdminPrincipalResolver adminPrincipalResolver,
-            TenantRepository tenantRepository
+            TenantRepository tenantRepository,
+            SessionContextService sessionContextService,
+            TenantEntitlementService entitlementService
     ) {
         this.approvalService = approvalService;
         this.adminPrincipalResolver = adminPrincipalResolver;
         this.tenantRepository = tenantRepository;
+        this.sessionContextService = sessionContextService;
+        this.entitlementService = entitlementService;
     }
 
     @GetMapping("/api/v1/auth/tenants")
@@ -42,18 +55,37 @@ public class ApprovalController {
                 .toList();
     }
 
+    @PostMapping("/api/v1/auth/discover")
+    public SessionContextService.EmailDiscoveryResult discoverTenantByEmail(
+            @Valid @RequestBody EmailDiscoveryRequest body
+    ) {
+        return sessionContextService.discoverByEmail(body.email());
+    }
+
     @GetMapping("/api/v1/auth/me")
-    public AdminMeResponse me(Authentication authentication) {
-        AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
-        return new AdminMeResponse(
-                principal.issuer(),
-                principal.subject(),
-                principal.email(),
-                principal.role(),
-                principal.tenantId(),
-                principal.authTime(),
-                principal.isGlobal()
-        );
+    public SessionContextService.SessionContextResponse me(Authentication authentication) {
+        return sessionContextService.resolveSession(authentication);
+    }
+
+    @PostMapping("/api/v1/workspace/access-requests")
+    public ResponseEntity<AccessRequestView> submitWorkspaceAccessRequest(
+            @Valid @RequestBody WorkspaceAccessRequestBody body,
+            Authentication authentication
+    ) {
+        SessionContextService.SessionContextResponse session = sessionContextService.resolveSession(authentication);
+        if (session.tenantSlug() == null) {
+            throw new IllegalArgumentException("Workspace access requests require an enterprise session");
+        }
+        AccessRequestView created = entitlementService.submitSiloAccessRequest(new SubmitAccessRequestCmd(
+                session.tenantSlug(),
+                session.email() != null ? session.email() : session.subject(),
+                session.email(),
+                body.productCode(),
+                body.moduleCode(),
+                body.featureCode(),
+                body.reason()
+        ));
+        return ResponseEntity.status(HttpStatus.CREATED).body(created);
     }
 
     @GetMapping("/api/v1/admin/approvals")
@@ -88,6 +120,19 @@ public class ApprovalController {
 
     public record ApprovalDecisionRequest(
             @NotNull Long expectedVersion,
+            String reason
+    ) {
+    }
+
+    public record EmailDiscoveryRequest(
+            @NotBlank String email
+    ) {
+    }
+
+    public record WorkspaceAccessRequestBody(
+            @NotBlank String productCode,
+            String moduleCode,
+            String featureCode,
             String reason
     ) {
     }

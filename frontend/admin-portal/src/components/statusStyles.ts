@@ -124,28 +124,41 @@ export function statusLabel(status: string, locale: Locale): string {
   return dict[key] ?? status;
 }
 
-export function roleLabel(role: string, locale: Locale): string {
+export function roleLabel(role: string | null | undefined, locale: Locale): string {
+  const key = role ?? "EMPLOYEE";
   if (locale === "vi") {
-    switch (role) {
+    switch (key) {
       case "GLOBAL_ADMIN":
         return "Quản trị toàn hệ thống";
       case "SECURITY_APPROVER":
         return "Người phê duyệt";
+      case "COMPANY_OWNER":
+        return "Chủ doanh nghiệp";
       case "TENANT_ADMIN":
         return "Quản trị đơn vị";
+      case "APP_ADMIN":
+        return "Admin phần mềm";
+      case "EMPLOYEE":
+        return "Nhân sự";
       default:
-        return role;
+        return key;
     }
   }
-  switch (role) {
+  switch (key) {
     case "GLOBAL_ADMIN":
       return "System Admin";
     case "SECURITY_APPROVER":
       return "Security Approver";
+    case "COMPANY_OWNER":
+      return "Company Owner";
     case "TENANT_ADMIN":
       return "Unit Admin";
+    case "APP_ADMIN":
+      return "App Admin";
+    case "EMPLOYEE":
+      return "Employee";
     default:
-      return role;
+      return key;
   }
 }
 

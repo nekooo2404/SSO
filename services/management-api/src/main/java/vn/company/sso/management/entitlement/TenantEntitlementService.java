@@ -12,18 +12,23 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.StringUtils;
 import vn.company.sso.management.audit.AuditRecordCmd;
 import vn.company.sso.management.audit.AuditService;
+import vn.company.sso.management.entitlement.EntitlementDtos.AccessRequestView;
 import vn.company.sso.management.entitlement.EntitlementDtos.AppAdminAssignment;
 import vn.company.sso.management.entitlement.EntitlementDtos.CatalogFeature;
 import vn.company.sso.management.entitlement.EntitlementDtos.CatalogModule;
+import vn.company.sso.management.entitlement.EntitlementDtos.CommercialProfileSummary;
 import vn.company.sso.management.entitlement.EntitlementDtos.CompanyOwnerSummary;
 import vn.company.sso.management.entitlement.EntitlementDtos.CreateCoreHrmEmployeeRequest;
+import vn.company.sso.management.entitlement.EntitlementDtos.DecideAccessRequestBody;
 import vn.company.sso.management.entitlement.EntitlementDtos.EmployeeGovernanceView;
 import vn.company.sso.management.entitlement.EntitlementDtos.ProductCatalogResponse;
 import vn.company.sso.management.entitlement.EntitlementDtos.ProvisionCompanyOwnerRequest;
 import vn.company.sso.management.entitlement.EntitlementDtos.SiloEntitlementSnapshotResponse;
 import vn.company.sso.management.entitlement.EntitlementDtos.SiloUserEntitlementItem;
+import vn.company.sso.management.entitlement.EntitlementDtos.SubmitAccessRequestCmd;
 import vn.company.sso.management.entitlement.EntitlementDtos.TenantGovernanceOverview;
 import vn.company.sso.management.entitlement.EntitlementDtos.TenantProductEntitlementView;
+import vn.company.sso.management.entitlement.EntitlementDtos.UpdateCommercialProfileRequest;
 import vn.company.sso.management.entitlement.EntitlementDtos.UpdateCoreHrmEmployeeRequest;
 import vn.company.sso.management.entitlement.EntitlementDtos.UpsertProductCatalogRequest;
 import vn.company.sso.management.entitlement.EntitlementDtos.UpsertTenantEntitlementRequest;
@@ -32,13 +37,11 @@ import vn.company.sso.management.entitlement.EntitlementDtos.UserEffectiveGrantV
 import vn.company.sso.management.exception.ConflictException;
 import vn.company.sso.management.exception.ForbiddenException;
 import vn.company.sso.management.exception.NotFoundException;
-import vn.company.sso.management.identity.HrmSyncService;
+import vn.company.sso.management.identity.IdentityLifecycle;
 import vn.company.sso.management.identity.IdentityRecordEntity;
 import vn.company.sso.management.identity.IdentityRecordRepository;
 import vn.company.sso.management.identity.IdentitySource;
 import vn.company.sso.management.identity.IdentityStatus;
-import vn.company.sso.management.keycloak.KeycloakAdminGateway;
-import vn.company.sso.management.keycloak.KeycloakUserRequest;
 import vn.company.sso.management.outbox.OutboxService;
 import vn.company.sso.management.security.AdminBindingEntity;
 import vn.company.sso.management.security.AdminBindingRepository;
@@ -74,11 +77,12 @@ public class TenantEntitlementService {
     private final TenantEntitlementRepository tenantEntitlementRepository;
     private final TenantAppAdminRepository tenantAppAdminRepository;
     private final UserAppGrantRepository userAppGrantRepository;
+    private final AccessRequestRepository accessRequestRepository;
     private final TenantRepository tenantRepository;
     private final IdentityRecordRepository identityRecordRepository;
     private final AdminBindingRepository adminBindingRepository;
     private final AdminPrincipalResolver adminPrincipalResolver;
-    private final KeycloakAdminGateway keycloakAdminGateway;
+    private final IdentityLifecycle identityLifecycle;
     private final OutboxService outboxService;
     private final AuditService auditService;
     private final ObjectMapper objectMapper;
@@ -89,11 +93,12 @@ public class TenantEntitlementService {
             TenantEntitlementRepository tenantEntitlementRepository,
             TenantAppAdminRepository tenantAppAdminRepository,
             UserAppGrantRepository userAppGrantRepository,
+            AccessRequestRepository accessRequestRepository,
             TenantRepository tenantRepository,
             IdentityRecordRepository identityRecordRepository,
             AdminBindingRepository adminBindingRepository,
             AdminPrincipalResolver adminPrincipalResolver,
-            KeycloakAdminGateway keycloakAdminGateway,
+            IdentityLifecycle identityLifecycle,
             OutboxService outboxService,
             AuditService auditService,
             ObjectMapper objectMapper,
@@ -103,11 +108,12 @@ public class TenantEntitlementService {
         this.tenantEntitlementRepository = Objects.requireNonNull(tenantEntitlementRepository);
         this.tenantAppAdminRepository = Objects.requireNonNull(tenantAppAdminRepository);
         this.userAppGrantRepository = Objects.requireNonNull(userAppGrantRepository);
+        this.accessRequestRepository = Objects.requireNonNull(accessRequestRepository);
         this.tenantRepository = Objects.requireNonNull(tenantRepository);
         this.identityRecordRepository = Objects.requireNonNull(identityRecordRepository);
         this.adminBindingRepository = Objects.requireNonNull(adminBindingRepository);
         this.adminPrincipalResolver = Objects.requireNonNull(adminPrincipalResolver);
-        this.keycloakAdminGateway = Objects.requireNonNull(keycloakAdminGateway);
+        this.identityLifecycle = Objects.requireNonNull(identityLifecycle);
         this.outboxService = Objects.requireNonNull(outboxService);
         this.auditService = Objects.requireNonNull(auditService);
         this.objectMapper = Objects.requireNonNull(objectMapper);
@@ -189,66 +195,26 @@ public class TenantEntitlementService {
         TenantEntity tenant = loadActiveTenant(tenantId);
 
         String employeeCode = req.employeeCode().trim();
-        String email = req.email().trim().toLowerCase(Locale.ROOT);
-        String firstName = req.firstName().trim();
-        String lastName = req.lastName().trim();
-        String fullName = HrmSyncService.composeFullName(firstName, lastName, employeeCode);
-
         Optional<IdentityRecordEntity> existingIdentity =
                 identityRecordRepository.findByTenantIdAndEmployeeCode(tenantId, employeeCode);
 
-        final String subject;
-        final boolean createdNewKeycloakUser;
-        if (existingIdentity.isPresent()) {
-            subject = existingIdentity.get().getSubject();
-            createdNewKeycloakUser = false;
-        } else {
-            subject = keycloakAdminGateway.createUser(
-                    tenant.getSlug(),
-                    new KeycloakUserRequest(
-                            employeeCode,
-                            email,
-                            firstName,
-                            lastName,
-                            true,
-                            HrmSyncService.ONBOARDING_REQUIRED_ACTIONS
-                    )
-            );
-            createdNewKeycloakUser = true;
-            try {
-                keycloakAdminGateway.sendExecuteActionsEmail(
-                        tenant.getSlug(),
-                        subject,
-                        HrmSyncService.ONBOARDING_REQUIRED_ACTIONS
-                );
-            } catch (RuntimeException ex) {
-                log.warn("Failed to send onboarding email for Company Owner tenant={} sub={}: {}",
-                        tenant.getSlug(), subject, ex.getMessage());
-            }
-        }
+        IdentityRecordEntity ownerIdentity = existingIdentity.orElseGet(() -> identityLifecycle.provision(
+                new IdentityLifecycle.ProvisionCmd(
+                        actor,
+                        tenant,
+                        employeeCode,
+                        req.email(),
+                        req.firstName(),
+                        req.lastName(),
+                        IdentitySource.LOCAL,
+                        true,
+                        "COMPANY_OWNER_PROVISION",
+                        "company_owner_provisioned"
+                )
+        ));
 
         transactionTemplate.executeWithoutResult(tx -> {
             Instant now = Instant.now();
-            IdentityRecordEntity ownerIdentity = existingIdentity.orElseGet(() -> {
-                IdentityRecordEntity created = new IdentityRecordEntity(
-                        UUID.randomUUID(),
-                        tenant.getId(),
-                        employeeCode,
-                        tenant.getIssuerUrl(),
-                        subject,
-                        email,
-                        fullName,
-                        IdentitySource.LOCAL,
-                        1L,
-                        IdentityStatus.ACTIVE,
-                        false,
-                        now,
-                        now
-                );
-                return identityRecordRepository.saveAndFlush(created);
-            });
-
-            // Demote prior companyOwner flag so there is one clear primary Company Owner per tenant
             List<AdminBindingEntity> existingBindings = adminBindingRepository.findByTenantIdAndActiveTrue(tenant.getId());
             for (AdminBindingEntity existing : existingBindings) {
                 if (existing.isCompanyOwner() && !Objects.equals(existing.getSubject(), ownerIdentity.getSubject())) {
@@ -272,30 +238,6 @@ public class TenantEntitlementService {
             ownerBinding.setCompanyOwner(true);
             ownerBinding.setActive(true);
             adminBindingRepository.saveAndFlush(ownerBinding);
-
-            if (createdNewKeycloakUser) {
-                Map<String, Object> payload = new LinkedHashMap<>();
-                payload.put("identityId", ownerIdentity.getId().toString());
-                payload.put("tenantId", tenant.getId().toString());
-                payload.put("tenantSlug", tenant.getSlug());
-                payload.put("employeeCode", ownerIdentity.getEmployeeCode());
-                payload.put("issuer", ownerIdentity.getIssuer());
-                payload.put("subject", ownerIdentity.getSubject());
-                payload.put("email", ownerIdentity.getEmail());
-                payload.put("fullName", ownerIdentity.getFullName());
-                payload.put("companyOwner", true);
-                payload.put("reason", "company_owner_provisioned");
-
-                outboxService.enqueueEvent(
-                        tenant.getId(),
-                        tenant.getSlug(),
-                        ownerIdentity.getIssuer(),
-                        ownerIdentity.getSubject(),
-                        "USER_CREATED",
-                        1L,
-                        payload
-                );
-            }
         });
 
         if (req.initialEntitlements() != null) {
@@ -305,9 +247,6 @@ public class TenantEntitlementService {
                 }
             }
         }
-
-        recordAudit(actor, tenantId, "COMPANY_OWNER_PROVISION", "TENANT", tenantId.toString(), "SUCCESS",
-                Map.of("employeeCode", employeeCode, "email", email, "subject", subject));
 
         return getTenantOverview(actor, tenantId);
     }
@@ -526,16 +465,6 @@ public class TenantEntitlementService {
         requireOwnerOrGlobalAdmin(actor, tenantId, "CORE_HRM_EMPLOYEE_CREATE");
         TenantEntity tenant = loadActiveTenant(tenantId);
 
-        String employeeCode = req.employeeCode().trim();
-        String email = req.email().trim().toLowerCase(Locale.ROOT);
-        String firstName = req.firstName().trim();
-        String lastName = req.lastName().trim();
-        String fullName = HrmSyncService.composeFullName(firstName, lastName, employeeCode);
-
-        if (identityRecordRepository.existsByTenantIdAndEmployeeCode(tenantId, employeeCode)) {
-            throw new ConflictException("Employee already exists with employeeCode=" + employeeCode);
-        }
-
         // Pre-validate initial grants against Tenant Entitlement Ceiling BEFORE calling Keycloak
         if (req.initialGrants() != null) {
             for (UpsertUserGrantRequest grantReq : req.initialGrants()) {
@@ -545,71 +474,18 @@ public class TenantEntitlementService {
             }
         }
 
-        String subject = keycloakAdminGateway.createUser(
-                tenant.getSlug(),
-                new KeycloakUserRequest(
-                        employeeCode,
-                        email,
-                        firstName,
-                        lastName,
-                        true,
-                        HrmSyncService.ONBOARDING_REQUIRED_ACTIONS
-                )
-        );
-
-        try {
-            keycloakAdminGateway.sendExecuteActionsEmail(
-                    tenant.getSlug(),
-                    subject,
-                    HrmSyncService.ONBOARDING_REQUIRED_ACTIONS
-            );
-        } catch (RuntimeException ex) {
-            log.warn("Failed to send onboarding email for Core HRM employee tenant={} employeeCode={}: {}",
-                    tenant.getSlug(), employeeCode, ex.getMessage());
-        }
-
-        IdentityRecordEntity saved = Objects.requireNonNull(transactionTemplate.execute(tx -> {
-            Instant now = Instant.now();
-            IdentityRecordEntity created = new IdentityRecordEntity(
-                    UUID.randomUUID(),
-                    tenant.getId(),
-                    employeeCode,
-                    tenant.getIssuerUrl(),
-                    subject,
-                    email,
-                    fullName,
-                    IdentitySource.LOCAL,
-                    1L,
-                    IdentityStatus.ACTIVE,
-                    false,
-                    now,
-                    now
-            );
-            created = identityRecordRepository.saveAndFlush(created);
-
-            Map<String, Object> payload = new LinkedHashMap<>();
-            payload.put("identityId", created.getId().toString());
-            payload.put("tenantId", tenant.getId().toString());
-            payload.put("tenantSlug", tenant.getSlug());
-            payload.put("employeeCode", created.getEmployeeCode());
-            payload.put("issuer", created.getIssuer());
-            payload.put("subject", created.getSubject());
-            payload.put("email", created.getEmail());
-            payload.put("fullName", created.getFullName());
-            payload.put("identitySource", IdentitySource.LOCAL.name());
-            payload.put("reason", "core_hrm_employee_created");
-
-            outboxService.enqueueEvent(
-                    tenant.getId(),
-                    tenant.getSlug(),
-                    created.getIssuer(),
-                    created.getSubject(),
-                    "USER_CREATED",
-                    1L,
-                    payload
-            );
-            return created;
-        }));
+        IdentityRecordEntity saved = identityLifecycle.provision(new IdentityLifecycle.ProvisionCmd(
+                actor,
+                tenant,
+                req.employeeCode(),
+                req.email(),
+                req.firstName(),
+                req.lastName(),
+                IdentitySource.LOCAL,
+                false,
+                "CORE_HRM_EMPLOYEE_CREATE",
+                "core_hrm_employee_created"
+        ));
 
         if (req.initialGrants() != null) {
             for (UpsertUserGrantRequest grantReq : req.initialGrants()) {
@@ -618,9 +494,6 @@ public class TenantEntitlementService {
                 }
             }
         }
-
-        recordAudit(actor, tenantId, "CORE_HRM_EMPLOYEE_CREATE", "IDENTITY", saved.getId().toString(), "SUCCESS",
-                Map.of("employeeCode", employeeCode, "email", email, "subject", subject));
 
         return getTenantOverview(actor, tenantId).employees().stream()
                 .filter(e -> e.identityId().equals(saved.getId()))
@@ -636,80 +509,18 @@ public class TenantEntitlementService {
     ) {
         requireOwnerOrGlobalAdmin(actor, tenantId, "CORE_HRM_EMPLOYEE_UPDATE");
         TenantEntity tenant = loadActiveTenant(tenantId);
-        IdentityRecordEntity user = identityRecordRepository.findById(identityId)
-                .orElseThrow(() -> new NotFoundException("Identity not found: " + identityId));
-        if (!Objects.equals(user.getTenantId(), tenantId)) {
-            throw new ForbiddenException("Cross-tenant identity access denied");
-        }
-        if (user.getStatus() == IdentityStatus.DELETED) {
-            throw new ConflictException("Cannot update a DELETED employee");
-        }
 
-        String updatedEmail = StringUtils.hasText(req.email())
-                ? req.email().trim().toLowerCase(Locale.ROOT)
-                : user.getEmail();
-        String firstName = StringUtils.hasText(req.firstName())
-                ? req.firstName().trim()
-                : HrmSyncService.firstPart(user.getFullName());
-        String lastName = StringUtils.hasText(req.lastName())
-                ? req.lastName().trim()
-                : HrmSyncService.lastPart(user.getFullName());
-        String updatedFullName = (StringUtils.hasText(req.firstName()) || StringUtils.hasText(req.lastName()))
-                ? HrmSyncService.composeFullName(firstName, lastName, user.getFullName())
-                : user.getFullName();
-
-        keycloakAdminGateway.updateUser(
-                tenant.getSlug(),
-                user.getSubject(),
-                new KeycloakUserRequest(
-                        user.getEmployeeCode(),
-                        updatedEmail,
-                        firstName,
-                        lastName,
-                        user.getStatus() == IdentityStatus.ACTIVE,
-                        null
-                )
-        );
-
-        transactionTemplate.executeWithoutResult(tx -> {
-            IdentityRecordEntity managed = identityRecordRepository.findById(identityId)
-                    .orElseThrow(() -> new NotFoundException("Identity not found: " + identityId));
-            managed.setEmail(updatedEmail);
-            managed.setFullName(updatedFullName);
-            managed.setUpdatedAt(Instant.now());
-            managed = identityRecordRepository.saveAndFlush(managed);
-
-            Map<String, Object> payload = new LinkedHashMap<>();
-            payload.put("identityId", managed.getId().toString());
-            payload.put("tenantId", tenant.getId().toString());
-            payload.put("tenantSlug", tenant.getSlug());
-            payload.put("employeeCode", managed.getEmployeeCode());
-            payload.put("issuer", managed.getIssuer());
-            payload.put("subject", managed.getSubject());
-            payload.put("email", managed.getEmail());
-            payload.put("fullName", managed.getFullName());
-            payload.put("reason", "core_hrm_employee_updated");
-
-            long floorVersion = Math.max(
-                    managed.getSourceVersion(),
-                    managed.getVersion() != null ? managed.getVersion() : 0L
-            );
-            long eventVersion = outboxService.nextEventVersionForSubject(
-                    managed.getIssuer(), managed.getSubject(), floorVersion
-            );
-            outboxService.enqueueEvent(
-                    tenant.getId(),
-                    tenant.getSlug(),
-                    managed.getIssuer(),
-                    managed.getSubject(),
-                    "USER_UPDATED",
-                    eventVersion,
-                    payload
-            );
-        });
-
-        recordAudit(actor, tenantId, "CORE_HRM_EMPLOYEE_UPDATE", "IDENTITY", identityId.toString(), "SUCCESS",
-                Map.of("employeeCode", user.getEmployeeCode(), "email", updatedEmail, "fullName", updatedFullName));
+        identityLifecycle.updateProfile(new IdentityLifecycle.UpdateProfileCmd(
+                actor,
+                tenant,
+                identityId,
+                req.email(),
+                req.firstName(),
+                req.lastName(),
+                null,
+                "CORE_HRM_EMPLOYEE_UPDATE",
+                "core_hrm_employee_updated"
+        ));
 
         return getTenantOverview(actor, tenantId).employees().stream()
                 .filter(e -> e.identityId().equals(identityId))
@@ -969,9 +780,289 @@ public class TenantEntitlementService {
                 mode,
                 enabledCodes.size(),
                 mode == GovernanceMode.MULTI_APP_DELEGATED,
+                buildCommercialSummary(tenant, identities),
                 ownerSummary,
                 entitlementViews,
                 employeeViews
+        );
+    }
+
+    // -------------------------------------------------------------------------
+    // 9. Commercial Guardrails & White-Label Profile
+    // -------------------------------------------------------------------------
+
+    @Transactional
+    public TenantGovernanceOverview updateCommercialProfile(
+            AdminPrincipal actor,
+            UUID tenantId,
+            UpdateCommercialProfileRequest req
+    ) {
+        requireGlobalAdmin(actor, tenantId, "TENANT_COMMERCIAL_UPDATE");
+        TenantEntity tenant = loadActiveTenant(tenantId);
+
+        if (req.seatLimit() != null && req.seatLimit() < 1) {
+            throw new IllegalArgumentException("seatLimit must be >= 1 when specified");
+        }
+        tenant.setSeatLimit(req.seatLimit());
+        tenant.setExpiresAt(req.expiresAt());
+        if (req.gracePeriodDays() != null) {
+            if (req.gracePeriodDays() < 1 || req.gracePeriodDays() > 90) {
+                throw new IllegalArgumentException("gracePeriodDays must be between 1 and 90");
+            }
+            tenant.setGracePeriodDays(req.gracePeriodDays());
+        }
+        if (req.allowedEmailDomains() != null) {
+            List<String> normalizedDomains = req.allowedEmailDomains().stream()
+                    .filter(StringUtils::hasText)
+                    .map(d -> d.trim().toLowerCase(Locale.ROOT).replaceFirst("^@", ""))
+                    .distinct()
+                    .toList();
+            tenant.setAllowedEmailDomains(normalizedDomains.isEmpty() ? null : writeJson(normalizedDomains));
+        }
+        tenant.setLogoUrl(StringUtils.hasText(req.logoUrl()) ? req.logoUrl().trim() : null);
+        tenant.setPrimaryColor(StringUtils.hasText(req.primaryColor()) ? req.primaryColor().trim() : null);
+        tenant.setUpdatedAt(Instant.now());
+        tenant = tenantRepository.saveAndFlush(tenant);
+
+        // Push updated commercial & branding snapshot to all active products of this tenant
+        List<TenantEntitlementEntity> activeEnts =
+                tenantEntitlementRepository.findByTenantIdAndEnabledTrueOrderByProductCodeAsc(tenantId);
+        for (TenantEntitlementEntity ent : activeEnts) {
+            enqueueSiloSnapshotEvent(tenant, ent.getProductCode(), "TENANT_ENTITLEMENT_UPDATED", null);
+        }
+
+        recordAudit(actor, tenantId, "TENANT_COMMERCIAL_UPDATE", "TENANT", tenantId.toString(), "SUCCESS",
+                Map.of(
+                        "seatLimit", req.seatLimit() != null ? req.seatLimit() : "unlimited",
+                        "expiresAt", req.expiresAt() != null ? req.expiresAt().toString() : "none",
+                        "gracePeriodDays", tenant.getGracePeriodDays()
+                ));
+        return buildTenantOverview(tenant);
+    }
+
+    public CommercialProfileSummary buildCommercialSummary(
+            TenantEntity tenant,
+            List<IdentityRecordEntity> identities
+    ) {
+        long activeSeats = identities.stream().filter(i -> i.getStatus() == IdentityStatus.ACTIVE).count();
+        Integer seatLimit = tenant.getSeatLimit();
+        boolean seatWarning = seatLimit != null && seatLimit > 0 && (activeSeats * 100L) >= (seatLimit * 85L);
+
+        Instant now = Instant.now();
+        Instant expiresAt = tenant.getExpiresAt();
+        int graceDays = tenant.getGracePeriodDays() > 0 ? tenant.getGracePeriodDays() : 7;
+        Instant graceEndsAt = expiresAt != null ? expiresAt.plusSeconds((long) graceDays * 86_400L) : null;
+
+        String commercialStatus = "ACTIVE";
+        if (expiresAt != null && now.isAfter(expiresAt)) {
+            commercialStatus = (graceEndsAt != null && now.isBefore(graceEndsAt))
+                    ? "GRACE_PERIOD"
+                    : "READ_ONLY";
+        }
+
+        return new CommercialProfileSummary(
+                commercialStatus,
+                seatLimit,
+                activeSeats,
+                seatWarning,
+                expiresAt,
+                graceDays,
+                graceEndsAt,
+                identityLifecycle.parseAllowedDomains(tenant.getAllowedEmailDomains()),
+                tenant.getLogoUrl(),
+                tenant.getPrimaryColor()
+        );
+    }
+
+    // -------------------------------------------------------------------------
+    // 10. Guided Access Requests (2-tier routing: User->Owner/AppAdmin, Owner->GlobalAdmin)
+    // -------------------------------------------------------------------------
+
+    @Transactional
+    public AccessRequestView submitSiloAccessRequest(SubmitAccessRequestCmd cmd) {
+        TenantEntity tenant = tenantRepository.findBySlug(cmd.tenantSlug().trim())
+                .orElseThrow(() -> new NotFoundException("Tenant not found: " + cmd.tenantSlug()));
+        String productCode = normalizeCode(cmd.productCode(), "productCode");
+        String moduleCode = StringUtils.hasText(cmd.moduleCode()) ? cmd.moduleCode().trim().toLowerCase(Locale.ROOT) : null;
+        String featureCode = StringUtils.hasText(cmd.featureCode()) ? cmd.featureCode().trim().toLowerCase(Locale.ROOT) : null;
+        String email = cmd.requesterEmail().trim().toLowerCase(Locale.ROOT);
+
+        List<IdentityRecordEntity> identities = identityRecordRepository.findByTenantIdOrderByCreatedAtDesc(tenant.getId());
+        IdentityRecordEntity requester = identities.stream()
+                .filter(i -> email.equalsIgnoreCase(i.getEmail()))
+                .findFirst()
+                .orElse(null);
+
+        CompanyOwnerSummary owner = resolveCompanyOwnerSummary(tenant.getId(), identities);
+        boolean requesterIsOwner = owner != null && email.equalsIgnoreCase(owner.email());
+
+        Optional<TenantEntitlementEntity> entOpt =
+                tenantEntitlementRepository.findByTenantIdAndProductCode(tenant.getId(), productCode);
+        boolean moduleEntitled = entOpt.isPresent()
+                && entOpt.get().isEnabled()
+                && (moduleCode == null || parseStringList(entOpt.get().getEnabledModulesJson()).contains(moduleCode))
+                && (featureCode == null || parseStringList(entOpt.get().getEnabledFeaturesJson()).contains(featureCode));
+
+        String scope;
+        if (moduleEntitled) {
+            scope = "USER_FEATURE_ACCESS";
+        } else if (requesterIsOwner) {
+            scope = "TENANT_PACKAGE_UPGRADE";
+        } else {
+            throw new ForbiddenException(
+                    "CONTACT_COMPANY_OWNER: Module/feature is not included in your enterprise package; please contact your Company Owner"
+            );
+        }
+
+        Instant now = Instant.now();
+        AccessRequestEntity saved = accessRequestRepository.saveAndFlush(new AccessRequestEntity(
+                UUID.randomUUID(),
+                tenant.getId(),
+                scope,
+                requester != null ? requester.getId() : null,
+                email,
+                StringUtils.hasText(cmd.requesterName()) ? cmd.requesterName().trim() : (requester != null ? requester.getFullName() : email),
+                productCode,
+                moduleCode,
+                featureCode,
+                StringUtils.hasText(cmd.reason()) ? cmd.reason().trim() : null,
+                "PENDING",
+                now,
+                now
+        ));
+
+        return toAccessRequestView(saved, tenant.getSlug());
+    }
+
+    @Transactional(readOnly = true)
+    public List<AccessRequestView> listAccessRequests(AdminPrincipal viewer, UUID requestedTenantId) {
+        Objects.requireNonNull(viewer, "viewer must not be null");
+        Map<UUID, String> slugById = new LinkedHashMap<>();
+        for (TenantEntity t : tenantRepository.findAll()) {
+            slugById.put(t.getId(), t.getSlug());
+        }
+
+        List<AccessRequestEntity> rows;
+        if (viewer.isGlobal()) {
+            rows = requestedTenantId != null
+                    ? accessRequestRepository.findByTenantIdOrderByCreatedAtDesc(requestedTenantId)
+                    : accessRequestRepository.findAllByOrderByCreatedAtDesc();
+        } else {
+            UUID scopedTenant = requestedTenantId != null ? requestedTenantId : viewer.tenantId();
+            adminPrincipalResolver.assertCanAccessTenant(viewer, scopedTenant, "ACCESS_REQUEST_LIST", null);
+            rows = accessRequestRepository.findByTenantIdOrderByCreatedAtDesc(scopedTenant).stream()
+                    .filter(r -> "USER_FEATURE_ACCESS".equals(r.getRequestScope()))
+                    .toList();
+        }
+        return rows.stream()
+                .map(r -> toAccessRequestView(r, slugById.getOrDefault(r.getTenantId(), "")))
+                .toList();
+    }
+
+    @Transactional
+    public AccessRequestView decideAccessRequest(
+            AdminPrincipal actor,
+            UUID requestId,
+            DecideAccessRequestBody body
+    ) {
+        Objects.requireNonNull(actor, "actor must not be null");
+        AccessRequestEntity req = accessRequestRepository.findById(requestId)
+                .orElseThrow(() -> new NotFoundException("Access request not found: " + requestId));
+
+        if (!"PENDING".equals(req.getStatus())) {
+            throw new ConflictException("Access request is already " + req.getStatus());
+        }
+
+        if ("TENANT_PACKAGE_UPGRADE".equals(req.getRequestScope())) {
+            requireGlobalAdmin(actor, req.getTenantId(), "ACCESS_REQUEST_DECIDE");
+        } else {
+            requireOwnerOrGlobalAdmin(actor, req.getTenantId(), "ACCESS_REQUEST_DECIDE");
+        }
+
+        TenantEntity tenant = loadActiveTenant(req.getTenantId());
+
+        if (body.approve()) {
+            if ("TENANT_PACKAGE_UPGRADE".equals(req.getRequestScope())) {
+                TenantEntitlementEntity existing = tenantEntitlementRepository
+                        .findByTenantIdAndProductCode(tenant.getId(), req.getProductCode())
+                        .orElse(null);
+                Set<String> mods = new LinkedHashSet<>(existing != null && existing.isEnabled()
+                        ? parseStringList(existing.getEnabledModulesJson())
+                        : List.of());
+                Set<String> feats = new LinkedHashSet<>(existing != null && existing.isEnabled()
+                        ? parseStringList(existing.getEnabledFeaturesJson())
+                        : List.of());
+                if (StringUtils.hasText(req.getModuleCode())) {
+                    mods.add(req.getModuleCode());
+                }
+                if (StringUtils.hasText(req.getFeatureCode())) {
+                    feats.add(req.getFeatureCode());
+                }
+                upsertTenantEntitlement(actor, tenant.getId(), req.getProductCode(), new UpsertTenantEntitlementRequest(
+                        req.getProductCode(),
+                        true,
+                        new ArrayList<>(mods),
+                        new ArrayList<>(feats)
+                ));
+            } else if (req.getRequesterIdentityId() != null) {
+                UserAppGrantEntity existing = userAppGrantRepository
+                        .findByTenantIdAndIdentityIdAndProductCode(tenant.getId(), req.getRequesterIdentityId(), req.getProductCode())
+                        .orElse(null);
+                Set<String> mods = new LinkedHashSet<>(existing != null && existing.isActive()
+                        ? parseStringList(existing.getGrantedModulesJson())
+                        : List.of());
+                Set<String> feats = new LinkedHashSet<>(existing != null && existing.isActive()
+                        ? parseStringList(existing.getGrantedFeaturesJson())
+                        : List.of());
+                if (StringUtils.hasText(req.getModuleCode())) {
+                    mods.add(req.getModuleCode());
+                }
+                if (StringUtils.hasText(req.getFeatureCode())) {
+                    feats.add(req.getFeatureCode());
+                }
+                upsertUserAppGrant(actor, tenant.getId(), req.getRequesterIdentityId(), new UpsertUserGrantRequest(
+                        req.getProductCode(),
+                        existing != null ? existing.getAppRole() : "EMPLOYEE",
+                        true,
+                        new ArrayList<>(mods),
+                        new ArrayList<>(feats)
+                ));
+            }
+            req.setStatus("APPROVED");
+        } else {
+            req.setStatus("REJECTED");
+        }
+
+        req.setDecidedBySub(actor.subject());
+        req.setDecisionNote(StringUtils.hasText(body.decisionNote()) ? body.decisionNote().trim() : null);
+        req.setUpdatedAt(Instant.now());
+        req = accessRequestRepository.saveAndFlush(req);
+
+        recordAudit(actor, tenant.getId(), "ACCESS_REQUEST_" + req.getStatus(), "ACCESS_REQUEST", req.getId().toString(), "SUCCESS",
+                Map.of("productCode", req.getProductCode(),
+                        "moduleCode", req.getModuleCode() != null ? req.getModuleCode() : "",
+                        "featureCode", req.getFeatureCode() != null ? req.getFeatureCode() : ""));
+        return toAccessRequestView(req, tenant.getSlug());
+    }
+
+    private AccessRequestView toAccessRequestView(AccessRequestEntity e, String tenantSlug) {
+        return new AccessRequestView(
+                e.getId(),
+                e.getTenantId(),
+                tenantSlug,
+                e.getRequestScope(),
+                e.getRequesterIdentityId(),
+                e.getRequesterEmail(),
+                e.getRequesterName(),
+                e.getProductCode(),
+                e.getModuleCode(),
+                e.getFeatureCode(),
+                e.getReason(),
+                e.getStatus(),
+                e.getDecidedBySub(),
+                e.getDecisionNote(),
+                e.getCreatedAt(),
+                e.getUpdatedAt()
         );
     }
 
@@ -1062,6 +1153,7 @@ public class TenantEntitlementService {
                 productEnabled,
                 enabledModules,
                 enabledFeatures,
+                overview.commercial(),
                 overview.companyOwner(),
                 effectiveAdmins,
                 users,

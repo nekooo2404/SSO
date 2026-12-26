@@ -127,6 +127,9 @@ public class SecurityConfig {
                         .csrfTokenRepository(csrfTokenRepository)
                         .csrfTokenRequestHandler(csrfHandler)
                         .ignoringRequestMatchers(request -> {
+                            if ("/api/v1/auth/discover".equals(request.getRequestURI())) {
+                                return true;
+                            }
                             String authHeader = request.getHeader(HttpHeaders.AUTHORIZATION);
                             if (authHeader != null && authHeader.regionMatches(true, 0, "Bearer ", 0, 7)) {
                                 return true;
@@ -138,8 +141,8 @@ public class SecurityConfig {
                 .addFilterAfter(new CsrfCookieFilter(), BasicAuthenticationFilter.class)
                 .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED))
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/prometheus", "/oauth2/**", "/login/oauth2/**", "/api/v1/auth/tenants").permitAll()
-                        .requestMatchers("/api/v1/admin/**", "/api/v1/auth/me", "/api/v1/auth/logout").authenticated()
+                        .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/prometheus", "/oauth2/**", "/login/oauth2/**", "/api/v1/auth/tenants", "/api/v1/auth/discover").permitAll()
+                        .requestMatchers("/api/v1/admin/**", "/api/v1/auth/me", "/api/v1/auth/logout", "/api/v1/workspace/**").authenticated()
                         .anyRequest().denyAll()
                 )
                 .exceptionHandling(ex -> ex

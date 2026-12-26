@@ -9,6 +9,21 @@ services:
       - sso-internal
       - infra_default
 
+  vault:
+    entrypoint: ["/bin/sh", "/vault/config/raft-entrypoint.sh"]
+    command: []
+    environment:
+      VAULT_DEV_ROOT_TOKEN_ID: ""
+      VAULT_DEV_LISTEN_ADDRESS: ""
+      VAULT_ADDR: http://127.0.0.1:8200
+      VAULT_UNSEAL_KEY_FILE: /vault/unseal/unseal.key
+    volumes:
+      - ./vault/policies:/vault/policies:ro
+      - ./vault/vault-raft.hcl:/vault/config/vault-raft.hcl:ro
+      - ./vault/raft-entrypoint.sh:/vault/config/raft-entrypoint.sh:ro
+      - ../../.vault-unseal:/vault/unseal:ro
+      - vault_raft_data:/vault/data
+
   rabbitmq:
     networks:
       - sso-internal
@@ -28,9 +43,25 @@ services:
 
   management-api:
     environment:
+      SPRING_PROFILES_ACTIVE: prod
+      SSO_AUTO_APPROVE_ENABLED: "false"
+      SSO_GOVERNANCE_AUTO_APPROVE_ENABLED: "false"
+      SSO_VAULT_TOKEN: ${SSO_VAULT_TOKEN:-}
+      SSO_VAULT_ROLE_ID: ${SSO_VAULT_ROLE_ID:-}
+      SSO_VAULT_SECRET_ID: ${SSO_VAULT_SECRET_ID:-}
       SSO_KEYCLOAK_PUBLIC_BASE_URL: https://${SSO_PUBLIC_DOMAIN:-sso.qtsgroup.vn}
       SSO_SECURITY_PLATFORM_ISSUER: https://${SSO_PUBLIC_DOMAIN:-sso.qtsgroup.vn}/realms/platform
       SSO_SECURITY_TRUSTED_ISSUERS_0: https://${SSO_PUBLIC_DOMAIN:-sso.qtsgroup.vn}/realms/platform
+      SSO_REALM_WEBAUTHN_RP_ID: ${SSO_PUBLIC_DOMAIN:-sso.qtsgroup.vn}
+      SSO_REALM_WEBAUTHN_RP_ENTITY_NAME: ${SSO_REALM_WEBAUTHN_RP_ENTITY_NAME:-QTS Enterprise SSO}
+      SSO_REALM_SMTP_HOST: ${SSO_REALM_SMTP_HOST:-sso-mailpit}
+      SSO_REALM_SMTP_PORT: ${SSO_REALM_SMTP_PORT:-1025}
+      SSO_REALM_SMTP_FROM: ${SSO_REALM_SMTP_FROM:-no-reply@qtsgroup.vn}
+      SSO_REALM_SMTP_SSL: ${SSO_REALM_SMTP_SSL:-false}
+      SSO_REALM_SMTP_STARTTLS: ${SSO_REALM_SMTP_STARTTLS:-false}
+      SSO_REALM_SMTP_AUTH: ${SSO_REALM_SMTP_AUTH:-false}
+      SSO_REALM_SMTP_USER: ${SSO_REALM_SMTP_USER:-}
+      SSO_REALM_SMTP_PASSWORD: ${SSO_REALM_SMTP_PASSWORD:-}
       SSO_HRM_AUTHORITATIVE_ONLY: "true"
       SSO_HRM_QSYSTEM_ENABLED: "true"
       SSO_HRM_QSYSTEM_BASE_URL: http://infra-api-1:3001
@@ -49,3 +80,6 @@ services:
 networks:
   infra_default:
     external: true
+
+volumes:
+  vault_raft_data:

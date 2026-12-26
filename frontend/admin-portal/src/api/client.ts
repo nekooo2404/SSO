@@ -1,4 +1,5 @@
 import type {
+  AccessRequestView,
   AdminMeResponse,
   ApiErrorBody,
   AppApprovalResponse,
@@ -12,6 +13,7 @@ import type {
   DashboardSummaryResponse,
   DecommissionRequest,
   DeleteUserRequest,
+  EmailDiscoveryResult,
   EmployeeGovernanceView,
   FinalizeDecommissionResponse,
   FinalizeOffboardResponse,
@@ -32,6 +34,7 @@ import type {
   TenantGovernanceOverview,
   TenantHrmConfigView,
   TenantResponse,
+  UpdateCommercialProfileRequest,
   UpdateTenantRequest,
   UpdateUserRequest,
   UpsertTenantEntitlementRequest,
@@ -202,6 +205,13 @@ class AdminApiClient {
 
   listPublicTenants(): Promise<PublicTenantOption[]> {
     return this.request<PublicTenantOption[]>("/api/v1/auth/tenants");
+  }
+
+  discoverByEmail(email: string): Promise<EmailDiscoveryResult> {
+    return this.request<EmailDiscoveryResult>("/api/v1/auth/discover", {
+      method: "POST",
+      body: JSON.stringify({ email })
+    });
   }
 
   async logout(): Promise<LogoutResponse> {
@@ -538,6 +548,51 @@ class AdminApiClient {
         body: JSON.stringify(req)
       }
     );
+  }
+
+  updateCommercialProfile(
+    tenantId: string,
+    req: UpdateCommercialProfileRequest
+  ): Promise<TenantGovernanceOverview> {
+    return this.request<TenantGovernanceOverview>(
+      `/api/v1/admin/entitlements/tenants/${encodeURIComponent(tenantId)}/commercial`,
+      {
+        method: "PUT",
+        body: JSON.stringify(req)
+      }
+    );
+  }
+
+  listAccessRequests(tenantId?: string): Promise<AccessRequestView[]> {
+    return this.request<AccessRequestView[]>(
+      `/api/v1/admin/entitlements/access-requests${buildQuery({ tenantId })}`
+    );
+  }
+
+  decideAccessRequest(
+    id: string,
+    approve: boolean,
+    decisionNote?: string
+  ): Promise<AccessRequestView> {
+    return this.request<AccessRequestView>(
+      `/api/v1/admin/entitlements/access-requests/${encodeURIComponent(id)}/decide`,
+      {
+        method: "POST",
+        body: JSON.stringify({ approve, decisionNote })
+      }
+    );
+  }
+
+  submitWorkspaceAccessRequest(req: {
+    productCode: string;
+    moduleCode?: string;
+    featureCode?: string;
+    reason?: string;
+  }): Promise<AccessRequestView> {
+    return this.request<AccessRequestView>("/api/v1/workspace/access-requests", {
+      method: "POST",
+      body: JSON.stringify(req)
+    });
   }
 }
 

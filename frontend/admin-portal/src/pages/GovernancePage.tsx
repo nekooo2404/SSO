@@ -1,6 +1,7 @@
 import { type FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { ApiError, StepUpRequiredError, apiClient } from "../api/client";
 import type {
+  AccessRequestView,
   AdminMeResponse,
   EmployeeGovernanceView,
   ProductCatalogResponse,
@@ -37,10 +38,20 @@ export function GovernancePage({ locale, currentUser }: GovernancePageProps) {
   const [selectedTenantId, setSelectedTenantId] = useState<string>(currentUser?.tenantId ?? "");
   const [catalog, setCatalog] = useState<ProductCatalogResponse[]>([]);
   const [overview, setOverview] = useState<TenantGovernanceOverview | null>(null);
+  const [accessRequests, setAccessRequests] = useState<AccessRequestView[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  // Commercial & White-Label Branding modal (Global Admin)
+  const [commModalOpen, setCommModalOpen] = useState(false);
+  const [commSeatLimit, setCommSeatLimit] = useState("");
+  const [commExpiresAt, setCommExpiresAt] = useState("");
+  const [commGraceDays, setCommGraceDays] = useState("7");
+  const [commDomains, setCommDomains] = useState("");
+  const [commLogoUrl, setCommLogoUrl] = useState("");
+  const [commPrimaryColor, setCommPrimaryColor] = useState("");
 
   // Provision Company Owner modal
   const [ownerModalOpen, setOwnerModalOpen] = useState(false);
@@ -96,10 +107,15 @@ export function GovernancePage({ locale, currentUser }: GovernancePageProps) {
         setSelectedTenantId(targetId);
       }
       if (targetId) {
-        const ov = await apiClient.getTenantGovernance(targetId);
+        const [ov, reqs] = await Promise.all([
+          apiClient.getTenantGovernance(targetId),
+          apiClient.listAccessRequests(targetId).catch(() => [] as AccessRequestView[])
+        ]);
         setOverview(ov);
+        setAccessRequests(reqs);
       } else {
         setOverview(null);
+        setAccessRequests([]);
       }
     } catch (err) {
       if (!(err instanceof StepUpRequiredError)) {
@@ -119,8 +135,12 @@ export function GovernancePage({ locale, currentUser }: GovernancePageProps) {
       setLoading(true);
       setError(null);
       try {
-        const ov = await apiClient.getTenantGovernance(tenantId);
+        const [ov, reqs] = await Promise.all([
+          apiClient.getTenantGovernance(tenantId),
+          apiClient.listAccessRequests(tenantId).catch(() => [] as AccessRequestView[])
+        ]);
         setOverview(ov);
+        setAccessRequests(reqs);
       } catch (err) {
         if (!(err instanceof StepUpRequiredError)) {
           setError(err instanceof ApiError ? err.message : String(err));
@@ -376,6 +396,77 @@ export function GovernancePage({ locale, currentUser }: GovernancePageProps) {
   const activeGrantProductCatalog = catalog.find((c) => c.productCode === grantProductCode) ?? null;
   const activeGrantCeiling = entitlementByProduct.get(grantProductCode) ?? null;
 
+  function openCommercialModal() {
+    const c = overview?.commercial;
+    setCommSeatLimit(c?.seatLimit != null ? String(c.seatLimit) : "");
+    setCommExpiresAt(c?.expiresAt ? c.expiresAt.slice(0, 10) : "");
+    setCommGraceDays(String(c?.gracePeriodDays ?? 7));
+    setCommDomains((c?.allowedEmailDomains ?? []).join(", "));
+    setCommLogoUrl(c?.logoUrl ?? "");
+    setCommPrimaryColor(c?.primaryColor ?? "");
+    setCommModalOpen(true);
+  }
+
+  async function handleSaveCommercial(e: FormEvent) {
+    e.preventDefault();
+    if (!selectedTenantId) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const seatNum = commSeatLimit.trim() ? Number(commSeatLimit.trim()) : null;
+      const expiresIso = commExpiresAt.trim() ? new Date(`${commExpiresAt.trim()}T23:59:59Z`).toISOString() : null;
+      const domains = commDomains
+        .split(",")
+        .map((d) => d.trim().toLowerCase())
+        .filter(Boolean);
+      const updated = await apiClient.updateCommercialProfile(selectedTenantId, {
+        seatLimit: seatNum && Number.isFinite(seatNum) ? seatNum : null,
+        expiresAt: expiresIso,
+        gracePeriodDays: Math.max(1, Number(commGraceDays) || 7),
+        allowedEmailDomains: domains,
+        logoUrl: commLogoUrl.trim() || null,
+        primaryColor: commPrimaryColor.trim() || null
+      });
+      setOverview(updated);
+      setCommModalOpen(false);
+      setNotice(m.governance.savedSuccess);
+    } catch (err) {
+      if (!(err instanceof StepUpRequiredError)) {
+        setError(err instanceof ApiError ? err.message : String(err));
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleDecideAccessRequest(id: string, approve: boolean) {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await apiClient.decideAccessRequest(id, approve);
+      await reloadOverview(selectedTenantId);
+      setNotice(
+        approve
+          ? locale === "vi"
+            ? "Đã duyệt và mở quyền tự động cho yêu cầu."
+            : "Approved and applied access grant automatically."
+          : locale === "vi"
+            ? "Đã từ chối yêu cầu mở quyền."
+            : "Access request rejected."
+      );
+    } catch (err) {
+      if (!(err instanceof StepUpRequiredError)) {
+        setError(err instanceof ApiError ? err.message : String(err));
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const pendingAccessRequests = accessRequests.filter((r) => r.status === "PENDING");
+
   return (
     <section data-testid="governance-page" className="wm-enter space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -440,6 +531,149 @@ export function GovernancePage({ locale, currentUser }: GovernancePageProps) {
         <div className="wm-card p-6 text-sm text-[var(--text-secondary)]">{m.common.noData}</div>
       ) : (
         <>
+          {/* Commercial Guardrails & White-Label Banner */}
+          {overview.commercial && (
+            <div
+              data-testid="commercial-guardrails-card"
+              className="wm-card p-5 flex flex-wrap items-center justify-between gap-4"
+            >
+              <div className="space-y-1.5 min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    className={
+                      overview.commercial.commercialStatus === "READ_ONLY"
+                        ? "wm-badge wm-badge-red"
+                        : overview.commercial.commercialStatus === "GRACE_PERIOD"
+                          ? "wm-badge wm-badge-amber"
+                          : "wm-badge wm-badge-green"
+                    }
+                  >
+                    {overview.commercial.commercialStatus === "READ_ONLY"
+                      ? locale === "vi"
+                        ? "Hết hạn — Chế độ Chỉ đọc (Read-Only)"
+                        : "Expired — Read-Only Mode"
+                      : overview.commercial.commercialStatus === "GRACE_PERIOD"
+                        ? locale === "vi"
+                          ? `Đang trong thời gian ân hạn (${overview.commercial.gracePeriodDays} ngày)`
+                          : `In Grace Period (${overview.commercial.gracePeriodDays}d)`
+                        : locale === "vi"
+                          ? "Gói đang hoạt động"
+                          : "Subscription Active"}
+                  </span>
+                  <span className="text-xs font-mono text-[var(--text-secondary)]">
+                    {locale === "vi" ? "Nhân sự:" : "Seats:"}{" "}
+                    <strong>
+                      {overview.commercial.activeSeats}
+                      {overview.commercial.seatLimit ? ` / ${overview.commercial.seatLimit}` : " (∞)"}
+                    </strong>
+                  </span>
+                  {overview.commercial.seatWarning && (
+                    <span className="wm-badge wm-badge-amber text-[11px]">
+                      {locale === "vi" ? "Sắp chạm trần nhân sự (≥85%)" : "Near seat limit (≥85%)"}
+                    </span>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-3 text-xs text-[var(--text-secondary)]">
+                  <span>
+                    {locale === "vi" ? "Tên miền email:" : "Email domains:"}{" "}
+                    <strong className="font-mono text-[var(--text-primary)]">
+                      {overview.commercial.allowedEmailDomains.length > 0
+                        ? overview.commercial.allowedEmailDomains.join(", ")
+                        : locale === "vi"
+                          ? "Không giới hạn"
+                          : "Any"}
+                    </strong>
+                  </span>
+                  {overview.commercial.expiresAt && (
+                    <span>
+                      · {locale === "vi" ? "Hết hạn:" : "Expires:"}{" "}
+                      <strong className="font-mono text-[var(--text-primary)]">
+                        {overview.commercial.expiresAt.slice(0, 10)}
+                      </strong>
+                    </span>
+                  )}
+                </div>
+              </div>
+              {isGlobalAdmin && (
+                <button
+                  type="button"
+                  data-testid="configure-commercial-btn"
+                  onClick={openCommercialModal}
+                  className="wm-btn-secondary h-8 px-3 text-xs shrink-0"
+                >
+                  {locale === "vi" ? "Gói thương mại & Thương hiệu" : "Commercial & Branding"}
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Pending Guided Access Requests Queue */}
+          {pendingAccessRequests.length > 0 && (
+            <div data-testid="access-requests-card" className="wm-card overflow-hidden">
+              <div className="border-b border-[var(--border-subtle)] px-5 py-3.5">
+                <h2 className="m-0 text-sm font-semibold text-[var(--text-primary)]">
+                  {locale === "vi"
+                    ? `Yêu cầu mở quyền chờ duyệt (${pendingAccessRequests.length})`
+                    : `Pending Access Requests (${pendingAccessRequests.length})`}
+                </h2>
+              </div>
+              <div className="divide-y divide-[var(--border-subtle)]">
+                {pendingAccessRequests.map((req) => (
+                  <div
+                    key={req.id}
+                    data-testid={`access-request-row-${req.id}`}
+                    className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 text-sm"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-medium text-[var(--text-primary)]">
+                          {req.requesterName || req.requesterEmail}
+                        </span>
+                        <span className="wm-badge wm-badge-blue text-[11px]">
+                          {req.requestScope === "TENANT_PACKAGE_UPGRADE"
+                            ? locale === "vi"
+                              ? "Nâng cấp gói"
+                              : "Package Upgrade"
+                            : locale === "vi"
+                              ? "Mở quyền nhân sự"
+                              : "Employee Access"}
+                        </span>
+                        <span className="font-mono text-xs text-[var(--text-secondary)]">
+                          {req.productCode}
+                          {req.moduleCode ? ` · ${req.moduleCode}` : ""}
+                          {req.featureCode ? ` · ${req.featureCode}` : ""}
+                        </span>
+                      </div>
+                      {req.reason && (
+                        <p className="m-0 text-xs text-[var(--text-secondary)]">{req.reason}</p>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        data-testid={`approve-access-req-${req.id}`}
+                        onClick={() => void handleDecideAccessRequest(req.id, true)}
+                        className="wm-btn-primary h-8 px-3 text-xs"
+                      >
+                        {locale === "vi" ? "Duyệt & Mở quyền" : "Approve & Grant"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        data-testid={`reject-access-req-${req.id}`}
+                        onClick={() => void handleDecideAccessRequest(req.id, false)}
+                        className="wm-btn-secondary h-8 px-3 text-xs"
+                      >
+                        {locale === "vi" ? "Từ chối" : "Reject"}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Mode & Company Owner Summary Banner */}
           <div className="grid gap-4 lg:grid-cols-3">
             <div
@@ -1203,6 +1437,116 @@ export function GovernancePage({ locale, currentUser }: GovernancePageProps) {
             </div>
           </form>
         )}
+      </ModalDialog>
+      {/* Modal 6: Global Admin Configures Commercial Limits & White-Label Branding */}
+      <ModalDialog
+        open={commModalOpen}
+        title={locale === "vi" ? "Cấu hình gói thương mại & Thương hiệu doanh nghiệp" : "Enterprise Commercial & Branding"}
+        closeLabel={m.common.close}
+        testId="commercial-config-modal"
+        onClose={() => setCommModalOpen(false)}
+      >
+        <form onSubmit={(e) => void handleSaveCommercial(e)} className="space-y-4">
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label htmlFor="comm-seats" className="mb-1 block text-xs font-medium text-[var(--text-primary)]">
+                {locale === "vi" ? "Giới hạn nhân sự (để trống = không giới hạn)" : "Seat limit (blank = unlimited)"}
+              </label>
+              <input
+                id="comm-seats"
+                type="number"
+                min={1}
+                value={commSeatLimit}
+                onChange={(e) => setCommSeatLimit(e.target.value)}
+                className="wm-input h-10 w-full px-3 text-sm font-mono"
+              />
+            </div>
+            <div>
+              <label htmlFor="comm-grace" className="mb-1 block text-xs font-medium text-[var(--text-primary)]">
+                {locale === "vi" ? "Số ngày ân hạn (Grace Period)" : "Grace period (days)"}
+              </label>
+              <input
+                id="comm-grace"
+                type="number"
+                min={1}
+                max={90}
+                value={commGraceDays}
+                onChange={(e) => setCommGraceDays(e.target.value)}
+                className="wm-input h-10 w-full px-3 text-sm font-mono"
+              />
+            </div>
+          </div>
+          <div>
+            <label htmlFor="comm-expires" className="mb-1 block text-xs font-medium text-[var(--text-primary)]">
+              {locale === "vi" ? "Ngày hết hạn gói (tùy chọn)" : "Subscription expiry date (optional)"}
+            </label>
+            <input
+              id="comm-expires"
+              type="date"
+              value={commExpiresAt}
+              onChange={(e) => setCommExpiresAt(e.target.value)}
+              className="wm-input h-10 w-full px-3 text-sm font-mono"
+            />
+          </div>
+          <div>
+            <label htmlFor="comm-domains" className="mb-1 block text-xs font-medium text-[var(--text-primary)]">
+              {locale === "vi" ? "Tên miền email doanh nghiệp (phân cách dấu phẩy)" : "Allowed corporate email domains (comma-separated)"}
+            </label>
+            <input
+              id="comm-domains"
+              type="text"
+              placeholder="congtya.vn, subsidiary.vn"
+              value={commDomains}
+              onChange={(e) => setCommDomains(e.target.value)}
+              className="wm-input h-10 w-full px-3 text-sm font-mono"
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label htmlFor="comm-logo" className="mb-1 block text-xs font-medium text-[var(--text-primary)]">
+                {locale === "vi" ? "URL Logo doanh nghiệp" : "Enterprise Logo URL"}
+              </label>
+              <input
+                id="comm-logo"
+                type="url"
+                placeholder="https://company.vn/logo.png"
+                value={commLogoUrl}
+                onChange={(e) => setCommLogoUrl(e.target.value)}
+                className="wm-input h-10 w-full px-3 text-sm"
+              />
+            </div>
+            <div>
+              <label htmlFor="comm-color" className="mb-1 block text-xs font-medium text-[var(--text-primary)]">
+                {locale === "vi" ? "Màu thương hiệu (HEX)" : "Brand accent (HEX)"}
+              </label>
+              <input
+                id="comm-color"
+                type="text"
+                placeholder="#0f766e"
+                value={commPrimaryColor}
+                onChange={(e) => setCommPrimaryColor(e.target.value)}
+                className="wm-input h-10 w-full px-3 text-sm font-mono"
+              />
+            </div>
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setCommModalOpen(false)}
+              className="wm-btn-secondary h-9 px-4 text-xs"
+            >
+              {m.common.cancel}
+            </button>
+            <button
+              type="submit"
+              data-testid="save-commercial-btn"
+              disabled={busy}
+              className="wm-btn-primary h-9 px-4 text-xs"
+            >
+              {m.common.save}
+            </button>
+          </div>
+        </form>
       </ModalDialog>
     </section>
   );

@@ -12,15 +12,11 @@ import org.springframework.web.client.RestClient;
 import vn.company.sso.management.secret.SecretStore;
 import vn.company.sso.management.security.HrmHmacFilter;
 import vn.company.sso.management.security.HrmHmacVerifier;
+import vn.company.sso.management.security.TenantCredentials;
 
-import javax.crypto.Mac;
-import javax.crypto.spec.SecretKeySpec;
-import java.nio.charset.StandardCharsets;
-import java.security.GeneralSecurityException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Objects;
 
@@ -34,15 +30,15 @@ public class QSystemHrmHttpGateway implements QSystemHrmGateway {
     private static final Duration READ_TIMEOUT = Duration.ofSeconds(15);
 
     private final RestClient.Builder restClientBuilder;
-    private final SecretStore secretStore;
+    private final TenantCredentials tenantCredentials;
     private final ObjectMapper objectMapper;
 
     @Autowired
     public QSystemHrmHttpGateway(
-            SecretStore secretStore,
+            TenantCredentials tenantCredentials,
             ObjectMapper objectMapper
     ) {
-        this(RestClient.builder().requestFactory(createRequestFactory()), secretStore, objectMapper);
+        this(RestClient.builder().requestFactory(createRequestFactory()), tenantCredentials, objectMapper);
     }
 
     public QSystemHrmHttpGateway(
@@ -50,8 +46,16 @@ public class QSystemHrmHttpGateway implements QSystemHrmGateway {
             SecretStore secretStore,
             ObjectMapper objectMapper
     ) {
+        this(restClientBuilder, new TenantCredentials(Objects.requireNonNull(secretStore)), objectMapper);
+    }
+
+    public QSystemHrmHttpGateway(
+            RestClient.Builder restClientBuilder,
+            TenantCredentials tenantCredentials,
+            ObjectMapper objectMapper
+    ) {
         this.restClientBuilder = Objects.requireNonNull(restClientBuilder);
-        this.secretStore = Objects.requireNonNull(secretStore);
+        this.tenantCredentials = Objects.requireNonNull(tenantCredentials);
         this.objectMapper = Objects.requireNonNull(objectMapper);
     }
 
@@ -137,26 +141,7 @@ public class QSystemHrmHttpGateway implements QSystemHrmGateway {
     }
 
     private String sign(String secretPath, String canonical) {
-        String effectivePath = StringUtils.hasText(secretPath) ? secretPath.trim() : HrmHmacVerifier.HRM_SECRET_PATH;
-        String signingKey = secretStore.getSecret(effectivePath)
-                .map(data -> data.get(HrmHmacVerifier.SIGNING_KEY_FIELD))
-                .orElse(null);
-        if (!StringUtils.hasText(signingKey) && !HrmHmacVerifier.HRM_SECRET_PATH.equals(effectivePath)) {
-            signingKey = secretStore.getSecret(HrmHmacVerifier.HRM_SECRET_PATH)
-                    .map(data -> data.get(HrmHmacVerifier.SIGNING_KEY_FIELD))
-                    .orElse(null);
-        }
-        if (!StringUtils.hasText(signingKey)) {
-            throw new IllegalStateException("HRM HMAC signing key is not configured in Vault at " + effectivePath);
-        }
-        try {
-            Mac mac = Mac.getInstance("HmacSHA256");
-            mac.init(new SecretKeySpec(signingKey.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
-            byte[] digest = mac.doFinal(canonical.getBytes(StandardCharsets.UTF_8));
-            return HexFormat.of().formatHex(digest);
-        } catch (GeneralSecurityException e) {
-            throw new IllegalStateException("Failed to sign QSystem HRM request", e);
-        }
+        return tenantCredentials.signOutbound(secretPath, canonical);
     }
 
     private String toJson(Object value) {

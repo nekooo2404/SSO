@@ -14,6 +14,7 @@ import vn.company.sso.management.secret.SecretStore;
 import vn.company.sso.management.security.AdminBindingEntity;
 import vn.company.sso.management.security.AdminBindingRepository;
 import vn.company.sso.management.security.AdminRole;
+import vn.company.sso.management.security.TenantCredentials;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -21,6 +22,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.Base64;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -34,15 +36,37 @@ public class LogicalRealmProvisioner implements TenantProvisioner {
 
     private static final String TEMPLATE_PATH = "keycloak/tenant-realm-template.json";
     private static final Pattern PLACEHOLDER_PATTERN =
-            Pattern.compile("\\{\\{(TENANT_SLUG|TENANT_DISPLAY_NAME|ADMIN_PORTAL_SECRET)\\}\\}");
+            Pattern.compile("\\{\\{(TENANT_SLUG|TENANT_DISPLAY_NAME|ADMIN_PORTAL_SECRET|WEBAUTHN_RP_ID|WEBAUTHN_RP_ENTITY_NAME|SMTP_HOST|SMTP_PORT|SMTP_FROM|SMTP_SSL|SMTP_STARTTLS|SMTP_AUTH)\\}\\}");
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
     private final KeycloakAdminGateway keycloakAdminGateway;
     private final SecretStore secretStore;
+    private final TenantCredentials tenantCredentials;
+    private final TenantRealmProfileProperties realmProfile;
     private final AdminBindingRepository adminBindingRepository;
     private final ApplicationRepository applicationRepository;
     private final ObjectMapper objectMapper;
     private final String realmTemplate;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public LogicalRealmProvisioner(
+            KeycloakAdminGateway keycloakAdminGateway,
+            SecretStore secretStore,
+            TenantCredentials tenantCredentials,
+            TenantRealmProfileProperties realmProfile,
+            AdminBindingRepository adminBindingRepository,
+            ApplicationRepository applicationRepository,
+            ObjectMapper objectMapper
+    ) {
+        this.keycloakAdminGateway = Objects.requireNonNull(keycloakAdminGateway);
+        this.secretStore = Objects.requireNonNull(secretStore);
+        this.tenantCredentials = Objects.requireNonNull(tenantCredentials);
+        this.realmProfile = Objects.requireNonNull(realmProfile);
+        this.adminBindingRepository = Objects.requireNonNull(adminBindingRepository);
+        this.applicationRepository = Objects.requireNonNull(applicationRepository);
+        this.objectMapper = Objects.requireNonNull(objectMapper);
+        this.realmTemplate = loadTemplate();
+    }
 
     public LogicalRealmProvisioner(
             KeycloakAdminGateway keycloakAdminGateway,
@@ -51,12 +75,15 @@ public class LogicalRealmProvisioner implements TenantProvisioner {
             ApplicationRepository applicationRepository,
             ObjectMapper objectMapper
     ) {
-        this.keycloakAdminGateway = Objects.requireNonNull(keycloakAdminGateway);
-        this.secretStore = Objects.requireNonNull(secretStore);
-        this.adminBindingRepository = Objects.requireNonNull(adminBindingRepository);
-        this.applicationRepository = Objects.requireNonNull(applicationRepository);
-        this.objectMapper = Objects.requireNonNull(objectMapper);
-        this.realmTemplate = loadTemplate();
+        this(
+                keycloakAdminGateway,
+                secretStore,
+                new TenantCredentials(secretStore),
+                new TenantRealmProfileProperties(),
+                adminBindingRepository,
+                applicationRepository,
+                objectMapper
+        );
     }
 
     @Override
@@ -131,16 +158,15 @@ public class LogicalRealmProvisioner implements TenantProvisioner {
         Objects.requireNonNull(tenant, "tenant must not be null");
         keycloakAdminGateway.deleteRealm(tenant.getSlug());
         List<ApplicationEntity> apps = applicationRepository.findByTenantIdOrderByCreatedAtDesc(tenant.getId());
-        for (ApplicationEntity app : apps) {
-            String appVaultPath = StringUtils.hasText(app.getVaultSecretPath())
-                    ? app.getVaultSecretPath()
-                    : AppClientProvisioningHelper.clientSecretPath(tenant.getSlug(), app.getClientId());
-            secretStore.destroySecret(appVaultPath);
-        }
+        List<String> appVaultPaths = apps.stream()
+                .map(app -> StringUtils.hasText(app.getVaultSecretPath())
+                        ? app.getVaultSecretPath()
+                        : AppClientProvisioningHelper.clientSecretPath(tenant.getSlug(), app.getClientId()))
+                .toList();
         String vaultPath = StringUtils.hasText(tenant.getVaultSecretPath())
                 ? tenant.getVaultSecretPath()
                 : adminPortalSecretPath(tenant.getSlug());
-        secretStore.destroySecret(vaultPath);
+        tenantCredentials.destroyAllTenantSecrets(tenant.getSlug(), vaultPath, appVaultPaths);
     }
 
     public static String adminPortalSecretPath(String slug) {
@@ -161,11 +187,19 @@ public class LogicalRealmProvisioner implements TenantProvisioner {
     }
 
     private String renderRealmTemplate(String slug, String displayName, String adminPortalSecret) {
-        Map<String, String> values = Map.of(
-                "TENANT_SLUG", escapeJsonValue(slug),
-                "TENANT_DISPLAY_NAME", escapeJsonValue(displayName),
-                "ADMIN_PORTAL_SECRET", escapeJsonValue(adminPortalSecret)
-        );
+        Map<String, String> values = new LinkedHashMap<>();
+        values.put("TENANT_SLUG", escapeJsonValue(slug));
+        values.put("TENANT_DISPLAY_NAME", escapeJsonValue(displayName));
+        values.put("ADMIN_PORTAL_SECRET", escapeJsonValue(adminPortalSecret));
+        values.put("WEBAUTHN_RP_ID", escapeJsonValue(realmProfile.getWebauthnRpId()));
+        values.put("WEBAUTHN_RP_ENTITY_NAME", escapeJsonValue(realmProfile.getWebauthnRpEntityName()));
+        values.put("SMTP_HOST", escapeJsonValue(realmProfile.getSmtpHost()));
+        values.put("SMTP_PORT", escapeJsonValue(String.valueOf(realmProfile.getSmtpPort())));
+        values.put("SMTP_FROM", escapeJsonValue(realmProfile.getSmtpFrom()));
+        values.put("SMTP_SSL", escapeJsonValue(String.valueOf(realmProfile.isSmtpSsl())));
+        values.put("SMTP_STARTTLS", escapeJsonValue(String.valueOf(realmProfile.isSmtpStarttls())));
+        values.put("SMTP_AUTH", escapeJsonValue(String.valueOf(realmProfile.isSmtpAuth())));
+
         Matcher matcher = PLACEHOLDER_PATTERN.matcher(realmTemplate);
         StringBuilder renderedBuilder = new StringBuilder(realmTemplate.length() + 128);
         while (matcher.find()) {

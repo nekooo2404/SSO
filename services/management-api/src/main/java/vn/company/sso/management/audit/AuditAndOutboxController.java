@@ -143,6 +143,8 @@ public class AuditAndOutboxController {
             @RequestParam(value = "operationId", required = false) String operationId,
             @RequestParam(value = "correlationId", required = false) String correlationId,
             @RequestParam(value = "tenantId", required = false) UUID tenantId,
+            @RequestParam(value = "limit", required = false, defaultValue = "100") int limit,
+            @RequestParam(value = "offset", required = false, defaultValue = "0") int offset,
             Authentication authentication
     ) {
         AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
@@ -191,7 +193,13 @@ public class AuditAndOutboxController {
             }
         }
 
-        return logs.stream().map(AuditLogResponse::from).toList();
+        int safeOffset = Math.max(0, offset);
+        int safeLimit = Math.min(Math.max(1, limit), 200);
+        return logs.stream()
+                .skip(safeOffset)
+                .limit(safeLimit)
+                .map(AuditLogResponse::from)
+                .toList();
     }
 
     @GetMapping("/outbox")
@@ -199,6 +207,8 @@ public class AuditAndOutboxController {
     public List<OutboxEventResponse> listOutbox(
             @RequestParam(value = "tenantId", required = false) UUID tenantId,
             @RequestParam(value = "status", required = false) String statusFilter,
+            @RequestParam(value = "limit", required = false, defaultValue = "100") int limit,
+            @RequestParam(value = "offset", required = false, defaultValue = "0") int offset,
             Authentication authentication
     ) {
         AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
@@ -225,6 +235,13 @@ public class AuditAndOutboxController {
                     .toList();
         }
 
+        if (events.isEmpty()) {
+            return List.of();
+        }
+
+        int safeOffset = Math.max(0, offset);
+        int safeLimit = Math.min(Math.max(1, limit), 200);
+        events = events.stream().skip(safeOffset).limit(safeLimit).toList();
         if (events.isEmpty()) {
             return List.of();
         }
@@ -275,11 +292,15 @@ public class AuditAndOutboxController {
                 .orElseThrow(() -> new NotFoundException("Outbox event not found: " + eventId));
         adminPrincipalResolver.assertCanAccessTenant(principal, event.getTenantId(), "OUTBOX_RETRY", null);
 
-        // 3. Require FAILED status
-        if (!"FAILED".equals(event.getStatus())) {
+        // 3. Allow retrying FAILED outbox events OR PUBLISHED events with FAILED/DLQ per-app deliveries
+        List<EventDeliveryEntity> existingDeliveries =
+                eventDeliveryRepository.findByEventIdOrderByCreatedAtAsc(event.getEventId());
+        boolean hasFailedDeliveries = existingDeliveries.stream()
+                .anyMatch(d -> "FAILED".equals(d.getStatus()) || "DLQ".equals(d.getStatus()));
+        if (!"FAILED".equals(event.getStatus()) && !("PUBLISHED".equals(event.getStatus()) && hasFailedDeliveries)) {
             throw new ConflictException(
-                    "Only FAILED outbox events can be retried (eventId=" + event.getEventId()
-                            + ", status=" + event.getStatus() + ")"
+                    "Only FAILED outbox events or PUBLISHED events with FAILED/DLQ deliveries can be retried (eventId="
+                            + event.getEventId() + ", status=" + event.getStatus() + ")"
             );
         }
 
@@ -288,9 +309,13 @@ public class AuditAndOutboxController {
             Instant now = Instant.now();
             OutboxEventEntity managed = outboxEventRepository.findById(event.getId())
                     .orElseThrow(() -> new NotFoundException("Outbox event not found: " + eventId));
-            if (!"FAILED".equals(managed.getStatus())) {
+            List<EventDeliveryEntity> eventDeliveries =
+                    eventDeliveryRepository.findByEventIdOrderByCreatedAtAsc(managed.getEventId());
+            boolean managedHasFailedDeliveries = eventDeliveries.stream()
+                    .anyMatch(d -> "FAILED".equals(d.getStatus()) || "DLQ".equals(d.getStatus()));
+            if (!"FAILED".equals(managed.getStatus()) && !("PUBLISHED".equals(managed.getStatus()) && managedHasFailedDeliveries)) {
                 throw new ConflictException(
-                        "Outbox event is no longer FAILED (status=" + managed.getStatus() + ")"
+                        "Outbox event is no longer retryable (status=" + managed.getStatus() + ")"
                 );
             }
             managed.setStatus("PENDING");
@@ -299,8 +324,6 @@ public class AuditAndOutboxController {
             managed.setUpdatedAt(now);
             managed = outboxEventRepository.saveAndFlush(managed);
 
-            List<EventDeliveryEntity> eventDeliveries =
-                    eventDeliveryRepository.findByEventIdOrderByCreatedAtAsc(managed.getEventId());
             boolean modifiedDeliveries = false;
             for (EventDeliveryEntity delivery : eventDeliveries) {
                 if ("FAILED".equals(delivery.getStatus()) || "DLQ".equals(delivery.getStatus())) {

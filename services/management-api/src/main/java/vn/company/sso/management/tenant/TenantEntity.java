@@ -52,6 +52,27 @@ public class TenantEntity {
     @Column(name = "tombstone_at")
     private Instant tombstoneAt;
 
+    @Column(name = "seat_limit")
+    private Integer seatLimit;
+
+    @Column(name = "expires_at")
+    private Instant expiresAt;
+
+    @Column(name = "grace_period_days", nullable = false)
+    private int gracePeriodDays = 7;
+
+    @Column(name = "allowed_email_domains", columnDefinition = "TEXT")
+    private String allowedEmailDomains;
+
+    @Column(name = "logo_url", length = 512)
+    private String logoUrl;
+
+    @Column(name = "primary_color", length = 32)
+    private String primaryColor;
+
+    @Column(name = "custom_smtp_json", columnDefinition = "TEXT")
+    private String customSmtpJson;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -173,5 +194,61 @@ public class TenantEntity {
 
     public void setUpdatedAt(Instant updatedAt) {
         this.updatedAt = updatedAt;
+    }
+
+    public Integer getSeatLimit() {
+        return seatLimit;
+    }
+
+    public void setSeatLimit(Integer seatLimit) {
+        this.seatLimit = seatLimit;
+    }
+
+    public Instant getExpiresAt() {
+        return expiresAt;
+    }
+
+    public void setExpiresAt(Instant expiresAt) {
+        this.expiresAt = expiresAt;
+    }
+
+    public int getGracePeriodDays() {
+        return gracePeriodDays;
+    }
+
+    public void setGracePeriodDays(int gracePeriodDays) {
+        this.gracePeriodDays = gracePeriodDays > 0 ? gracePeriodDays : 7;
+    }
+
+    public String getAllowedEmailDomains() {
+        return allowedEmailDomains;
+    }
+
+    public void setAllowedEmailDomains(String allowedEmailDomains) {
+        this.allowedEmailDomains = allowedEmailDomains;
+    }
+
+    public String getLogoUrl() {
+        return logoUrl;
+    }
+
+    public void setLogoUrl(String logoUrl) {
+        this.logoUrl = logoUrl;
+    }
+
+    public String getPrimaryColor() {
+        return primaryColor;
+    }
+
+    public void setPrimaryColor(String primaryColor) {
+        this.primaryColor = primaryColor;
+    }
+
+    public String getCustomSmtpJson() {
+        return customSmtpJson;
+    }
+
+    public void setCustomSmtpJson(String customSmtpJson) {
+        this.customSmtpJson = customSmtpJson;
     }
 }

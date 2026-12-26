@@ -110,6 +110,67 @@ public final class EntitlementDtos {
     ) {
     }
 
+    public record CommercialProfileSummary(
+            String commercialStatus,
+            Integer seatLimit,
+            long activeSeats,
+            boolean seatWarning,
+            Instant expiresAt,
+            int gracePeriodDays,
+            Instant graceEndsAt,
+            List<String> allowedEmailDomains,
+            String logoUrl,
+            String primaryColor
+    ) {
+    }
+
+    public record UpdateCommercialProfileRequest(
+            Integer seatLimit,
+            Instant expiresAt,
+            Integer gracePeriodDays,
+            List<String> allowedEmailDomains,
+            String logoUrl,
+            String primaryColor
+    ) {
+    }
+
+    public record AccessRequestView(
+            UUID id,
+            UUID tenantId,
+            String tenantSlug,
+            String requestScope,
+            UUID requesterIdentityId,
+            String requesterEmail,
+            String requesterName,
+            String productCode,
+            String moduleCode,
+            String featureCode,
+            String reason,
+            String status,
+            String decidedBySub,
+            String decisionNote,
+            Instant createdAt,
+            Instant updatedAt
+    ) {
+    }
+
+    public record SubmitAccessRequestCmd(
+            @NotBlank String tenantSlug,
+            @NotBlank String requesterEmail,
+            String requesterName,
+            @NotBlank String productCode,
+            String moduleCode,
+            String featureCode,
+            String reason
+    ) {
+    }
+
+    public record DecideAccessRequestBody(
+            boolean approve,
+            String decisionNote
+    ) {
+    }
+
     public record TenantGovernanceOverview(
             UUID tenantId,
             String tenantSlug,
@@ -117,6 +178,7 @@ public final class EntitlementDtos {
             GovernanceMode governanceMode,
             int activeProductCount,
             boolean canDelegateAppAdmins,
+            CommercialProfileSummary commercial,
             CompanyOwnerSummary companyOwner,
             List<TenantProductEntitlementView> entitlements,
             List<EmployeeGovernanceView> employees
@@ -200,6 +262,7 @@ public final class EntitlementDtos {
             boolean productEnabled,
             List<String> enabledModules,
             List<String> enabledFeatures,
+            CommercialProfileSummary commercial,
             CompanyOwnerSummary companyOwner,
             List<AppAdminAssignment> effectiveAppAdmins,
             List<SiloUserEntitlementItem> users,
