@@ -968,7 +968,10 @@ export function App() {
           data-testid="mobile-tab-more"
           aria-expanded={mobileNavOpen}
           aria-haspopup="dialog"
-          onClick={() => setMobileNavOpen(true)}
+          onClick={(e) => {
+            e.stopPropagation();
+            setMobileNavOpen((prev) => !prev);
+          }}
           className="ws-mobile-tab"
         >
           <span className="ws-mobile-tab-pill" aria-hidden="true">

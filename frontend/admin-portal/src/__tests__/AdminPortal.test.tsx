@@ -1545,5 +1545,22 @@ describe("Custom Admin Portal", () => {
     expect(sheet).toHaveAttribute("closedby", "any");
     expect(within(sheet).getByRole("button", { name: /Tối|Dark/i })).toBeInTheDocument();
     expect(within(sheet).getByRole("button", { name: /Đăng xuất|Sign out/i })).toBeInTheDocument();
+
+    // Close via explicit Close button and reopen reliably
+    await user.click(within(sheet).getByTestId("mobile-menu-sheet-close"));
+    await waitFor(() => {
+      expect(screen.queryByTestId("mobile-menu-sheet")).not.toBeInTheDocument();
+    });
+
+    await user.click(within(bottomNav).getByTestId("mobile-tab-more"));
+    const reopenedSheet = await screen.findByTestId("mobile-menu-sheet");
+    expect(reopenedSheet).toBeInTheDocument();
+
+    // Clicking a destination inside the sheet navigates and closes the sheet
+    await user.click(within(reopenedSheet).getByRole("link", { name: /Lịch sử|Audit/i }));
+    expect(window.location.hash).toBe("#/audit");
+    await waitFor(() => {
+      expect(screen.queryByTestId("mobile-menu-sheet")).not.toBeInTheDocument();
+    });
   });
 });
