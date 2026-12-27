@@ -111,6 +111,7 @@
   --skeleton-bg: #1e293b;
 }
 
+@layer base {
 * {
   box-sizing: border-box;
 }
@@ -190,7 +191,9 @@ select {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
+}
 
+@layer components {
 /* Post-interaction form validation per Modern Web Guidance (never flag untouched inputs) */
 .wm-input:is(:user-invalid) {
   border-color: var(--sem-red-dot);
@@ -212,17 +215,19 @@ select {
   font-family: var(--font-mono);
 }
 
-/* Split architectural auth shell: quiet brand anchor + unmistakable focal login section */
+/* Split architectural auth shell: compact top brand bar on mobile + split panel on desktop */
 .auth-shell {
   min-height: 100dvh;
   display: grid;
   grid-template-columns: 1fr;
+  grid-template-rows: auto 1fr;
   background-color: var(--surface-canvas);
 }
 
 @media (min-width: 1024px) {
   .auth-shell {
     grid-template-columns: minmax(300px, 32%) 1fr;
+    grid-template-rows: 1fr;
   }
 }
 
@@ -230,12 +235,12 @@ select {
   position: relative;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
+  justify-content: center;
   overflow: hidden;
   background: linear-gradient(165deg, #f8fbff 0%, #eff5fd 52%, #e8f1fb 100%);
   color: #475569;
   border-bottom: 1px solid #e2eaf4;
-  padding: max(1rem, env(safe-area-inset-top, 0px)) max(1.25rem, env(safe-area-inset-right, 0px)) 1rem max(1.25rem, env(safe-area-inset-left, 0px));
+  padding: max(0.875rem, env(safe-area-inset-top, 0px)) max(1rem, env(safe-area-inset-right, 0px)) 0.875rem max(1rem, env(safe-area-inset-left, 0px));
 }
 
 [data-theme="dark"] .auth-brand-panel {
@@ -246,6 +251,7 @@ select {
 
 @media (min-width: 1024px) {
   .auth-brand-panel {
+    justify-content: space-between;
     padding: 2.75rem 3rem;
     min-height: 100dvh;
     border-bottom: 0;
@@ -441,7 +447,7 @@ select {
   background-color: var(--surface-shell);
   color: var(--text-body);
   border-bottom: 1px solid var(--border-subtle);
-  display: flex;
+  display: none;
   flex-direction: column;
   justify-content: space-between;
   flex-shrink: 0;
@@ -450,6 +456,7 @@ select {
 
 @media (min-width: 1024px) {
   .ws-rail {
+    display: flex;
     width: 15.5rem;
     min-height: 100dvh;
     height: 100dvh;
@@ -978,6 +985,7 @@ input[type="checkbox"] {
 .wm-table-region table {
   border-collapse: separate;
   border-spacing: 0;
+  min-width: 640px;
 }
 
 .wm-table-region thead th {
@@ -987,6 +995,7 @@ input[type="checkbox"] {
   background-color: var(--surface-inset);
   border-bottom: 1px solid var(--border-subtle);
   color: var(--text-secondary);
+  white-space: nowrap;
 }
 
 .wm-table-region tbody tr {
@@ -1125,6 +1134,7 @@ dialog.wm-dialog::backdrop {
 .wm-enter {
   animation: wm-fade-up 280ms var(--ease-standard) both;
 }
+} /* end @layer components */
 
 @media (prefers-reduced-motion: reduce) {
   *,

@@ -829,7 +829,144 @@ export function TenantsPage({ locale }: TenantsPageProps) {
         )}
       </ModalDialog>
 
-      <div tabIndex={0} role="region" aria-labelledby={headingId} className="wm-table-region">
+      {/* Native Mobile Card List (< md) — eliminates crushed horizontal tables on phones */}
+      <div className="space-y-3 md:hidden">
+        {tenants.length === 0 ? (
+          <div className="wm-card px-4 py-8 text-center text-sm text-[var(--text-secondary)]">
+            {loading ? m.common.loading : m.common.noData}
+          </div>
+        ) : (
+          tenants.map((tenant) => {
+            const hrmCfg = hrmConfigs[tenant.id];
+            return (
+              <article
+                key={`mobile-${tenant.id}`}
+                data-testid={`mobile-tenant-card-${tenant.slug}`}
+                className="wm-card p-4 space-y-3"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <h2 className="m-0 truncate text-base font-semibold text-[var(--text-primary)]">
+                      {tenant.displayName}
+                    </h2>
+                    <div className="mt-0.5 font-mono text-xs text-[var(--text-secondary)]">
+                      {tenant.slug}
+                    </div>
+                  </div>
+                  <span
+                    title={tenant.status}
+                    className={`wm-pill shrink-0 ${statusPillClass(tenant.status)}`}
+                  >
+                    <span className={`wm-dot ${statusDotClass(tenant.status)}`} aria-hidden="true" />
+                    {statusLabel(tenant.status, locale)}
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="wm-pill wm-pill-neutral">
+                    {isolationModeLabel(tenant.isolationMode, locale)}
+                  </span>
+                  {hrmCfg ? (
+                    <span
+                      className={`wm-pill ${
+                        !hrmCfg.enabled
+                          ? "wm-pill-neutral"
+                          : hrmCfg.lastSyncOutcome === "FAILED"
+                            ? "wm-pill-red"
+                            : "wm-pill-green"
+                      }`}
+                    >
+                      <span
+                        className={`wm-dot ${
+                          !hrmCfg.enabled
+                            ? "wm-dot-neutral"
+                            : hrmCfg.lastSyncOutcome === "FAILED"
+                              ? "wm-dot-red"
+                              : "wm-dot-green"
+                        }`}
+                        aria-hidden="true"
+                      />
+                      HRM: {hrmCfg.enabled ? m.tenants.hrmConfiguredBadge : m.tenants.hrmDisabledBadge}
+                    </span>
+                  ) : (
+                    <span className="wm-pill wm-pill-neutral">
+                      HRM: {m.tenants.hrmUnconfiguredBadge}
+                    </span>
+                  )}
+                  {tenant.legalHold && (
+                    <span className="wm-pill wm-pill-amber">
+                      <span className="wm-dot wm-dot-amber" aria-hidden="true" />
+                      {m.common.legalHold}
+                    </span>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 border-t border-[var(--border-subtle)] pt-3">
+                  {tenant.status === "ACTIVE" && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => startManageSilo(tenant)}
+                        className="wm-btn-secondary w-full text-xs"
+                      >
+                        {locale === "vi" ? "Silo & Sức khỏe" : "Silo & Health"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => startConfigureHrm(tenant)}
+                        className="wm-btn-secondary w-full text-xs"
+                      >
+                        {m.tenants.hrmConfigButton}
+                      </button>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => startEdit(tenant)}
+                    className="wm-btn-secondary w-full text-xs"
+                  >
+                    {m.tenants.editButton}
+                  </button>
+                  {tenant.status === "ACTIVE" && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setConfirmState({
+                          title: m.tenants.confirmDecommissionTitle,
+                          description: m.tenants.confirmDecommissionBody(tenant.displayName),
+                          confirmLabel: m.tenants.decommissionButton,
+                          onConfirm: () => executeDecommission(tenant)
+                        })
+                      }
+                      className="wm-btn-danger w-full text-xs"
+                    >
+                      {m.tenants.decommissionButton}
+                    </button>
+                  )}
+                  {tenant.status === "DECOMMISSIONING" && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setConfirmState({
+                          title: m.tenants.confirmFinalizeTitle,
+                          description: m.tenants.confirmFinalizeBody(tenant.displayName),
+                          confirmLabel: m.tenants.finalizeDecommissionButton,
+                          onConfirm: () => executeFinalizeDecommission(tenant)
+                        })
+                      }
+                      className="wm-btn-danger-solid col-span-2 w-full text-xs"
+                    >
+                      {m.tenants.finalizeDecommissionButton}
+                    </button>
+                  )}
+                </div>
+              </article>
+            );
+          })
+        )}
+      </div>
+
+      <div tabIndex={0} role="region" aria-labelledby={headingId} className="wm-table-region hidden md:block">
         <table className="min-w-full text-sm">
           <thead className="text-left text-xs font-medium">
             <tr>

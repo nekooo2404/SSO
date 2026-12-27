@@ -229,8 +229,9 @@ describe("Custom Admin Portal", () => {
     render(<UsersPage locale="vi" currentUser={CURRENT_USER} />);
 
     await waitFor(() => {
-      expect(screen.getByText("Nguyen Van A")).toBeInTheDocument();
-      expect(screen.getByText("Tran Thi B")).toBeInTheDocument();
+      expect(screen.getByTestId("user-row-NV0001")).toHaveTextContent("Nguyen Van A");
+      expect(screen.getByTestId("user-row-EXT-009")).toHaveTextContent("Tran Thi B");
+      expect(screen.getByTestId("mobile-user-card-NV0001")).toHaveTextContent("Nguyen Van A");
     });
 
     const hrmRow = screen.getByTestId("user-row-NV0001");

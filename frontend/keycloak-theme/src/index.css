@@ -267,17 +267,19 @@ h2 {
   color: var(--accent-primary);
 }
 
-/* Split architectural auth shell: quiet brand anchor + unmistakable focal sign-in card */
+/* Split architectural auth shell: compact top brand bar on mobile + split panel on desktop */
 .auth-shell {
-  min-height: 100vh;
+  min-height: 100dvh;
   display: grid;
   grid-template-columns: 1fr;
+  grid-template-rows: auto 1fr;
   background-color: var(--surface-canvas);
 }
 
 @media (min-width: 1024px) {
   .auth-shell {
     grid-template-columns: minmax(300px, 32%) 1fr;
+    grid-template-rows: 1fr;
   }
 }
 
@@ -285,12 +287,12 @@ h2 {
   position: relative;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
+  justify-content: center;
   overflow: hidden;
   background: linear-gradient(165deg, #f8fbff 0%, #eff5fd 52%, #e8f1fb 100%);
   color: #475569;
   border-bottom: 1px solid #e2eaf4;
-  padding: 1.25rem 1.5rem;
+  padding: max(0.875rem, env(safe-area-inset-top, 0px)) max(1rem, env(safe-area-inset-right, 0px)) 0.875rem max(1rem, env(safe-area-inset-left, 0px));
 }
 
 [data-theme="dark"] .auth-brand-panel {
@@ -301,8 +303,9 @@ h2 {
 
 @media (min-width: 1024px) {
   .auth-brand-panel {
+    justify-content: space-between;
     padding: 2.75rem 3rem;
-    min-height: 100vh;
+    min-height: 100dvh;
     border-bottom: 0;
     border-right: 1px solid #e2eaf4;
   }

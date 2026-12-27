@@ -7,7 +7,6 @@ import {
   ApprovalCheckIcon,
   BuildingIcon,
   CheckMarkIcon,
-  CloseMarkIcon,
   DirectoryUsersIcon,
   GlobeMarkIcon,
   LedgerScrollIcon,
@@ -441,7 +440,7 @@ export function App() {
         </aside>
 
         <div className="auth-action-panel">
-          <div className="flex items-center justify-end gap-2 px-5 pt-5 sm:px-8 sm:pt-6 opacity-80 hover:opacity-100 transition-opacity">
+          <div className="flex items-center justify-end gap-2 px-4 pt-3 sm:px-8 sm:pt-6 opacity-90 hover:opacity-100 transition-opacity">
             <button
               type="button"
               data-testid="theme-switcher"
@@ -584,6 +583,44 @@ export function App() {
   }
 
   const allNavItems = navGroups.flatMap((g) => g.items);
+  const mobileShortLabel = (key: NavKey, fallback: string): string => {
+    if (locale === "vi") {
+      switch (key) {
+        case "dashboard":
+          return "Tổng quan";
+        case "tenants":
+          return "Đơn vị";
+        case "governance":
+          return "Phân quyền";
+        case "approvals":
+          return "Phê duyệt";
+        case "launcher":
+          return "Ứng dụng";
+        case "users":
+          return "Nhân sự";
+        case "apps":
+          return "Kết nối";
+        case "audit":
+          return "Lịch sử";
+      }
+    }
+    switch (key) {
+      case "dashboard":
+        return "Overview";
+      case "tenants":
+        return "Units";
+      case "governance":
+        return "Access";
+      case "approvals":
+        return "Approvals";
+      case "launcher":
+        return "Apps";
+      case "users":
+        return "People";
+      default:
+        return fallback;
+    }
+  };
   const mobilePrimaryKeys: NavKey[] = isEndUserPersona
     ? ["launcher"]
     : isGlobalScope
@@ -591,7 +628,8 @@ export function App() {
       : ["launcher", "governance", "users", "approvals"];
   const mobilePrimaryTabs = mobilePrimaryKeys
     .map((k) => allNavItems.find((item) => item.key === k))
-    .filter((item): item is { key: NavKey; label: string; icon: typeof OverviewIcon } => Boolean(item));
+    .filter((item): item is { key: NavKey; label: string; icon: typeof OverviewIcon } => Boolean(item))
+    .map((item) => ({ ...item, shortLabel: mobileShortLabel(item.key, item.label) }));
   const activeNavLabel =
     allNavItems.find((item) => item.key === activeNav)?.label ?? m.app.brandTitle;
 
@@ -610,18 +648,24 @@ export function App() {
             </div>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={() => setMobileNavOpen((prev) => !prev)}
-          aria-label={m.app.toggleNavigation}
-          aria-expanded={mobileNavOpen}
-          aria-haspopup="dialog"
-          data-testid="mobile-menu-trigger"
-          className="ws-rail-btn min-h-[44px] px-3 text-xs font-medium text-[var(--text-primary)]"
-        >
-          {mobileNavOpen ? <CloseMarkIcon className="h-4 w-4" /> : <MenuLinesIcon className="h-4 w-4" />}
-          <span>{locale === "vi" ? "Menu" : "Menu"}</span>
-        </button>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            aria-label={m.app.themeToggleLabel}
+            onClick={() => setTheme((prev) => (prev === "light" ? "dark" : "light"))}
+            className="ws-rail-btn h-10 w-10 p-0 text-[var(--text-primary)]"
+          >
+            {theme === "light" ? <MoonIcon className="h-4 w-4" /> : <SunIcon className="h-4 w-4" />}
+          </button>
+          <button
+            type="button"
+            aria-label={m.app.switchLang}
+            onClick={() => setLocale((prev) => (prev === "vi" ? "en" : "vi"))}
+            className="ws-rail-btn h-10 px-2.5 text-xs font-semibold text-[var(--text-primary)]"
+          >
+            {m.app.switchLang}
+          </button>
+        </div>
       </header>
 
       {/* Desktop Navigation Rail (lg+) */}
@@ -815,7 +859,7 @@ export function App() {
         data-testid="mobile-bottom-nav"
         className="ws-mobile-tabbar"
       >
-        {mobilePrimaryTabs.map(({ key, label, icon: Icon }) => {
+        {mobilePrimaryTabs.map(({ key, shortLabel, icon: Icon }) => {
           const isActive = activeNav === key;
           return (
             <a
@@ -832,7 +876,7 @@ export function App() {
               <span className="ws-mobile-tab-pill" aria-hidden="true">
                 <Icon className="h-5 w-5" />
               </span>
-              <span className="ws-mobile-tab-label">{label}</span>
+              <span className="ws-mobile-tab-label">{shortLabel}</span>
             </a>
           );
         })}
@@ -863,7 +907,7 @@ export function App() {
           <span className="ws-mobile-tab-pill" aria-hidden="true">
             <MenuLinesIcon className="h-5 w-5" />
           </span>
-          <span className="ws-mobile-tab-label">{locale === "vi" ? "Thêm" : "More"}</span>
+          <span className="ws-mobile-tab-label">Menu</span>
         </button>
       </nav>
 

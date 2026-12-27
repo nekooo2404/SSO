@@ -506,7 +506,168 @@ export function UsersPage({ locale, currentUser }: UsersPageProps) {
         )}
       </ModalDialog>
 
-      <div tabIndex={0} role="region" aria-labelledby={headingId} className="wm-table-region">
+      {/* Native Mobile Card List (< md) */}
+      <div className="space-y-3 md:hidden">
+        {users.length === 0 ? (
+          <div className="wm-card px-4 py-8 text-center text-sm text-[var(--text-secondary)]">
+            {loading ? m.common.loading : m.common.noData}
+          </div>
+        ) : (
+          users.map((user) => {
+            const isHrm = user.identitySource === "HRM";
+            const isLocal = user.identitySource === "LOCAL";
+            return (
+              <article
+                key={`mobile-${user.id}`}
+                data-testid={`mobile-user-card-${user.employeeCode}`}
+                className="wm-card p-4 space-y-3"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="truncate text-sm font-semibold text-[var(--text-primary)]">
+                      {user.fullName}
+                    </div>
+                    <div className="truncate text-xs text-[var(--text-secondary)]">{user.email}</div>
+                    <div className="mt-0.5 font-mono text-[11px] text-[var(--text-muted)]">
+                      {user.employeeCode}
+                    </div>
+                  </div>
+                  <span className={`wm-pill shrink-0 ${statusPillClass(user.status)}`}>
+                    <span className={`wm-dot ${statusDotClass(user.status)}`} aria-hidden="true" />
+                    {statusLabel(user.status, locale)}
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  {isHrm ? (
+                    <span className="wm-pill wm-pill-blue">
+                      <LockMarkIcon className="h-3 w-3" />
+                      {m.users.hrmReadOnlyBadge}
+                    </span>
+                  ) : isLocal ? (
+                    <span className="wm-pill wm-pill-green">{m.users.localEditableBadge}</span>
+                  ) : (
+                    <span className="wm-pill wm-pill-neutral">{user.identitySource}</span>
+                  )}
+                  <button
+                    type="button"
+                    aria-pressed={user.legalHold}
+                    onClick={() =>
+                      void runAction(
+                        () =>
+                          apiClient.updateUser(user.id, {
+                            legalHold: !user.legalHold,
+                            expectedVersion: user.version
+                          }),
+                        m.users.toggleLegalHold
+                      )
+                    }
+                    className={`wm-pill cursor-pointer ${
+                      user.legalHold ? "wm-pill-amber" : "wm-pill-neutral"
+                    }`}
+                  >
+                    <span
+                      className={`wm-dot ${user.legalHold ? "wm-dot-amber" : "wm-dot-neutral"}`}
+                      aria-hidden="true"
+                    />
+                    {m.common.legalHold}: {user.legalHold ? m.common.yes : m.common.no}
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 border-t border-[var(--border-subtle)] pt-3">
+                  {isLocal && !authoritativeOnly && (
+                    <button
+                      type="button"
+                      onClick={() => startEditLocal(user)}
+                      className="wm-btn-secondary w-full text-xs"
+                    >
+                      {m.users.editProfile}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setConfirmState({
+                        title: m.users.confirmRevokeTitle,
+                        description: m.users.confirmRevokeBody(user.employeeCode),
+                        confirmLabel: m.users.revokeSessions,
+                        onConfirm: () =>
+                          runAction(
+                            () => apiClient.revokeUserSessions(user.id),
+                            m.users.sessionsRevoked
+                          )
+                      })
+                    }
+                    className="wm-btn-secondary w-full text-xs"
+                  >
+                    {m.users.revokeSessions}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setConfirmState({
+                        title: m.users.confirmResetMfaTitle,
+                        description: m.users.confirmResetMfaBody(user.employeeCode),
+                        confirmLabel: m.users.resetMfa,
+                        onConfirm: () =>
+                          runAction(
+                            () => apiClient.resetUserMfa(user.id),
+                            m.users.mfaReset
+                          )
+                      })
+                    }
+                    className="wm-btn-secondary w-full text-xs"
+                  >
+                    {m.users.resetMfa}
+                  </button>
+                  {user.status !== "DELETING" && user.status !== "DELETED" && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setConfirmState({
+                          title: m.users.confirmDeleteTitle,
+                          description: m.users.confirmDeleteBody(user.employeeCode),
+                          confirmLabel: m.users.requestDelete,
+                          onConfirm: () =>
+                            runAction(
+                              () => apiClient.requestUserDelete(user.id),
+                              m.users.deleteRequested
+                            )
+                        })
+                      }
+                      className="wm-btn-danger w-full text-xs"
+                    >
+                      {m.users.requestDelete}
+                    </button>
+                  )}
+                  {user.status === "DELETING" && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setConfirmState({
+                          title: m.users.confirmFinalizeDeleteTitle,
+                          description: m.users.confirmFinalizeDeleteBody(user.employeeCode),
+                          confirmLabel: m.users.finalizeDelete,
+                          onConfirm: () =>
+                            runAction(
+                              () => apiClient.finalizeUserDelete(user.id),
+                              m.users.finalizeDelete
+                            )
+                        })
+                      }
+                      className="wm-btn-danger-solid col-span-2 w-full text-xs"
+                    >
+                      {m.users.finalizeDelete}
+                    </button>
+                  )}
+                </div>
+              </article>
+            );
+          })
+        )}
+      </div>
+
+      <div tabIndex={0} role="region" aria-labelledby={headingId} className="wm-table-region hidden md:block">
         <table className="min-w-full text-sm">
           <thead className="text-left text-xs font-medium">
             <tr>
