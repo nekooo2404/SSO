@@ -1,15 +1,23 @@
 # Server overlay for qtsserver (192.168.1.101 / WireGuard 10.0.0.2)
-# Fronted publicly via 103.75.185.136 (WireGuard 10.0.0.1) + infra-caddy-1 -> https://sso.qtsgroup.vn
+# Fronted publicly via 103.75.185.136 (WireGuard 10.0.0.1) + Caddy -> https://sso.qtsgroup.vn
 services:
+  postgres:
+    restart: unless-stopped
+
   keycloak:
+    restart: unless-stopped
+    command: ["start"]
     environment:
       KC_HOSTNAME: https://${SSO_PUBLIC_DOMAIN:-sso.qtsgroup.vn}
+    healthcheck:
+      start_period: 60s
     networks:
       - sso-edge
       - sso-internal
       - infra_default
 
   vault:
+    restart: unless-stopped
     entrypoint: ["/bin/sh", "/vault/config/raft-entrypoint.sh"]
     command: []
     environment:
@@ -25,11 +33,19 @@ services:
       - vault_raft_data:/vault/data
 
   rabbitmq:
+    restart: unless-stopped
     networks:
       - sso-internal
       - infra_default
 
+  redis:
+    restart: unless-stopped
+
+  mailpit:
+    restart: unless-stopped
+
   nginx:
+    restart: unless-stopped
     ports: !override
       - "0.0.0.0:8443:8443"
       - "0.0.0.0:8444:8444"
@@ -42,6 +58,7 @@ services:
       - infra_default
 
   management-api:
+    restart: unless-stopped
     environment:
       SPRING_PROFILES_ACTIVE: prod
       SSO_AUTO_APPROVE_ENABLED: "false"
@@ -73,7 +90,14 @@ services:
       - sso-internal
       - infra_default
 
+  sso-worker:
+    restart: unless-stopped
+
+  admin-portal:
+    restart: unless-stopped
+
   demo-crm:
+    restart: unless-stopped
     environment:
       CRM_SSO_TRUSTED_ISSUERS: https://${SSO_PUBLIC_DOMAIN:-sso.qtsgroup.vn}/realms/cty-b
 
