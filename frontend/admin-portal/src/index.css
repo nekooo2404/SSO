@@ -123,10 +123,54 @@ body {
   background-color: var(--surface-canvas);
   color: var(--text-body);
   line-height: 1.55;
+  overflow-wrap: break-word;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
   scrollbar-color: var(--border-strong) var(--surface-canvas);
   scrollbar-width: thin;
+}
+
+html {
+  scroll-padding-top: calc(3.75rem + env(safe-area-inset-top, 0px));
+  scroll-padding-bottom: calc(5.25rem + env(safe-area-inset-bottom, 0px));
+}
+
+@media (min-width: 1024px) {
+  html {
+    scroll-padding-top: 1.5rem;
+    scroll-padding-bottom: 1.5rem;
+  }
+}
+
+button,
+a,
+input,
+select,
+textarea {
+  touch-action: manipulation;
+}
+
+img,
+video {
+  max-inline-size: 100%;
+  block-size: auto;
+}
+
+:where(a, code) {
+  overflow-wrap: anywhere;
+}
+
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+}
+
+p,
+li {
+  text-wrap: pretty;
 }
 
 ::selection {
@@ -170,7 +214,7 @@ select {
 
 /* Split architectural auth shell: quiet brand anchor + unmistakable focal login section */
 .auth-shell {
-  min-height: 100vh;
+  min-height: 100dvh;
   display: grid;
   grid-template-columns: 1fr;
   background-color: var(--surface-canvas);
@@ -191,7 +235,7 @@ select {
   background: linear-gradient(165deg, #f8fbff 0%, #eff5fd 52%, #e8f1fb 100%);
   color: #475569;
   border-bottom: 1px solid #e2eaf4;
-  padding: 1.25rem 1.5rem;
+  padding: max(1rem, env(safe-area-inset-top, 0px)) max(1.25rem, env(safe-area-inset-right, 0px)) 1rem max(1.25rem, env(safe-area-inset-left, 0px));
 }
 
 [data-theme="dark"] .auth-brand-panel {
@@ -203,7 +247,7 @@ select {
 @media (min-width: 1024px) {
   .auth-brand-panel {
     padding: 2.75rem 3rem;
-    min-height: 100vh;
+    min-height: 100dvh;
     border-bottom: 0;
     border-right: 1px solid #e2eaf4;
   }
@@ -264,7 +308,7 @@ select {
 
 /* Authenticated Workspace Shell: Persistent QTS Midnight rail + calm flat plane */
 .ws-shell {
-  min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   flex-direction: column;
   background-color: var(--surface-canvas);
@@ -282,9 +326,11 @@ select {
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
-  height: 3.5rem;
-  padding: 0 1rem;
-  background-color: var(--surface-shell);
+  min-height: calc(3.5rem + env(safe-area-inset-top, 0px));
+  padding: env(safe-area-inset-top, 0px) max(1rem, env(safe-area-inset-right, 0px)) 0 max(1rem, env(safe-area-inset-left, 0px));
+  background-color: color-mix(in srgb, var(--surface-shell) 86%, transparent);
+  backdrop-filter: blur(18px) saturate(180%);
+  -webkit-backdrop-filter: blur(18px) saturate(180%);
   color: var(--text-primary);
   border-bottom: 1px solid var(--border-subtle);
   position: sticky;
@@ -295,6 +341,99 @@ select {
 @media (min-width: 1024px) {
   .ws-mobile-bar {
     display: none;
+  }
+}
+
+/* Ergonomic Thumb-Zone Mobile Bottom Tab Bar (iOS HIG frosted bar + Android M3 active indicator pill) */
+.ws-mobile-tabbar {
+  position: fixed;
+  inset-inline: 0;
+  bottom: 0;
+  z-index: 40;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  align-items: stretch;
+  gap: 0.25rem;
+  padding: 0.375rem max(0.5rem, env(safe-area-inset-right, 0px)) max(0.5rem, env(safe-area-inset-bottom, 0px)) max(0.5rem, env(safe-area-inset-left, 0px));
+  background-color: color-mix(in srgb, var(--surface-shell) 90%, transparent);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  border-top: 1px solid var(--border-subtle);
+  box-shadow: 0 -4px 18px rgba(15, 23, 42, 0.06);
+}
+
+[data-theme="dark"] .ws-mobile-tabbar {
+  box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.36);
+}
+
+@media (min-width: 1024px) {
+  .ws-mobile-tabbar {
+    display: none;
+  }
+}
+
+.ws-mobile-tab {
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.2rem;
+  min-height: 48px;
+  padding: 0.25rem 0.25rem;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  line-height: 1.15;
+  text-decoration: none;
+  cursor: pointer;
+  transition: color 140ms var(--ease-standard), transform 110ms var(--ease-standard);
+}
+
+.ws-mobile-tab:active {
+  transform: scale(0.95);
+}
+
+.ws-mobile-tab-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 3rem;
+  height: 1.75rem;
+  border-radius: 9999px;
+  transition: background-color 160ms var(--ease-standard), color 160ms var(--ease-standard);
+}
+
+.ws-mobile-tab[aria-current="page"],
+.ws-mobile-tab[aria-expanded="true"] {
+  color: var(--accent-primary);
+  font-weight: 600;
+}
+
+.ws-mobile-tab[aria-current="page"] .ws-mobile-tab-pill,
+.ws-mobile-tab[aria-expanded="true"] .ws-mobile-tab-pill {
+  background-color: var(--accent-soft-bg);
+  color: var(--accent-primary);
+}
+
+.ws-mobile-tab-label {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-main-content {
+  padding-bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px));
+}
+
+@media (min-width: 1024px) {
+  .ws-main-content {
+    padding-bottom: 2.25rem;
   }
 }
 
@@ -312,8 +451,8 @@ select {
 @media (min-width: 1024px) {
   .ws-rail {
     width: 15.5rem;
-    min-height: 100vh;
-    height: 100vh;
+    min-height: 100dvh;
+    height: 100dvh;
     position: sticky;
     top: 0;
     border-bottom: 0;
@@ -414,8 +553,15 @@ select {
 
 .ws-tab-bar {
   display: flex;
-  gap: 1.5rem;
+  gap: 1.25rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
   border-bottom: 1px solid var(--border-subtle);
+}
+
+.ws-tab-bar::-webkit-scrollbar {
+  display: none;
 }
 
 .ws-tab {
@@ -423,7 +569,9 @@ select {
   display: inline-flex;
   align-items: center;
   gap: 0.45rem;
-  padding: 0 0.125rem 0.75rem;
+  flex-shrink: 0;
+  white-space: nowrap;
+  padding: 0 0.25rem 0.75rem;
   background: transparent;
   border: 0;
   border-bottom: 2px solid transparent;
@@ -544,6 +692,16 @@ input[type="checkbox"] {
 @media (pointer: coarse) {
   .wm-input {
     font-size: max(1rem, 1em);
+    min-height: 44px;
+  }
+
+  .wm-btn-primary,
+  .wm-btn-secondary,
+  .wm-btn-danger,
+  .wm-btn-danger-solid,
+  .ws-nav-link,
+  .ws-rail-btn,
+  .ws-tab {
     min-height: 44px;
   }
 }
@@ -792,14 +950,29 @@ input[type="checkbox"] {
   color: var(--text-primary);
 }
 
-/* Accessible scrollable data table container */
+/* Accessible scrollable data table container with horizontal scroll cue */
 .wm-table-region {
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
   max-inline-size: 100%;
   container-type: inline-size;
-  background-color: var(--surface-card);
+  background:
+    linear-gradient(to right, var(--surface-card) 30%, transparent) left center / 24px 100% no-repeat local,
+    linear-gradient(to left, var(--surface-card) 30%, transparent) right center / 24px 100% no-repeat local,
+    radial-gradient(farthest-side at 0 50%, rgba(15, 23, 42, 0.12), transparent) left center / 12px 100% no-repeat scroll,
+    radial-gradient(farthest-side at 100% 50%, rgba(15, 23, 42, 0.12), transparent) right center / 12px 100% no-repeat scroll,
+    var(--surface-card);
   border: 1px solid var(--border-subtle);
-  border-radius: 10px;
+  border-radius: 12px;
+}
+
+@container (inline-size < 40rem) {
+  .wm-table-region th,
+  .wm-table-region td {
+    padding-inline: 0.75rem;
+    padding-block: 0.65rem;
+  }
 }
 
 .wm-table-region table {
@@ -865,6 +1038,48 @@ dialog.wm-dialog[open] {
   display: flex;
   flex-direction: column;
   animation: wm-dialog-in 200ms var(--ease-standard) both;
+}
+
+/* On phones (< 640px), elevate modal dialogs into native iOS/Android Bottom Sheets */
+@media (max-width: 639px) {
+  dialog.wm-dialog,
+  dialog.wm-dialog.wm-dialog-md,
+  dialog.wm-dialog.wm-dialog-lg,
+  dialog.wm-dialog.wm-dialog-xl {
+    max-width: 100%;
+    width: 100%;
+    max-height: 92dvh;
+    margin: auto 0 0 0;
+    border-radius: 20px 20px 0 0;
+    border-bottom: 0;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  dialog.wm-dialog::before {
+    content: "";
+    display: block;
+    width: 36px;
+    height: 4px;
+    border-radius: 9999px;
+    background-color: var(--border-strong);
+    margin: 8px auto 0;
+    flex-shrink: 0;
+  }
+
+  dialog.wm-dialog[open] {
+    animation: wm-sheet-up 240ms var(--ease-standard) both;
+  }
+}
+
+@keyframes wm-sheet-up {
+  from {
+    opacity: 0.85;
+    transform: translateY(28px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 @keyframes wm-dialog-in {

@@ -431,14 +431,14 @@ describe("Custom Admin Portal", () => {
     render(<App />);
 
     await waitFor(() => {
-      expect(screen.getByText("Tổng quan")).toBeInTheDocument();
+      expect(screen.getByTestId("nav-dashboard")).toHaveTextContent("Tổng quan");
     });
 
     // Switch VI -> EN
     const langSwitcher = screen.getByTestId("locale-switcher");
     await user.click(langSwitcher);
     await waitFor(() => {
-      expect(screen.getByText("Overview")).toBeInTheDocument();
+      expect(screen.getByTestId("nav-dashboard")).toHaveTextContent("Overview");
     });
 
     // Navigate to Approvals and trigger 403 STEP_UP_REQUIRED
@@ -1506,5 +1506,43 @@ describe("Custom Admin Portal", () => {
         )
       ).toBe(true);
     });
+  });
+
+  it("App renders thumb-zone mobile bottom tab bar and opens native bottom sheet menu (closedby=any) from Menu trigger", async () => {
+    const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/api/v1/auth/me")) {
+        return Promise.resolve(jsonResponse(CURRENT_USER));
+      }
+      if (url.includes("/api/v1/admin/dashboard/summary")) {
+        return Promise.resolve(jsonResponse(SAMPLE_SUMMARY));
+      }
+      if (url.includes("/api/v1/admin/tenants")) {
+        return Promise.resolve(jsonResponse([SAMPLE_TENANT]));
+      }
+      return Promise.resolve(jsonResponse([]));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const user = userEvent.setup();
+    render(<App />);
+
+    const bottomNav = await screen.findByTestId("mobile-bottom-nav");
+    expect(within(bottomNav).getByTestId("mobile-tab-dashboard")).toHaveAttribute("aria-current", "page");
+    expect(within(bottomNav).getByTestId("mobile-tab-tenants")).toBeInTheDocument();
+    expect(within(bottomNav).getByTestId("mobile-tab-governance")).toBeInTheDocument();
+    expect(within(bottomNav).getByTestId("mobile-tab-approvals")).toBeInTheDocument();
+
+    // Navigate via thumb-zone tab
+    await user.click(within(bottomNav).getByTestId("mobile-tab-tenants"));
+    expect(window.location.hash).toBe("#/tenants");
+    expect(within(bottomNav).getByTestId("mobile-tab-tenants")).toHaveAttribute("aria-current", "page");
+
+    // Open mobile bottom sheet via labeled Menu tab
+    await user.click(within(bottomNav).getByTestId("mobile-tab-more"));
+    const sheet = await screen.findByTestId("mobile-menu-sheet");
+    expect(sheet).toHaveAttribute("closedby", "any");
+    expect(within(sheet).getByRole("button", { name: /Tối|Dark/i })).toBeInTheDocument();
+    expect(within(sheet).getByRole("button", { name: /Đăng xuất|Sign out/i })).toBeInTheDocument();
   });
 });

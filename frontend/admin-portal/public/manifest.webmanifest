@@ -1,0 +1,29 @@
+{
+  "name": "QTS Enterprise SSO",
+  "short_name": "QTS SSO",
+  "description": "Cổng đăng nhập một lần và quản trị định danh doanh nghiệp QTS",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#f5f7fa",
+  "theme_color": "#1d4ed8",
+  "icons": [
+    {
+      "src": "/qts-logo.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/qts-logo.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

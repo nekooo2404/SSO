@@ -19,6 +19,7 @@ import {
   SunIcon
 } from "./components/Icons";
 import { QtsBrandMark } from "./components/QtsBrandMark";
+import { ModalDialog } from "./components/ModalDialog";
 import { roleLabel } from "./components/statusStyles";
 import { messages, type Locale } from "./i18n/messages";
 import { ApprovalsPage } from "./pages/ApprovalsPage";
@@ -472,12 +473,12 @@ export function App() {
             </button>
           </div>
 
-          <main className="flex flex-1 items-center justify-center px-5 py-10 sm:px-10">
+          <main className="flex flex-1 items-center justify-center px-4 py-6 sm:px-10 sm:py-10">
             <section
               data-testid="login-view"
-              className="wm-enter auth-focal-card w-full max-w-[464px] p-8 sm:p-10"
+              className="wm-enter auth-focal-card w-full max-w-[464px] p-6 sm:p-10"
             >
-              <h1 className="m-0 text-[2rem] sm:text-[2.25rem] font-semibold leading-[1.12] tracking-[-0.03em] text-[var(--text-primary)] [text-wrap:balance]">
+              <h1 className="m-0 text-[clamp(1.625rem,1.25rem+1.6vw,2.25rem)] font-semibold leading-[1.15] tracking-[-0.03em] text-[var(--text-primary)] [text-wrap:balance]">
                 {m.app.loginTitle}
               </h1>
               <p className="mt-3 mb-0 text-[0.9375rem] leading-relaxed text-[var(--text-secondary)]">
@@ -582,18 +583,30 @@ export function App() {
     );
   }
 
+  const allNavItems = navGroups.flatMap((g) => g.items);
+  const mobilePrimaryKeys: NavKey[] = isEndUserPersona
+    ? ["launcher"]
+    : isGlobalScope
+      ? ["dashboard", "tenants", "governance", "approvals"]
+      : ["launcher", "governance", "users", "approvals"];
+  const mobilePrimaryTabs = mobilePrimaryKeys
+    .map((k) => allNavItems.find((item) => item.key === k))
+    .filter((item): item is { key: NavKey; label: string; icon: typeof OverviewIcon } => Boolean(item));
+  const activeNavLabel =
+    allNavItems.find((item) => item.key === activeNav)?.label ?? m.app.brandTitle;
+
   return (
     <div className="ws-shell">
-      {/* Compact mobile bar (< lg) */}
+      {/* Compact safe-area mobile top bar (< lg) */}
       <header className="ws-mobile-bar">
         <div className="flex min-w-0 items-center gap-2.5">
           <QtsBrandMark size={28} />
           <div className="min-w-0">
             <div className="truncate text-sm font-semibold leading-tight text-[var(--text-primary)]">
-              {m.app.brandTitle}
+              {activeNavLabel}
             </div>
             <div className="truncate text-[11px] text-[var(--text-secondary)]">
-              {currentUser?.global ? m.app.globalScope : m.app.tenantScope}
+              {currentUser?.tenantDisplayName ?? (currentUser?.global ? m.app.globalScope : m.app.tenantScope)}
             </div>
           </div>
         </div>
@@ -602,14 +615,17 @@ export function App() {
           onClick={() => setMobileNavOpen((prev) => !prev)}
           aria-label={m.app.toggleNavigation}
           aria-expanded={mobileNavOpen}
-          className="ws-rail-btn h-9 w-9 p-0"
+          aria-haspopup="dialog"
+          data-testid="mobile-menu-trigger"
+          className="ws-rail-btn min-h-[44px] px-3 text-xs font-medium text-[var(--text-primary)]"
         >
           {mobileNavOpen ? <CloseMarkIcon className="h-4 w-4" /> : <MenuLinesIcon className="h-4 w-4" />}
+          <span>{locale === "vi" ? "Menu" : "Menu"}</span>
         </button>
       </header>
 
-      {/* Theme-Adaptive Navigation Rail */}
-      <aside className={`ws-rail ${mobileNavOpen ? "flex" : "hidden"} lg:flex`}>
+      {/* Desktop Navigation Rail (lg+) */}
+      <aside className="ws-rail hidden lg:flex">
         <div className="flex flex-col flex-1 overflow-y-auto px-3 py-5">
           <div className="mb-6 hidden lg:flex items-center gap-2.5 px-2">
             <QtsBrandMark size={34} />
@@ -773,7 +789,7 @@ export function App() {
           </div>
         )}
 
-        <main className="mx-auto w-full max-w-[1160px] flex-1 px-5 py-7 sm:px-8 lg:px-10 lg:py-9">
+        <main className="ws-main-content mx-auto w-full max-w-[1160px] flex-1 px-4 py-5 sm:px-8 sm:py-7 lg:px-10 lg:py-9">
           {activeNav === "launcher" && currentUser && (
             <WorkspaceLauncherPage locale={locale} currentUser={currentUser} />
           )}
@@ -792,6 +808,154 @@ export function App() {
           {activeNav === "audit" && <AuditDlqPage locale={locale} />}
         </main>
       </div>
+
+      {/* Thumb-Zone Mobile Bottom Tab Bar (iOS HIG frosted glass + Material 3 active pill) */}
+      <nav
+        aria-label={locale === "vi" ? "Điều hướng nhanh di động" : "Mobile bottom navigation"}
+        data-testid="mobile-bottom-nav"
+        className="ws-mobile-tabbar"
+      >
+        {mobilePrimaryTabs.map(({ key, label, icon: Icon }) => {
+          const isActive = activeNav === key;
+          return (
+            <a
+              key={key}
+              href={`#/${key}`}
+              data-testid={`mobile-tab-${key}`}
+              aria-current={isActive ? "page" : undefined}
+              onClick={(e) => {
+                e.preventDefault();
+                selectNav(key);
+              }}
+              className="ws-mobile-tab"
+            >
+              <span className="ws-mobile-tab-pill" aria-hidden="true">
+                <Icon className="h-5 w-5" />
+              </span>
+              <span className="ws-mobile-tab-label">{label}</span>
+            </a>
+          );
+        })}
+        {isEndUserPersona && currentUser?.accountConsoleUrl && (
+          <a
+            href={currentUser.accountConsoleUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-testid="mobile-tab-security"
+            className="ws-mobile-tab"
+          >
+            <span className="ws-mobile-tab-pill" aria-hidden="true">
+              <ShieldMarkIcon className="h-5 w-5" />
+            </span>
+            <span className="ws-mobile-tab-label">
+              {locale === "vi" ? "Bảo mật" : "Security"}
+            </span>
+          </a>
+        )}
+        <button
+          type="button"
+          data-testid="mobile-tab-more"
+          aria-expanded={mobileNavOpen}
+          aria-haspopup="dialog"
+          onClick={() => setMobileNavOpen(true)}
+          className="ws-mobile-tab"
+        >
+          <span className="ws-mobile-tab-pill" aria-hidden="true">
+            <MenuLinesIcon className="h-5 w-5" />
+          </span>
+          <span className="ws-mobile-tab-label">{locale === "vi" ? "Thêm" : "More"}</span>
+        </button>
+      </nav>
+
+      {/* Native Top-Layer Bottom Sheet for Mobile Navigation & Account Controls */}
+      <ModalDialog
+        open={mobileNavOpen}
+        title={m.app.brandTitle}
+        subtitle={
+          currentUser
+            ? `${roleLabel(currentUser.persona ?? currentUser.role, locale)} · ${currentUser.email ?? currentUser.subject}`
+            : undefined
+        }
+        size="md"
+        closeLabel={m.common.close}
+        testId="mobile-menu-sheet"
+        onClose={() => setMobileNavOpen(false)}
+      >
+        <div className="space-y-5">
+          <nav aria-label={locale === "vi" ? "Tất cả mục điều hướng" : "All navigation items"} className="space-y-4">
+            {navGroups.map((group) => (
+              <div key={group.id} className="space-y-1.5">
+                <div className="px-2 text-xs font-medium text-[var(--text-muted)]">
+                  {group.heading}
+                </div>
+                <ul className="m-0 list-none space-y-1 p-0">
+                  {group.items.map(({ key, label, icon: Icon }) => {
+                    const isActive = activeNav === key;
+                    return (
+                      <li key={key}>
+                        <a
+                          href={`#/${key}`}
+                          aria-current={isActive ? "page" : undefined}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            selectNav(key);
+                          }}
+                          className="ws-nav-link min-h-[44px]"
+                        >
+                          <Icon
+                            className={`h-4 w-4 shrink-0 ${
+                              isActive ? "text-[var(--accent-primary)]" : "text-[var(--text-muted)]"
+                            }`}
+                          />
+                          <span className="truncate">{label}</span>
+                        </a>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ))}
+          </nav>
+
+          <div className="border-t border-[var(--border-subtle)] pt-4 space-y-2.5">
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setTheme((prev) => (prev === "light" ? "dark" : "light"))}
+                className="wm-btn-secondary min-h-[44px] w-full text-xs"
+              >
+                {theme === "light" ? (
+                  <>
+                    <MoonIcon className="h-4 w-4" />
+                    <span>{m.app.darkTheme}</span>
+                  </>
+                ) : (
+                  <>
+                    <SunIcon className="h-4 w-4" />
+                    <span>{m.app.lightTheme}</span>
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => setLocale((prev) => (prev === "vi" ? "en" : "vi"))}
+                className="wm-btn-secondary min-h-[44px] w-full text-xs"
+              >
+                <GlobeMarkIcon className="h-4 w-4" />
+                <span>{m.app.switchLang}</span>
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleLogout()}
+              className="wm-btn-danger min-h-[44px] w-full text-sm"
+            >
+              <LogoutDoorIcon className="h-4 w-4" />
+              <span>{m.app.logout}</span>
+            </button>
+          </div>
+        </div>
+      </ModalDialog>
     </div>
   );
 }

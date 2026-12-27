@@ -58,7 +58,7 @@ export function WorkspaceLauncherPage({ locale, currentUser }: WorkspaceLauncher
             />
           )}
           <div className="min-w-0">
-            <h1 className="m-0 text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
+            <h1 className="m-0 text-[clamp(1.375rem,1.1rem+1.1vw,1.75rem)] font-semibold tracking-tight text-[var(--text-primary)]">
               {currentUser.tenantDisplayName
                 ? `${currentUser.tenantDisplayName} — ${isVi ? "Không gian làm việc" : "Workspace Hub"}`
                 : isVi
@@ -72,14 +72,14 @@ export function WorkspaceLauncherPage({ locale, currentUser }: WorkspaceLauncher
             </p>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
           {currentUser.accountConsoleUrl && (
             <a
               href={currentUser.accountConsoleUrl}
               target="_blank"
               rel="noreferrer"
               data-testid="self-service-security-link"
-              className="wm-btn-secondary h-9 px-3.5 text-xs no-underline"
+              className="wm-btn-secondary min-h-[44px] sm:min-h-[38px] flex-1 sm:flex-none px-3.5 text-xs no-underline"
             >
               {isVi ? "Passkey, MFA & Phiên của tôi" : "My Passkey, MFA & Sessions"}
             </a>
@@ -89,7 +89,7 @@ export function WorkspaceLauncherPage({ locale, currentUser }: WorkspaceLauncher
               type="button"
               data-testid="open-access-request-btn"
               onClick={() => setReqModalOpen(true)}
-              className="wm-btn-primary h-9 px-3.5 text-xs"
+              className="wm-btn-primary min-h-[44px] sm:min-h-[38px] flex-1 sm:flex-none px-3.5 text-xs"
             >
               {isVi ? "Yêu cầu mở thêm quyền" : "Request Access"}
             </button>
@@ -135,7 +135,7 @@ export function WorkspaceLauncherPage({ locale, currentUser }: WorkspaceLauncher
             >
               <div className="space-y-2">
                 <div className="flex items-start justify-between gap-2">
-                  <div>
+                  <div className="min-w-0">
                     <h2 className="m-0 text-base font-semibold text-[var(--text-primary)]">
                       {app.displayName}
                     </h2>
@@ -145,7 +145,7 @@ export function WorkspaceLauncherPage({ locale, currentUser }: WorkspaceLauncher
                   </div>
                   <span
                     className={
-                      app.appAdmin ? "wm-badge wm-badge-blue" : "wm-badge wm-badge-green"
+                      app.appAdmin ? "wm-pill wm-pill-blue shrink-0" : "wm-pill wm-pill-green shrink-0"
                     }
                   >
                     {app.appAdmin ? "App Admin" : app.appRole}
@@ -170,7 +170,7 @@ export function WorkspaceLauncherPage({ locale, currentUser }: WorkspaceLauncher
                     target="_blank"
                     rel="noreferrer"
                     data-testid={`launch-app-${app.productCode}`}
-                    className="wm-btn-primary h-9 w-full text-xs no-underline"
+                    className="wm-btn-primary min-h-[44px] w-full text-sm font-medium no-underline"
                   >
                     {isVi ? "Mở ứng dụng →" : "Launch app →"}
                   </a>
