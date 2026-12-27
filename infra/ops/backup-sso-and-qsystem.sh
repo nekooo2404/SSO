@@ -6,13 +6,6 @@
 # - Alerts Telegram on failure (when ALERT_TELEGRAM_BOT_TOKEN & ALERT_TELEGRAM_CHAT_ID are set)
 set -euo pipefail
 
-BACKUP_ROOT="${BACKUP_ROOT:-/home/dev/qts-backups}"
-PASSPHRASE_FILE="${BACKUP_PASSPHRASE_FILE:-/home/dev/.qts-backup-passphrase}"
-RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-14}"
-OFFSITE_TARGET="${BACKUP_OFFSITE_TARGET:-}"
-OFFSITE_SSH_KEY="${BACKUP_OFFSITE_SSH_KEY:-/home/dev/.ssh/qts_backup_ed25519}"
-OFFSITE_SSH_PORT="${BACKUP_OFFSITE_SSH_PORT:-24700}"
-S3_URI="${BACKUP_S3_URI:-}"
 ENV_FILE="${SSO_ENV_FILE:-/home/dev/SSO/infra/docker/.env}"
 
 if [ -f "$ENV_FILE" ]; then
@@ -21,6 +14,14 @@ if [ -f "$ENV_FILE" ]; then
   source "$ENV_FILE" || true
   set +a
 fi
+
+BACKUP_ROOT="${BACKUP_ROOT:-/home/dev/qts-backups}"
+PASSPHRASE_FILE="${BACKUP_PASSPHRASE_FILE:-/home/dev/.qts-backup-passphrase}"
+RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-14}"
+OFFSITE_TARGET="${BACKUP_OFFSITE_TARGET:-}"
+OFFSITE_SSH_KEY="${BACKUP_OFFSITE_SSH_KEY:-/home/dev/.ssh/qts_backup_ed25519}"
+OFFSITE_SSH_PORT="${BACKUP_OFFSITE_SSH_PORT:-24700}"
+S3_URI="${BACKUP_S3_URI:-}"
 
 send_telegram() {
   local text="$1"
