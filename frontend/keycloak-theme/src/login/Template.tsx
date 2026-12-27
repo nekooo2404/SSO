@@ -47,6 +47,31 @@ function MoonIcon() {
   );
 }
 
+interface PublicTenantBranding {
+  matched: boolean;
+  tenantSlug?: string | null;
+  displayName?: string | null;
+  logoUrl?: string | null;
+  primaryColor?: string | null;
+}
+
+function hexContrastOnWhite(hex?: string | null): number {
+  if (!hex || !/^#[0-9a-fA-F]{6}$/.test(hex.trim())) return 0;
+  const clean = hex.trim().slice(1);
+  const r = parseInt(clean.slice(0, 2), 16) / 255;
+  const g = parseInt(clean.slice(2, 4), 16) / 255;
+  const b = parseInt(clean.slice(4, 6), 16) / 255;
+  const lin = (c: number) => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+  const lum = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+  return (1.0 + 0.05) / (lum + 0.05);
+}
+
+function isSafeBrandLogo(url?: string | null): boolean {
+  if (!url) return false;
+  const trimmed = url.trim();
+  return (trimmed.startsWith("https://") || trimmed.startsWith("/")) && !trimmed.startsWith("//") && !trimmed.includes("\\");
+}
+
 export function Template({
   kcContext,
   title,
@@ -59,6 +84,8 @@ export function Template({
   const t = getMessages(currentTag);
   const [theme, setTheme] = useState<"light" | "dark">("light");
   const [logoFailed, setLogoFailed] = useState(false);
+  const [tenantLogoFailed, setTenantLogoFailed] = useState(false);
+  const [tenantBranding, setTenantBranding] = useState<PublicTenantBranding | null>(null);
 
   const supportedLocales: Array<{ languageTag: string; label: string; url: string }> =
     kcContext.locale?.supported ?? [
@@ -66,20 +93,53 @@ export function Template({
       { languageTag: "en", label: "English", url: "?kc_locale=en" }
     ];
 
+  const rawRealmName = String(kcContext.realm?.name ?? "").toLowerCase();
+
+  useEffect(() => {
+    if (!rawRealmName || rawRealmName === "platform" || rawRealmName === "master") {
+      return;
+    }
+    let cancelled = false;
+    fetch(`/api/v1/public/branding?realm=${encodeURIComponent(rawRealmName)}`, {
+      headers: { Accept: "application/json" }
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: PublicTenantBranding | null) => {
+        if (!cancelled && data?.matched) {
+          setTenantBranding(data);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [rawRealmName]);
+
   useEffect(() => {
     if (typeof document !== "undefined") {
       document.documentElement.lang = lang;
       document.documentElement.dataset.theme = theme;
+      const accent = tenantBranding?.primaryColor;
+      if (accent && hexContrastOnWhite(accent) >= 4.5 && theme === "light") {
+        document.documentElement.style.setProperty("--accent-primary", accent);
+      } else {
+        document.documentElement.style.removeProperty("--accent-primary");
+      }
     }
-  }, [lang, theme]);
+  }, [lang, theme, tenantBranding]);
 
-  const rawRealmName = String(kcContext.realm?.name ?? "").toLowerCase();
   const realmLabel =
-    rawRealmName === "platform" || !kcContext.realm?.displayName
+    tenantBranding?.displayName ||
+    (rawRealmName === "platform" || !kcContext.realm?.displayName
       ? rawRealmName === "platform"
         ? t.platformWorkspaceLabel
         : kcContext.realm?.displayName || kcContext.realm?.name || t.brandName
-      : kcContext.realm.displayName;
+      : kcContext.realm.displayName);
+
+  const showTenantCoLogo =
+    Boolean(tenantBranding?.matched) &&
+    isSafeBrandLogo(tenantBranding?.logoUrl) &&
+    !tenantLogoFailed;
 
   const message = kcContext.message;
   const localizedSummary = message?.summary
@@ -108,6 +168,7 @@ export function Template({
 
         <div className="auth-brand-content flex items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-2.5">
+            {/* QTS-First Co-branding Lockup: QTS logo is always prominently anchored */}
             <div className="flex h-8 w-8 shrink-0 items-center justify-center">
               {!logoFailed ? (
                 <img
@@ -122,6 +183,17 @@ export function Template({
                 </span>
               )}
             </div>
+            {showTenantCoLogo && tenantBranding?.logoUrl && (
+              <>
+                <span className="text-xs font-semibold text-[var(--text-secondary)]" aria-hidden="true">×</span>
+                <img
+                  src={tenantBranding.logoUrl}
+                  alt={realmLabel}
+                  className="h-7 w-7 shrink-0 rounded-md border border-[var(--border-subtle)] bg-white p-0.5 object-contain"
+                  onError={() => setTenantLogoFailed(true)}
+                />
+              </>
+            )}
             <div className="min-w-0">
               <div className="truncate text-sm font-semibold leading-tight tracking-tight text-[var(--text-primary)]">
                 {t.brandName}
@@ -168,8 +240,14 @@ export function Template({
           </p>
         </div>
 
-        <div className="auth-brand-content hidden lg:block text-xs text-[var(--text-secondary)]">
-          {t.footerNotice}
+        <div className="auth-brand-content hidden lg:flex items-center justify-between gap-3 text-xs text-[var(--text-secondary)]">
+          <span>{t.footerNotice}</span>
+          <a
+            href="/trust"
+            className="shrink-0 font-medium text-[var(--accent-primary)] no-underline hover:underline"
+          >
+            {lang === "vi" ? "Trạng thái & Bảo mật" : "Trust & Status"}
+          </a>
         </div>
       </aside>
 

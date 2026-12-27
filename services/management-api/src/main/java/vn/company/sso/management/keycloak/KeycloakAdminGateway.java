@@ -24,6 +24,17 @@ public interface KeycloakAdminGateway {
 
     void revokeUserSessions(String realmSlug, String userId);
 
+    default List<KeycloakUserSession> listUserSessions(String realmSlug, String userId) {
+        return List.of();
+    }
+
+    default List<KeycloakUserCredential> listUserCredentials(String realmSlug, String userId) {
+        return List.of();
+    }
+
+    default void deleteSession(String realmSlug, String sessionId) {
+    }
+
     void sendExecuteActionsEmail(String realmSlug, String userId, List<String> actions);
 
     void deleteUser(String realmSlug, String userId);
@@ -35,4 +46,21 @@ public interface KeycloakAdminGateway {
     void setClientEnabled(String realmSlug, String clientId, boolean enabled);
 
     void deleteClient(String realmSlug, String clientId);
+
+    record KeycloakUserSession(
+            String id,
+            String ipAddress,
+            long startedAtEpochMs,
+            long lastAccessEpochMs,
+            List<String> clients
+    ) {
+    }
+
+    record KeycloakUserCredential(
+            String id,
+            String type,
+            String userLabel,
+            long createdAtEpochMs
+    ) {
+    }
 }

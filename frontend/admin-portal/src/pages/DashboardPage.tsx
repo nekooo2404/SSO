@@ -5,7 +5,8 @@ import type { NavKey } from "../App";
 import {
   AlertMarkIcon,
   ArrowRightIcon,
-  RefreshArrowsIcon
+  RefreshArrowsIcon,
+  ShieldMarkIcon
 } from "../components/Icons";
 import { messages, type Locale } from "../i18n/messages";
 
@@ -75,7 +76,143 @@ export function DashboardPage({ locale, onNavigate }: DashboardPageProps) {
           <div className="wm-skeleton h-28 w-full" />
         </div>
       ) : summary ? (
-        <div className="space-y-8">
+        <div className="space-y-6 sm:space-y-8">
+          {/* Actionable Executive Security Health Score Card */}
+          {(() => {
+            const score = summary.securityHealthScore ?? 100;
+            const isVi = locale === "vi";
+            const mfaCount = summary.mfaEnforcedTenants ?? summary.activeTenants;
+            const brandedCount = summary.brandedTenants ?? 0;
+            const checklist = [
+              {
+                id: "tenant",
+                done: summary.activeTenants > 0,
+                label: isVi ? "1. Khởi tạo doanh nghiệp hoạt động" : "1. Provision an active enterprise",
+                nav: "tenants" as NavKey
+              },
+              {
+                id: "mfa",
+                done: summary.totalTenants === 0 || mfaCount >= summary.totalTenants,
+                label: isVi
+                  ? "2. Bật chính sách MFA & nhận diện QTS Co-brand"
+                  : "2. Enable MFA policy & QTS Co-branding",
+                nav: "governance" as NavKey
+              },
+              {
+                id: "apps",
+                done: summary.activeApps > 0,
+                label: isVi ? "3. Kết nối ứng dụng & kiểm tra Trust Center" : "3. Connect apps & verify Trust Center",
+                nav: "apps" as NavKey
+              }
+            ];
+            const completedSteps = checklist.filter((c) => c.done).length;
+            return (
+              <section
+                data-testid="dashboard-security-health"
+                className="wm-card p-4 sm:p-6 space-y-4"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                  <div className="flex items-start gap-3">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft-bg)] text-[var(--accent-primary)]">
+                      <ShieldMarkIcon className="h-5 w-5" />
+                    </div>
+                    <div>
+                      <div className="text-xs font-medium text-[var(--text-secondary)]">
+                        {isVi ? "Điểm An toàn Hệ thống" : "Platform Security Health Score"}
+                      </div>
+                      <div className="mt-0.5 flex flex-wrap items-baseline gap-2">
+                        <span className="text-2xl font-semibold text-[var(--text-primary)] tabular-nums">
+                          {score}/100
+                        </span>
+                        <span className={score >= 85 ? "wm-pill wm-pill-green" : "wm-pill wm-pill-amber"}>
+                          {score >= 85
+                            ? isVi
+                              ? "Chuẩn Enterprise"
+                              : "Enterprise Ready"
+                            : isVi
+                              ? "Cần tối ưu thêm"
+                              : "Action Recommended"}
+                        </span>
+                      </div>
+                      <p className="mt-1 mb-0 text-xs text-[var(--text-secondary)] tabular-nums">
+                        {isVi
+                          ? `MFA bảo vệ ${mfaCount}/${summary.totalTenants} đơn vị · ${brandedCount} đơn vị đã gắn nhận diện QTS Co-brand`
+                          : `MFA active on ${mfaCount}/${summary.totalTenants} tenants · ${brandedCount} co-branded`}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex w-full flex-wrap gap-2 sm:w-auto">
+                    {onNavigate && (
+                      <button
+                        type="button"
+                        onClick={() => onNavigate("security")}
+                        className="wm-btn-secondary min-h-[40px] flex-1 sm:flex-none px-3 text-xs"
+                      >
+                        {isVi ? "Bảo mật cá nhân" : "My Security"}
+                      </button>
+                    )}
+                    <a
+                      href="/trust"
+                      data-testid="dashboard-trust-link"
+                      className="wm-btn-secondary min-h-[40px] flex-1 sm:flex-none px-3 text-xs no-underline"
+                    >
+                      {isVi ? "Trang Tin cậy (/trust)" : "Public Trust Center"}
+                    </a>
+                  </div>
+                </div>
+
+                <div
+                  className="h-2 w-full overflow-hidden rounded-full bg-[var(--surface-inset)]"
+                  role="progressbar"
+                  aria-valuenow={score}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                >
+                  <div
+                    className="h-full rounded-full transition-all duration-300"
+                    style={{
+                      width: `${score}%`,
+                      backgroundColor: score >= 85 ? "var(--sem-green-dot)" : "var(--sem-amber-dot)"
+                    }}
+                  />
+                </div>
+
+                {/* 3-Minute Setup Checklist */}
+                <details className="qts-details" open={completedSteps < checklist.length}>
+                  <summary>
+                    <span>
+                      {isVi
+                        ? `Thiết lập nhanh trong 3 phút (${completedSteps}/${checklist.length} hoàn tất)`
+                        : `3-Minute Enterprise Setup (${completedSteps}/${checklist.length} complete)`}
+                    </span>
+                  </summary>
+                  <div className="grid gap-2 sm:grid-cols-3">
+                    {checklist.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => onNavigate?.(item.nav)}
+                        className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3 py-2.5 text-left text-xs transition-colors hover:bg-[var(--surface-hover)] cursor-pointer"
+                      >
+                        <span
+                          className={
+                            item.done
+                              ? "font-medium text-[var(--sem-green-text)]"
+                              : "font-medium text-[var(--text-primary)]"
+                          }
+                        >
+                          {item.done ? "✓ " : "○ "}
+                          {item.label}
+                        </span>
+                        <ArrowRightIcon className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+                      </button>
+                    ))}
+                  </div>
+                </details>
+              </section>
+            );
+          })()}
+
           {/* Show status strip only when there is a pending approval or sync error */}
           {hasUrgentQueue && (
             <section

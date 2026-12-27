@@ -4,12 +4,15 @@ import type {
   AccessRequestView,
   AdminMeResponse,
   EmployeeGovernanceView,
+  MfaPolicy,
   ProductCatalogResponse,
   TenantGovernanceOverview,
   TenantResponse
 } from "../api/types";
 import { ModalDialog } from "../components/ModalDialog";
+import { QtsBrandMark } from "../components/QtsBrandMark";
 import { messages, type Locale } from "../i18n/messages";
+import { hexContrastOnWhite, isSafeLogoUrl } from "../utils/wcag";
 
 interface GovernancePageProps {
   locale: Locale;
@@ -43,6 +46,12 @@ export function GovernancePage({ locale, currentUser }: GovernancePageProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  // QTS-First Co-branding & Risk-based MFA Policy modal (Global Admin & Company Owner)
+  const [brandModalOpen, setBrandModalOpen] = useState(false);
+  const [brandLogoUrl, setBrandLogoUrl] = useState("");
+  const [brandPrimaryColor, setBrandPrimaryColor] = useState("#1d4ed8");
+  const [brandMfaPolicy, setBrandMfaPolicy] = useState<MfaPolicy>("RISK_BASED");
 
   // Commercial & White-Label Branding modal (Global Admin)
   const [commModalOpen, setCommModalOpen] = useState(false);
@@ -396,6 +405,44 @@ export function GovernancePage({ locale, currentUser }: GovernancePageProps) {
   const activeGrantProductCatalog = catalog.find((c) => c.productCode === grantProductCode) ?? null;
   const activeGrantCeiling = entitlementByProduct.get(grantProductCode) ?? null;
 
+  function openBrandMfaModal() {
+    const c = overview?.commercial;
+    const matchedTenant = tenants.find((t) => t.id === selectedTenantId);
+    setBrandLogoUrl(matchedTenant?.logoUrl ?? c?.logoUrl ?? "");
+    setBrandPrimaryColor(matchedTenant?.primaryColor ?? c?.primaryColor ?? "#1d4ed8");
+    setBrandMfaPolicy((matchedTenant?.mfaPolicy as MfaPolicy | undefined) ?? "RISK_BASED");
+    setBrandModalOpen(true);
+  }
+
+  async function handleSaveBrandMfa(e: FormEvent) {
+    e.preventDefault();
+    if (!selectedTenantId) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const updatedTenant = await apiClient.updateTenantBranding(selectedTenantId, {
+        logoUrl: brandLogoUrl.trim() || null,
+        primaryColor: brandPrimaryColor.trim() || null,
+        mfaPolicy: brandMfaPolicy
+      });
+      setTenants((prev) => prev.map((t) => (t.id === updatedTenant.id ? updatedTenant : t)));
+      await reloadOverview(selectedTenantId);
+      setBrandModalOpen(false);
+      setNotice(
+        locale === "vi"
+          ? "Đã cập nhật nhận diện QTS Co-brand và chính sách MFA doanh nghiệp."
+          : "Enterprise QTS Co-branding and MFA policy updated."
+      );
+    } catch (err) {
+      if (!(err instanceof StepUpRequiredError)) {
+        setError(err instanceof ApiError ? err.message : String(err));
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function openCommercialModal() {
     const c = overview?.commercial;
     setCommSeatLimit(c?.seatLimit != null ? String(c.seatLimit) : "");
@@ -595,16 +642,28 @@ export function GovernancePage({ locale, currentUser }: GovernancePageProps) {
                   )}
                 </div>
               </div>
-              {isGlobalAdmin && (
-                <button
-                  type="button"
-                  data-testid="configure-commercial-btn"
-                  onClick={openCommercialModal}
-                  className="wm-btn-secondary w-full sm:w-auto sm:h-8 px-3 text-xs shrink-0"
-                >
-                  {locale === "vi" ? "Gói thương mại & Thương hiệu" : "Commercial & Branding"}
-                </button>
-              )}
+              <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto shrink-0">
+                {canManageCompany && (
+                  <button
+                    type="button"
+                    data-testid="configure-brand-mfa-btn"
+                    onClick={openBrandMfaModal}
+                    className="wm-btn-secondary flex-1 sm:flex-none sm:h-8 px-3 text-xs shrink-0"
+                  >
+                    {locale === "vi" ? "Thương hiệu & MFA" : "Co-brand & MFA"}
+                  </button>
+                )}
+                {isGlobalAdmin && (
+                  <button
+                    type="button"
+                    data-testid="configure-commercial-btn"
+                    onClick={openCommercialModal}
+                    className="wm-btn-secondary flex-1 sm:flex-none sm:h-8 px-3 text-xs shrink-0"
+                  >
+                    {locale === "vi" ? "Gói thương mại" : "Commercial Limits"}
+                  </button>
+                )}
+              </div>
             </div>
           )}
 
@@ -1634,6 +1693,158 @@ export function GovernancePage({ locale, currentUser }: GovernancePageProps) {
             </button>
           </div>
         </form>
+      </ModalDialog>
+      {/* Modal 7: QTS-First Co-branding & Risk-based MFA Policy (Global Admin & Company Owner) */}
+      <ModalDialog
+        open={brandModalOpen}
+        title={
+          locale === "vi"
+            ? "Nhận diện QTS Co-brand & Chính sách MFA"
+            : "QTS Co-branding & MFA Policy"
+        }
+        subtitle={
+          locale === "vi"
+            ? "Thương hiệu QTS luôn hiện diện cố định song hành cùng logo doanh nghiệp của bạn."
+            : "QTS Identity stays prominently anchored alongside your enterprise logo and accent."
+        }
+        closeLabel={m.common.close}
+        testId="brand-mfa-modal"
+        onClose={() => setBrandModalOpen(false)}
+      >
+        {(() => {
+          const contrast = hexContrastOnWhite(brandPrimaryColor);
+          const contrastOk = contrast !== null && contrast >= 4.5;
+          const previewAccent = contrastOk ? brandPrimaryColor : "#1d4ed8";
+          const safeLogo = isSafeLogoUrl(brandLogoUrl);
+          return (
+            <form onSubmit={(e) => void handleSaveBrandMfa(e)} className="space-y-4">
+              {/* Live QTS-First Co-brand Login Preview */}
+              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-4 space-y-3">
+                <div className="text-[11px] font-medium uppercase tracking-wide text-[var(--text-muted)]">
+                  {locale === "vi" ? "Xem trước màn hình đăng nhập" : "Live Login Lockup Preview"}
+                </div>
+                <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-4 space-y-3">
+                  <div className="flex items-center gap-2.5">
+                    <QtsBrandMark size={30} />
+                    {safeLogo && (
+                      <>
+                        <span className="text-xs font-semibold text-[var(--text-muted)]">×</span>
+                        <img
+                          src={brandLogoUrl.trim()}
+                          alt="Enterprise preview"
+                          className="h-7 w-7 rounded object-contain bg-white p-0.5 border border-[var(--border-subtle)]"
+                        />
+                      </>
+                    )}
+                    <div className="min-w-0">
+                      <div className="truncate text-xs font-semibold text-[var(--text-primary)]">
+                        QTS SSO {overview?.tenantDisplayName ? `· ${overview.tenantDisplayName}` : ""}
+                      </div>
+                      <div className="text-[11px] text-[var(--text-muted)]">
+                        Protected by QTS Identity
+                      </div>
+                    </div>
+                  </div>
+                  <div
+                    className="rounded-lg py-2 text-center text-xs font-semibold text-white"
+                    style={{ backgroundColor: previewAccent }}
+                  >
+                    {locale === "vi" ? "Tiếp tục đăng nhập" : "Continue to sign in"}
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="brand-logo-url" className="mb-1 block text-xs font-medium text-[var(--text-primary)]">
+                  {locale === "vi" ? "URL Logo doanh nghiệp (https://...)" : "Enterprise Logo URL (https://...)"}
+                </label>
+                <input
+                  id="brand-logo-url"
+                  type="url"
+                  placeholder="https://congty.vn/logo.png"
+                  value={brandLogoUrl}
+                  onChange={(e) => setBrandLogoUrl(e.target.value)}
+                  className="wm-input h-10 w-full px-3 text-sm"
+                />
+              </div>
+
+              <div>
+                <div className="mb-1 flex items-center justify-between gap-2">
+                  <label htmlFor="brand-color" className="block text-xs font-medium text-[var(--text-primary)]">
+                    {locale === "vi" ? "Màu nhấn doanh nghiệp (HEX)" : "Enterprise Accent Color (HEX)"}
+                  </label>
+                  {contrast !== null && (
+                    <span className={contrastOk ? "wm-pill wm-pill-green text-[11px]" : "wm-pill wm-pill-amber text-[11px]"}>
+                      {contrast}:1 {contrastOk ? "WCAG AA" : locale === "vi" ? "Hơi sáng (tự dùng màu QTS)" : "Low contrast"}
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="color"
+                    aria-label="Color picker"
+                    value={/^#[0-9a-fA-F]{6}$/.test(brandPrimaryColor) ? brandPrimaryColor : "#1d4ed8"}
+                    onChange={(e) => setBrandPrimaryColor(e.target.value)}
+                    className="h-10 w-12 shrink-0 cursor-pointer rounded-lg border border-[var(--border-subtle)] bg-transparent p-1"
+                  />
+                  <input
+                    id="brand-color"
+                    type="text"
+                    placeholder="#1d4ed8"
+                    value={brandPrimaryColor}
+                    onChange={(e) => setBrandPrimaryColor(e.target.value)}
+                    className="wm-input h-10 w-full px-3 text-sm font-mono"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="brand-mfa-policy" className="mb-1 block text-xs font-medium text-[var(--text-primary)]">
+                  {locale === "vi" ? "Chính sách Xác thực đa lớp (MFA / Passkey)" : "Multi-Factor Authentication Policy"}
+                </label>
+                <select
+                  id="brand-mfa-policy"
+                  data-testid="brand-mfa-policy-select"
+                  value={brandMfaPolicy}
+                  onChange={(e) => setBrandMfaPolicy(e.target.value as MfaPolicy)}
+                  className="wm-select h-10 w-full px-3 text-sm"
+                >
+                  <option value="RISK_BASED">
+                    {locale === "vi"
+                      ? "Phân tầng theo rủi ro — Bắt buộc Quản trị & Chủ DN (Khuyến nghị)"
+                      : "Risk-Based — Mandatory for Admins & Owners (Recommended)"}
+                  </option>
+                  <option value="REQUIRED_ALL">
+                    {locale === "vi"
+                      ? "Bắt buộc 100% toàn bộ nhân sự doanh nghiệp (Chuẩn ISO/Tài chính)"
+                      : "Mandatory 100% Organization-wide (ISO / Finance)"}
+                  </option>
+                  <option value="OPTIONAL">
+                    {locale === "vi" ? "Tùy chọn theo người dùng" : "Optional per user"}
+                  </option>
+                </select>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setBrandModalOpen(false)}
+                  className="wm-btn-secondary h-10 px-4 text-xs"
+                >
+                  {m.common.cancel}
+                </button>
+                <button
+                  type="submit"
+                  data-testid="save-brand-mfa-btn"
+                  disabled={busy}
+                  className="wm-btn-primary h-10 px-4 text-xs"
+                >
+                  {m.common.save}
+                </button>
+              </div>
+            </form>
+          );
+        })()}
       </ModalDialog>
     </section>
   );

@@ -26,7 +26,9 @@ import { AppsPage } from "./pages/AppsPage";
 import { AuditDlqPage } from "./pages/AuditDlqPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { GovernancePage } from "./pages/GovernancePage";
+import { SecurityCenterPage } from "./pages/SecurityCenterPage";
 import { TenantsPage } from "./pages/TenantsPage";
+import { TrustStatusPage } from "./pages/TrustStatusPage";
 import { UsersPage } from "./pages/UsersPage";
 import { WorkspaceLauncherPage } from "./pages/WorkspaceLauncherPage";
 
@@ -38,7 +40,8 @@ export type NavKey =
   | "apps"
   | "users"
   | "approvals"
-  | "audit";
+  | "audit"
+  | "security";
 
 const VALID_NAV_KEYS: readonly NavKey[] = [
   "launcher",
@@ -48,8 +51,18 @@ const VALID_NAV_KEYS: readonly NavKey[] = [
   "apps",
   "users",
   "approvals",
-  "audit"
+  "audit",
+  "security"
 ];
+
+function isPublicTrustLocation(): boolean {
+  if (typeof window === "undefined") {
+    return false;
+  }
+  const p = window.location.pathname.replace(/\/+$/, "").toLowerCase();
+  const h = window.location.hash.toLowerCase();
+  return p === "/trust" || p === "/status" || h === "#/trust" || h === "#/status";
+}
 
 type SessionStatus = "loading" | "authenticated" | "unauthenticated" | "error";
 type ThemeMode = "light" | "dark";
@@ -158,6 +171,9 @@ export function App() {
   const [discoveryNotice, setDiscoveryNotice] = useState<string | null>(null);
   const [discovering, setDiscovering] = useState(false);
 
+  const [publicTrustView, setPublicTrustView] = useState<boolean>(() => isPublicTrustLocation());
+  const [helpOpen, setHelpOpen] = useState(false);
+
   const [authErrorFromUrl] = useState(() => {
     if (typeof window === "undefined") {
       return false;
@@ -191,10 +207,15 @@ export function App() {
       return;
     }
     const onHashChange = () => {
+      setPublicTrustView(isPublicTrustLocation());
       setActiveNav(readNavFromHash());
     };
     window.addEventListener("hashchange", onHashChange);
-    return () => window.removeEventListener("hashchange", onHashChange);
+    window.addEventListener("popstate", onHashChange);
+    return () => {
+      window.removeEventListener("hashchange", onHashChange);
+      window.removeEventListener("popstate", onHashChange);
+    };
   }, []);
 
   const selectNav = useCallback((key: NavKey) => {
@@ -231,7 +252,9 @@ export function App() {
             setWasRemembered(true);
           }
           if (me.persona === "EMPLOYEE" || me.persona === "APP_ADMIN") {
-            setActiveNav("launcher");
+            if (activeNav !== "security") {
+              setActiveNav("launcher");
+            }
           } else if (!me.global && (activeNav === "tenants" || activeNav === "apps" || activeNav === "audit")) {
             setActiveNav("governance");
           }
@@ -353,6 +376,11 @@ export function App() {
               key: "launcher",
               label: locale === "vi" ? "Ứng dụng của tôi" : "My Apps",
               icon: AppGridIcon
+            },
+            {
+              key: "security",
+              label: locale === "vi" ? "Bảo mật cá nhân" : "My Security",
+              icon: ShieldMarkIcon
             }
           ]
         }
@@ -380,7 +408,14 @@ export function App() {
           {
             id: "governance",
             heading: m.app.navGovernanceGroup,
-            items: [{ key: "audit", label: m.nav.auditDlq, icon: LedgerScrollIcon }]
+            items: [
+              { key: "audit", label: m.nav.auditDlq, icon: LedgerScrollIcon },
+              {
+                key: "security",
+                label: locale === "vi" ? "Bảo mật cá nhân" : "My Security",
+                icon: ShieldMarkIcon
+              }
+            ]
           }
         ]
       : [
@@ -395,10 +430,32 @@ export function App() {
               },
               { key: "governance", label: m.nav.governance, icon: ShieldMarkIcon },
               { key: "users", label: m.nav.users, icon: DirectoryUsersIcon },
-              { key: "approvals", label: m.nav.approvals, icon: ApprovalCheckIcon }
+              { key: "approvals", label: m.nav.approvals, icon: ApprovalCheckIcon },
+              {
+                key: "security",
+                label: locale === "vi" ? "Bảo mật cá nhân" : "My Security",
+                icon: ShieldMarkIcon
+              }
             ]
           }
         ];
+
+  if (publicTrustView) {
+    return (
+      <TrustStatusPage
+        locale={locale}
+        theme={theme}
+        onToggleTheme={() => setTheme((prev) => (prev === "light" ? "dark" : "light"))}
+        onToggleLocale={() => setLocale((prev) => (prev === "vi" ? "en" : "vi"))}
+        onBackToPortal={() => {
+          setPublicTrustView(false);
+          if (typeof window !== "undefined") {
+            window.history.pushState(null, "", "/");
+          }
+        }}
+      />
+    );
+  }
 
   if (sessionStatus === "loading") {
     return (
@@ -499,8 +556,20 @@ export function App() {
             </p>
           </div>
 
-          <div className="auth-brand-content hidden lg:block text-xs text-[var(--text-secondary)]">
-            {m.app.loginFooterHint}
+          <div className="auth-brand-content hidden lg:flex items-center justify-between gap-3 text-xs text-[var(--text-secondary)]">
+            <span>{m.app.loginFooterHint}</span>
+            <a
+              href="/trust"
+              data-testid="login-trust-link"
+              onClick={(e) => {
+                e.preventDefault();
+                setPublicTrustView(true);
+                window.history.pushState(null, "", "/trust");
+              }}
+              className="shrink-0 font-medium text-[var(--accent-primary)] no-underline hover:underline"
+            >
+              {locale === "vi" ? "Trạng thái & Bảo mật" : "Trust & Status"}
+            </a>
           </div>
         </aside>
 
@@ -637,9 +706,20 @@ export function App() {
                 </button>
               </form>
 
-              <p className="mt-7 mb-0 border-t border-[var(--border-subtle)] pt-5 text-xs leading-relaxed text-[var(--text-secondary)]">
-                {m.app.loginAdminFallbackHint}
-              </p>
+              <div className="mt-7 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-5 text-xs leading-relaxed text-[var(--text-secondary)]">
+                <p className="m-0">{m.app.loginAdminFallbackHint}</p>
+                <a
+                  href="/trust"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    setPublicTrustView(true);
+                    window.history.pushState(null, "", "/trust");
+                  }}
+                  className="font-medium text-[var(--accent-primary)] no-underline hover:underline lg:hidden"
+                >
+                  {locale === "vi" ? "Trạng thái & Bảo mật →" : "Trust & Status →"}
+                </a>
+              </div>
             </section>
           </main>
         </div>
@@ -667,6 +747,8 @@ export function App() {
           return "Kết nối";
         case "audit":
           return "Lịch sử";
+        case "security":
+          return "Bảo mật";
       }
     }
     switch (key) {
@@ -682,12 +764,14 @@ export function App() {
         return "Apps";
       case "users":
         return "People";
+      case "security":
+        return "Security";
       default:
         return fallback;
     }
   };
   const mobilePrimaryKeys: NavKey[] = isEndUserPersona
-    ? ["launcher"]
+    ? ["launcher", "security"]
     : isGlobalScope
       ? ["dashboard", "tenants", "governance", "approvals"]
       : ["launcher", "governance", "users", "approvals"];
@@ -714,6 +798,14 @@ export function App() {
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            aria-label={locale === "vi" ? "Hướng dẫn nhanh" : "Quick guide"}
+            onClick={() => setHelpOpen(true)}
+            className="ws-rail-btn h-10 w-10 p-0 text-xs font-semibold text-[var(--text-primary)]"
+          >
+            ?
+          </button>
           <button
             type="button"
             aria-label={m.app.themeToggleLabel}
@@ -834,6 +926,28 @@ export function App() {
             </button>
           </div>
 
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              data-testid="quick-help-btn"
+              onClick={() => setHelpOpen(true)}
+              className="ws-rail-btn w-full"
+            >
+              <span>? {locale === "vi" ? "Hướng dẫn" : "Guide"}</span>
+            </button>
+            <a
+              href="/trust"
+              onClick={(e) => {
+                e.preventDefault();
+                setPublicTrustView(true);
+                window.history.pushState(null, "", "/trust");
+              }}
+              className="ws-rail-btn w-full no-underline"
+            >
+              <span>{locale === "vi" ? "Tin cậy" : "Trust"}</span>
+            </a>
+          </div>
+
           <button
             type="button"
             data-testid="logout-btn"
@@ -901,7 +1015,7 @@ export function App() {
         <main className="ws-main-content mx-auto w-full max-w-[1160px] flex-1 px-4 py-4 sm:px-8 sm:py-7 lg:px-10 lg:py-9">
           <PageErrorBoundary resetKey={activeNav} locale={locale}>
             {activeNav === "launcher" && currentUser && (
-              <WorkspaceLauncherPage locale={locale} currentUser={currentUser} />
+              <WorkspaceLauncherPage locale={locale} currentUser={currentUser} onNavigate={selectNav} />
             )}
             {activeNav === "dashboard" && (
               <DashboardPage locale={locale} onNavigate={selectNav} />
@@ -916,6 +1030,7 @@ export function App() {
               <ApprovalsPage locale={locale} currentUser={currentUser} />
             )}
             {activeNav === "audit" && <AuditDlqPage locale={locale} />}
+            {activeNav === "security" && <SecurityCenterPage locale={locale} />}
           </PageErrorBoundary>
         </main>
       </div>
@@ -947,22 +1062,6 @@ export function App() {
             </a>
           );
         })}
-        {isEndUserPersona && currentUser?.accountConsoleUrl && (
-          <a
-            href={currentUser.accountConsoleUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            data-testid="mobile-tab-security"
-            className="ws-mobile-tab"
-          >
-            <span className="ws-mobile-tab-pill" aria-hidden="true">
-              <ShieldMarkIcon className="h-5 w-5" />
-            </span>
-            <span className="ws-mobile-tab-label">
-              {locale === "vi" ? "Bảo mật" : "Security"}
-            </span>
-          </a>
-        )}
         <button
           type="button"
           data-testid="mobile-tab-more"
@@ -1066,6 +1165,82 @@ export function App() {
             >
               <LogoutDoorIcon className="h-4 w-4" />
               <span>{m.app.logout}</span>
+            </button>
+          </div>
+        </div>
+      </ModalDialog>
+
+      {/* Contextual Plain-Language Quick Help Dialog */}
+      <ModalDialog
+        open={helpOpen}
+        title={locale === "vi" ? `Hướng dẫn nhanh · ${activeNavLabel}` : `Quick Guide · ${activeNavLabel}`}
+        subtitle={
+          locale === "vi"
+            ? "Giải thích ngắn gọn bằng ngôn ngữ dễ hiểu, không dùng thuật ngữ kỹ thuật."
+            : "Plain-language guidance for this workspace section."
+        }
+        closeLabel={m.common.close}
+        testId="contextual-help-modal"
+        onClose={() => setHelpOpen(false)}
+      >
+        <div className="space-y-4 text-sm text-[var(--text-secondary)] leading-relaxed">
+          {activeNav === "dashboard" && (
+            <p className="m-0">
+              {locale === "vi"
+                ? "Trang Tổng quan hiển thị Điểm An toàn Hệ thống (0–100), các yêu cầu đang chờ duyệt và các bước thiết lập nhanh trong 3 phút. Bấm vào bất kỳ ô chỉ số nào để đi thẳng đến màn hình xử lý."
+                : "Overview highlights your Platform Security Health Score (0–100), pending approvals, and the 3-minute setup checklist."}
+            </p>
+          )}
+          {activeNav === "governance" && (
+            <p className="m-0">
+              {locale === "vi"
+                ? "Quản lý gói phần mềm doanh nghiệp được mua, ủy quyền Admin cho từng phần mềm, thêm nhân sự trong Core HRM và bấm nút 'Thương hiệu & MFA' để gắn logo công ty cùng chính sách xác thực 2 lớp."
+                : "Manage licensed software packages, delegate App Admins, onboard employees in Core HRM, and configure QTS Co-branding & MFA policies."}
+            </p>
+          )}
+          {activeNav === "security" && (
+            <p className="m-0">
+              {locale === "vi"
+                ? "Tại đây bạn xem toàn bộ thiết bị đang đăng nhập, đăng xuất từ xa các phiên lạ chỉ bằng 1 chạm, và kích hoạt Passkey (FaceID/Vân tay) hoặc mã OTP."
+                : "Inspect active device sessions, sign out unfamiliar devices in one tap, and enroll Passkeys or OTP authenticators."}
+            </p>
+          )}
+          {activeNav === "audit" && (
+            <p className="m-0">
+              {locale === "vi"
+                ? "Theo dõi trạng thái đồng bộ dữ liệu sang các phần mềm con và tra cứu nhật ký hoạt động bảo mật. Bấm 'Xuất CSV' hoặc 'Xuất JSON' để tải báo cáo phục vụ kiểm toán."
+                : "Monitor app sync deliveries and security audit trails. Use Export CSV or Export JSON to download compliance reports."}
+            </p>
+          )}
+          {activeNav !== "dashboard" &&
+            activeNav !== "governance" &&
+            activeNav !== "security" &&
+            activeNav !== "audit" && (
+              <p className="m-0">
+                {locale === "vi"
+                  ? "Mọi thay đổi nhạy cảm trên QTS SSO đều được bảo vệ bằng cơ chế phê duyệt 2 bước, xác thực đa lớp (MFA) và ghi nhận đầy đủ vào nhật ký kiểm toán."
+                  : "All sensitive changes in QTS SSO are protected by 4-eyes approval, multi-factor authentication, and immutable audit logging."}
+              </p>
+            )}
+          <div className="flex flex-wrap justify-between gap-2 border-t border-[var(--border-subtle)] pt-3">
+            <a
+              href="/trust"
+              onClick={(e) => {
+                e.preventDefault();
+                setHelpOpen(false);
+                setPublicTrustView(true);
+                window.history.pushState(null, "", "/trust");
+              }}
+              className="wm-btn-secondary h-9 px-3 text-xs no-underline"
+            >
+              {locale === "vi" ? "Xem Trang Tin cậy & Trạng thái" : "Open Trust & Status Center"}
+            </a>
+            <button
+              type="button"
+              onClick={() => setHelpOpen(false)}
+              className="wm-btn-primary h-9 px-4 text-xs"
+            >
+              {locale === "vi" ? "Đã hiểu" : "Got it"}
             </button>
           </div>
         </div>

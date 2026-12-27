@@ -2,6 +2,9 @@ package vn.company.sso.management.audit;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
@@ -96,6 +99,19 @@ public class AuditAndOutboxController {
             long failedOutboxEvents = outboxEventRepository.countByStatus("FAILED");
             long pendingDeliveries = eventDeliveryRepository.countByStatus("PENDING");
             long dlqDeliveries = eventDeliveryRepository.countByStatusIn(DLQ_STATUSES);
+            List<TenantEntity> allTenants = tenantRepository.findAllByOrderByCreatedAtDesc().stream()
+                    .filter(t -> t.getStatus() != TenantStatus.DELETED)
+                    .toList();
+            long mfaEnforcedTenants = allTenants.stream()
+                    .filter(t -> !"OPTIONAL".equalsIgnoreCase(t.getMfaPolicy()))
+                    .count();
+            long brandedTenants = allTenants.stream()
+                    .filter(t -> StringUtils.hasText(t.getLogoUrl()) || StringUtils.hasText(t.getPrimaryColor()))
+                    .count();
+            int healthScore = computeSecurityHealthScore(
+                    activeTenants, totalTenants, activeApps, pendingApprovals,
+                    failedOutboxEvents, dlqDeliveries, mfaEnforcedTenants
+            );
             return new DashboardSummaryResponse(
                     totalTenants,
                     activeTenants,
@@ -105,13 +121,16 @@ public class AuditAndOutboxController {
                     pendingOutboxEvents,
                     failedOutboxEvents,
                     pendingDeliveries,
-                    dlqDeliveries
+                    dlqDeliveries,
+                    healthScore,
+                    mfaEnforcedTenants,
+                    brandedTenants
             );
         }
 
         UUID tenantId = principal.tenantId();
         if (tenantId == null) {
-            return new DashboardSummaryResponse(0, 0, 0, 0, 0, 0, 0, 0, 0);
+            return new DashboardSummaryResponse(0, 0, 0, 0, 0, 0, 0, 0, 0, 100, 0, 0);
         }
         Optional<TenantEntity> tenantOpt = tenantRepository.findById(tenantId);
         long totalTenants = tenantOpt.filter(t -> t.getStatus() != TenantStatus.DELETED).isPresent() ? 1L : 0L;
@@ -123,6 +142,16 @@ public class AuditAndOutboxController {
         long failedOutboxEvents = outboxEventRepository.countByTenantIdAndStatus(tenantId, "FAILED");
         long pendingDeliveries = eventDeliveryRepository.countByTenantIdAndStatus(tenantId, "PENDING");
         long dlqDeliveries = eventDeliveryRepository.countByTenantIdAndStatusIn(tenantId, DLQ_STATUSES);
+        long mfaEnforcedTenants = tenantOpt
+                .filter(t -> !"OPTIONAL".equalsIgnoreCase(t.getMfaPolicy()))
+                .isPresent() ? 1L : 0L;
+        long brandedTenants = tenantOpt
+                .filter(t -> StringUtils.hasText(t.getLogoUrl()) || StringUtils.hasText(t.getPrimaryColor()))
+                .isPresent() ? 1L : 0L;
+        int healthScore = computeSecurityHealthScore(
+                activeTenants, totalTenants, activeApps, pendingApprovals,
+                failedOutboxEvents, dlqDeliveries, mfaEnforcedTenants
+        );
 
         return new DashboardSummaryResponse(
                 totalTenants,
@@ -133,8 +162,40 @@ public class AuditAndOutboxController {
                 pendingOutboxEvents,
                 failedOutboxEvents,
                 pendingDeliveries,
-                dlqDeliveries
+                dlqDeliveries,
+                healthScore,
+                mfaEnforcedTenants,
+                brandedTenants
         );
+    }
+
+    private int computeSecurityHealthScore(
+            long activeTenants,
+            long totalTenants,
+            long activeApps,
+            long pendingApprovals,
+            long failedOutbox,
+            long dlqDeliveries,
+            long mfaEnforcedTenants
+    ) {
+        int score = 100;
+        if (failedOutbox > 0) {
+            score -= Math.min(20, (int) failedOutbox * 5);
+        }
+        if (dlqDeliveries > 0) {
+            score -= Math.min(20, (int) dlqDeliveries * 5);
+        }
+        if (pendingApprovals > 5) {
+            score -= Math.min(10, (int) (pendingApprovals - 5) * 2);
+        }
+        if (totalTenants > 0 && mfaEnforcedTenants < totalTenants) {
+            long unguarded = totalTenants - mfaEnforcedTenants;
+            score -= Math.min(15, (int) unguarded * 5);
+        }
+        if (totalTenants > 0 && activeTenants == 0 && activeApps == 0) {
+            score -= 5;
+        }
+        return Math.max(35, Math.min(100, score));
     }
 
     @GetMapping("/audit-logs")
@@ -200,6 +261,117 @@ public class AuditAndOutboxController {
                 .limit(safeLimit)
                 .map(AuditLogResponse::from)
                 .toList();
+    }
+
+    @GetMapping("/audit-logs/export")
+    public ResponseEntity<byte[]> exportAuditLogs(
+            @RequestParam(value = "format", required = false, defaultValue = "csv") String format,
+            @RequestParam(value = "operationId", required = false) String operationId,
+            @RequestParam(value = "correlationId", required = false) String correlationId,
+            @RequestParam(value = "tenantId", required = false) UUID tenantId,
+            @RequestParam(value = "action", required = false) String actionFilter,
+            @RequestParam(value = "from", required = false) String fromIso,
+            @RequestParam(value = "to", required = false) String toIso,
+            @RequestParam(value = "limit", required = false, defaultValue = "1000") int limit,
+            Authentication authentication
+    ) {
+        AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
+        List<AuditLogResponse> baseLogs = listAuditLogs(
+                operationId,
+                correlationId,
+                tenantId,
+                Math.min(Math.max(1, limit), 2000),
+                0,
+                authentication
+        );
+
+        Instant fromInstant = parseOptionalInstant(fromIso);
+        Instant toInstant = parseOptionalInstant(toIso);
+        String normalizedAction = StringUtils.hasText(actionFilter) ? actionFilter.trim().toUpperCase(java.util.Locale.ROOT) : null;
+
+        List<AuditLogResponse> filtered = baseLogs.stream()
+                .filter(item -> normalizedAction == null
+                        || (item.action() != null && item.action().toUpperCase(java.util.Locale.ROOT).contains(normalizedAction)))
+                .filter(item -> fromInstant == null
+                        || (item.createdAt() != null && !item.createdAt().isBefore(fromInstant)))
+                .filter(item -> toInstant == null
+                        || (item.createdAt() != null && !item.createdAt().isAfter(toInstant)))
+                .toList();
+
+        boolean isJson = "json".equalsIgnoreCase(format);
+        String timestampSlug = Instant.now().toString().replace(":", "").replace(".", "");
+        String filename = "qts-sso-audit-" + timestampSlug + (isJson ? ".json" : ".csv");
+
+        auditService.record(new AuditRecordCmd(
+                CorrelationIdFilter.currentCorrelationId(),
+                null,
+                principal.issuer(),
+                principal.subject(),
+                principal.tenantId(),
+                "AUDIT_LOG_EXPORT",
+                "AUDIT_LOG",
+                filename,
+                "EXPORTED",
+                toJson(Map.of("format", isJson ? "json" : "csv", "rowCount", filtered.size()))
+        ));
+
+        if (isJson) {
+            byte[] jsonBytes = toJson(Map.of(
+                    "exportedAt", Instant.now().toString(),
+                    "exportedBy", principal.email() != null ? principal.email() : principal.subject(),
+                    "count", filtered.size(),
+                    "records", filtered
+            )).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            return ResponseEntity.ok()
+                    .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(jsonBytes);
+        }
+
+        StringBuilder sb = new StringBuilder("\uFEFF");
+        sb.append("created_at,action,outcome,actor_sub,actor_iss,tenant_id,target_type,target_id,operation_id,correlation_id,details_json\n");
+        for (AuditLogResponse row : filtered) {
+            sb.append(csvCell(row.createdAt() != null ? row.createdAt().toString() : "")).append(',')
+                    .append(csvCell(row.action())).append(',')
+                    .append(csvCell(row.outcome())).append(',')
+                    .append(csvCell(row.actorSub())).append(',')
+                    .append(csvCell(row.actorIss())).append(',')
+                    .append(csvCell(row.tenantId() != null ? row.tenantId().toString() : "")).append(',')
+                    .append(csvCell(row.targetType())).append(',')
+                    .append(csvCell(row.targetId())).append(',')
+                    .append(csvCell(row.operationId())).append(',')
+                    .append(csvCell(row.correlationId())).append(',')
+                    .append(csvCell(row.detailsJson())).append('\n');
+        }
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")
+                .contentType(MediaType.parseMediaType("text/csv; charset=utf-8"))
+                .body(sb.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    private static Instant parseOptionalInstant(String raw) {
+        if (!StringUtils.hasText(raw)) {
+            return null;
+        }
+        try {
+            return Instant.parse(raw.trim());
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private static String csvCell(String raw) {
+        if (raw == null) {
+            return "\"\"";
+        }
+        String safe = raw;
+        if (!safe.isEmpty()) {
+            char first = safe.charAt(0);
+            if (first == '=' || first == '+' || first == '-' || first == '@' || first == '\t' || first == '\r') {
+                safe = "'" + safe;
+            }
+        }
+        return "\"" + safe.replace("\"", "\"\"") + "\"";
     }
 
     @GetMapping("/outbox")
@@ -393,8 +565,37 @@ public class AuditAndOutboxController {
             long pendingOutboxEvents,
             long failedOutboxEvents,
             long pendingDeliveries,
-            long dlqDeliveries
+            long dlqDeliveries,
+            int securityHealthScore,
+            long mfaEnforcedTenants,
+            long brandedTenants
     ) {
+        public DashboardSummaryResponse(
+                long totalTenants,
+                long activeTenants,
+                long totalApps,
+                long activeApps,
+                long pendingApprovals,
+                long pendingOutboxEvents,
+                long failedOutboxEvents,
+                long pendingDeliveries,
+                long dlqDeliveries
+        ) {
+            this(
+                    totalTenants,
+                    activeTenants,
+                    totalApps,
+                    activeApps,
+                    pendingApprovals,
+                    pendingOutboxEvents,
+                    failedOutboxEvents,
+                    pendingDeliveries,
+                    dlqDeliveries,
+                    100,
+                    activeTenants,
+                    0
+            );
+        }
     }
 
     public record AuditLogResponse(

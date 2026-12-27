@@ -368,6 +368,30 @@ export function AuditDlqPage({ locale }: AuditDlqPageProps) {
                 <SearchGlassIcon className="h-3.5 w-3.5" />
                 {m.auditDlq.searchButton}
               </button>
+              <a
+                href={apiClient.buildAuditExportUrl({
+                  format: "csv",
+                  operationId: operationId || undefined,
+                  correlationId: correlationId || undefined
+                })}
+                download
+                data-testid="export-audit-csv-btn"
+                className="wm-btn-secondary w-full sm:w-auto py-1.5 px-3 text-xs no-underline"
+              >
+                {locale === "vi" ? "Xuất CSV" : "Export CSV"}
+              </a>
+              <a
+                href={apiClient.buildAuditExportUrl({
+                  format: "json",
+                  operationId: operationId || undefined,
+                  correlationId: correlationId || undefined
+                })}
+                download
+                data-testid="export-audit-json-btn"
+                className="wm-btn-secondary w-full sm:w-auto py-1.5 px-3 text-xs no-underline"
+              >
+                {locale === "vi" ? "Xuất JSON" : "Export JSON"}
+              </a>
             </form>
           </div>
         </div>

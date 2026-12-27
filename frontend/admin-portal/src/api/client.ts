@@ -34,7 +34,9 @@ import type {
   TenantGovernanceOverview,
   TenantHrmConfigView,
   TenantResponse,
+  TrustStatusResponse,
   UpdateCommercialProfileRequest,
+  UpdateTenantBrandingRequest,
   UpdateTenantRequest,
   UpdateUserRequest,
   UpsertTenantEntitlementRequest,
@@ -42,7 +44,8 @@ import type {
   UpsertTenantHrmConfigResponse,
   UpsertUserGrantRequest,
   UserApprovalResponse,
-  UserResponse
+  UserResponse,
+  UserSecurityOverviewResponse
 } from "./types";
 
 export class StepUpRequiredError extends Error {
@@ -244,6 +247,55 @@ class AdminApiClient {
       method: "PATCH",
       body: JSON.stringify(req)
     });
+  }
+
+  updateTenantBranding(id: string, req: UpdateTenantBrandingRequest): Promise<TenantResponse> {
+    return this.request<TenantResponse>(`/api/v1/admin/tenants/${encodeURIComponent(id)}/branding`, {
+      method: "PATCH",
+      body: JSON.stringify(req)
+    });
+  }
+
+  getPublicTrustStatus(): Promise<TrustStatusResponse> {
+    return this.request<TrustStatusResponse>("/api/v1/public/trust-status");
+  }
+
+  getSecurityOverview(): Promise<UserSecurityOverviewResponse> {
+    return this.request<UserSecurityOverviewResponse>("/api/v1/auth/security/overview");
+  }
+
+  revokeOwnSession(sessionId: string): Promise<{ revoked: boolean; sessionId: string }> {
+    return this.request<{ revoked: boolean; sessionId: string }>(
+      `/api/v1/auth/security/sessions/${encodeURIComponent(sessionId)}`,
+      { method: "DELETE" }
+    );
+  }
+
+  revokeAllOwnSessions(): Promise<{ revokedAll: boolean }> {
+    return this.request<{ revokedAll: boolean }>("/api/v1/auth/security/sessions/revoke-all", {
+      method: "POST"
+    });
+  }
+
+  requestMfaSetup(method: "PASSKEY" | "TOTP"): Promise<{ emailSent: boolean; redirectUrl: string; action: string }> {
+    return this.request<{ emailSent: boolean; redirectUrl: string; action: string }>(
+      "/api/v1/auth/security/mfa/request-setup",
+      {
+        method: "POST",
+        body: JSON.stringify({ method })
+      }
+    );
+  }
+
+  buildAuditExportUrl(params: {
+    format: "csv" | "json";
+    operationId?: string;
+    correlationId?: string;
+    tenantId?: string;
+    action?: string;
+    limit?: number;
+  }): string {
+    return `${this.baseUrl}/api/v1/admin/audit-logs/export${buildQuery(params)}`;
   }
 
   decommissionTenant(id: string, req?: DecommissionRequest): Promise<TenantApprovalResponse> {

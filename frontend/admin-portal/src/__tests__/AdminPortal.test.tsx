@@ -1563,4 +1563,92 @@ describe("Custom Admin Portal", () => {
       expect(screen.queryByTestId("mobile-menu-sheet")).not.toBeInTheDocument();
     });
   });
+
+  it("App renders public Trust Center at /trust anonymously and native SecurityCenterPage at #/security", async () => {
+    window.history.replaceState(null, "", "/trust");
+    const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/api/v1/public/trust-status")) {
+        return Promise.resolve(
+          jsonResponse({
+            overallStatus: "OPERATIONAL",
+            checkedAt: "2026-12-27T10:00:00Z",
+            uptimeTarget: "99.9%",
+            platformVersion: "QTS Identity Enterprise v2.4",
+            activeTenants: 4,
+            activeApps: 8,
+            services: [
+              { code: "postgres", name: "Primary Identity Database", status: "OPERATIONAL", latencyMs: 3, detail: "OK" },
+              { code: "keycloak", name: "OIDC Identity Engine", status: "OPERATIONAL", latencyMs: 12, detail: "OK" }
+            ],
+            controls: [
+              { code: "OIDC_PKCE", title: "OIDC + PKCE (S256)", status: "ACTIVE", description: "PKCE enforced" }
+            ]
+          })
+        );
+      }
+      if (url.includes("/api/v1/auth/me")) {
+        return Promise.resolve(jsonResponse(CURRENT_USER));
+      }
+      if (url.includes("/api/v1/auth/security/overview")) {
+        return Promise.resolve(
+          jsonResponse({
+            accountLabel: "maker@company.vn",
+            persona: "GLOBAL_ADMIN",
+            realmSlug: "platform",
+            mfaPolicy: "RISK_BASED",
+            mfaRequiredForRole: true,
+            hasTotp: false,
+            hasPasskey: true,
+            securityScore: 100,
+            keycloakSynced: true,
+            sessions: [
+              {
+                id: "sess-1",
+                ipAddress: "10.0.0.5",
+                startedAt: "2026-12-27T09:00:00Z",
+                lastAccessAt: "2026-12-27T10:00:00Z",
+                clients: ["admin-portal"]
+              }
+            ],
+            credentials: [{ id: "c1", type: "webauthn-passwordless", label: "iPhone FaceID", createdAt: "2026-12-27T08:00:00Z" }],
+            enrollPasskeyUrl: "https://sso.company.vn/realms/platform/account/#/security/signingin",
+            enrollTotpUrl: "https://sso.company.vn/realms/platform/account/#/security/signingin",
+            accountConsoleUrl: "https://sso.company.vn/realms/platform/account/#/security/signingin"
+          })
+        );
+      }
+      if (url.includes("/api/v1/auth/security/sessions/sess-1") && init?.method === "DELETE") {
+        return Promise.resolve(jsonResponse({ revoked: true, sessionId: "sess-1" }));
+      }
+      if (url.includes("/api/v1/admin/dashboard/summary")) {
+        return Promise.resolve(jsonResponse({ ...SAMPLE_SUMMARY, securityHealthScore: 95, mfaEnforcedTenants: 4, brandedTenants: 2 }));
+      }
+      return Promise.resolve(jsonResponse([]));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const user = userEvent.setup();
+    render(<App />);
+
+    const trustPage = await screen.findByTestId("public-trust-page");
+    expect(within(trustPage).getByTestId("trust-service-postgres")).toBeInTheDocument();
+    expect(within(trustPage).getByText("99.9%")).toBeInTheDocument();
+
+    // Return to portal and open native Security Center
+    await user.click(within(trustPage).getByTestId("trust-back-portal-btn"));
+    const secNav = await screen.findByTestId("nav-security");
+    await user.click(secNav);
+
+    const secPage = await screen.findByTestId("security-center-page");
+    expect(within(secPage).getByTestId("personal-security-score")).toHaveTextContent("100/100");
+    await user.click(within(secPage).getByTestId("revoke-session-sess-1"));
+    await waitFor(() => {
+      expect(
+        fetchMock.mock.calls.some(
+          ([u, init]) => String(u).includes("/api/v1/auth/security/sessions/sess-1") && init?.method === "DELETE"
+        )
+      ).toBe(true);
+    });
+  });
 });

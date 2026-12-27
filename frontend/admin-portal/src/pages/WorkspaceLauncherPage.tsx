@@ -1,15 +1,18 @@
 import { type FormEvent, useState } from "react";
 import { ApiError, apiClient } from "../api/client";
 import type { AdminMeResponse } from "../api/types";
+import type { NavKey } from "../App";
+import { QtsBrandMark } from "../components/QtsBrandMark";
 import { ModalDialog } from "../components/ModalDialog";
 import type { Locale } from "../i18n/messages";
 
 interface WorkspaceLauncherPageProps {
   locale: Locale;
   currentUser: AdminMeResponse;
+  onNavigate?: (key: NavKey) => void;
 }
 
-export function WorkspaceLauncherPage({ locale, currentUser }: WorkspaceLauncherPageProps) {
+export function WorkspaceLauncherPage({ locale, currentUser, onNavigate }: WorkspaceLauncherPageProps) {
   const isVi = locale === "vi";
   const apps = currentUser.entitledApps ?? [];
   const [reqModalOpen, setReqModalOpen] = useState(false);
@@ -49,14 +52,21 @@ export function WorkspaceLauncherPage({ locale, currentUser }: WorkspaceLauncher
   return (
     <section data-testid="workspace-launcher-page" className="wm-enter space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3.5 min-w-0">
-          {currentUser.logoUrl && (
-            <img
-              src={currentUser.logoUrl}
-              alt={currentUser.tenantDisplayName ?? "Enterprise logo"}
-              className="h-11 w-11 rounded-xl border border-[var(--border-subtle)] object-contain bg-white p-1"
-            />
-          )}
+        <div className="flex items-center gap-3 min-w-0">
+          {/* QTS-First Co-branding Lockup: QTS logo is always anchored first */}
+          <div className="flex shrink-0 items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] px-2.5 py-1.5">
+            <QtsBrandMark size={30} />
+            {currentUser.logoUrl && (
+              <>
+                <span className="text-xs font-medium text-[var(--text-muted)]" aria-hidden="true">×</span>
+                <img
+                  src={currentUser.logoUrl}
+                  alt={currentUser.tenantDisplayName ?? "Enterprise logo"}
+                  className="h-7 w-7 rounded-md object-contain bg-white p-0.5"
+                />
+              </>
+            )}
+          </div>
           <div className="min-w-0">
             <h1 className="m-0 text-[clamp(1.375rem,1.1rem+1.1vw,1.75rem)] font-semibold tracking-tight text-[var(--text-primary)]">
               {currentUser.tenantDisplayName
@@ -67,18 +77,24 @@ export function WorkspaceLauncherPage({ locale, currentUser }: WorkspaceLauncher
             </h1>
             <p className="mt-1 mb-0 text-sm text-[var(--text-secondary)]">
               {isVi
-                ? "Mở nhanh 1 chạm vào các phần mềm được cấp phép bằng phiên đăng nhập QTS SSO duy nhất."
-                : "One-click launch into every software workspace entitled to your account."}
+                ? "Mở nhanh 1 chạm vào các phần mềm được cấp phép · Protected by QTS Identity."
+                : "One-click launch into every entitled software workspace · Protected by QTS Identity."}
             </p>
           </div>
         </div>
         <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-          {currentUser.accountConsoleUrl && (
+          {(onNavigate || currentUser.accountConsoleUrl) && (
             <a
-              href={currentUser.accountConsoleUrl}
-              target="_blank"
-              rel="noreferrer"
+              href={currentUser.accountConsoleUrl ?? "#/security"}
+              target={onNavigate ? undefined : "_blank"}
+              rel={onNavigate ? undefined : "noreferrer"}
               data-testid="self-service-security-link"
+              onClick={(e) => {
+                if (onNavigate) {
+                  e.preventDefault();
+                  onNavigate("security");
+                }
+              }}
               className="wm-btn-secondary min-h-[44px] sm:min-h-[38px] flex-1 sm:flex-none px-3.5 text-xs no-underline"
             >
               {isVi ? "Passkey, MFA & Phiên của tôi" : "My Passkey, MFA & Sessions"}

@@ -322,6 +322,91 @@ public class KeycloakAdminHttpGateway implements KeycloakAdminGateway {
     }
 
     @Override
+    public List<KeycloakUserSession> listUserSessions(String realmSlug, String userId) {
+        return executeWithClassification("listUserSessions(" + realmSlug + "," + userId + ")", () -> {
+            try {
+                JsonNode array = restClient.get()
+                        .uri("/admin/realms/{realm}/users/{userId}/sessions", realmSlug, userId)
+                        .header(HttpHeaders.AUTHORIZATION, bearerToken())
+                        .retrieve()
+                        .body(JsonNode.class);
+                if (array == null || !array.isArray()) {
+                    return List.of();
+                }
+                java.util.ArrayList<KeycloakUserSession> result = new java.util.ArrayList<>();
+                for (JsonNode item : array) {
+                    String id = item.path("id").asText("");
+                    if (!StringUtils.hasText(id)) {
+                        continue;
+                    }
+                    String ip = item.path("ipAddress").asText("");
+                    long start = item.path("start").asLong(0L);
+                    long lastAccess = item.path("lastAccess").asLong(0L);
+                    java.util.ArrayList<String> clients = new java.util.ArrayList<>();
+                    JsonNode clientsNode = item.path("clients");
+                    if (clientsNode != null && clientsNode.isObject()) {
+                        clientsNode.elements().forEachRemaining(v -> {
+                            String name = v.asText("");
+                            if (StringUtils.hasText(name)) {
+                                clients.add(name);
+                            }
+                        });
+                    }
+                    result.add(new KeycloakUserSession(id, ip, start, lastAccess, clients));
+                }
+                return result;
+            } catch (HttpClientErrorException.NotFound ignored) {
+                return List.of();
+            }
+        });
+    }
+
+    @Override
+    public List<KeycloakUserCredential> listUserCredentials(String realmSlug, String userId) {
+        return executeWithClassification("listUserCredentials(" + realmSlug + "," + userId + ")", () -> {
+            try {
+                JsonNode array = restClient.get()
+                        .uri("/admin/realms/{realm}/users/{userId}/credentials", realmSlug, userId)
+                        .header(HttpHeaders.AUTHORIZATION, bearerToken())
+                        .retrieve()
+                        .body(JsonNode.class);
+                if (array == null || !array.isArray()) {
+                    return List.of();
+                }
+                java.util.ArrayList<KeycloakUserCredential> result = new java.util.ArrayList<>();
+                for (JsonNode item : array) {
+                    String id = item.path("id").asText("");
+                    String type = item.path("type").asText("");
+                    if (!StringUtils.hasText(type)) {
+                        continue;
+                    }
+                    String label = item.path("userLabel").asText("");
+                    long created = item.path("createdDate").asLong(0L);
+                    result.add(new KeycloakUserCredential(id, type, label, created));
+                }
+                return result;
+            } catch (HttpClientErrorException.NotFound ignored) {
+                return List.of();
+            }
+        });
+    }
+
+    @Override
+    public void deleteSession(String realmSlug, String sessionId) {
+        executeVoidWithClassification("deleteSession(" + realmSlug + "," + sessionId + ")", () -> {
+            try {
+                restClient.delete()
+                        .uri("/admin/realms/{realm}/sessions/{sessionId}", realmSlug, sessionId)
+                        .header(HttpHeaders.AUTHORIZATION, bearerToken())
+                        .retrieve()
+                        .toBodilessEntity();
+            } catch (HttpClientErrorException.NotFound ignored) {
+                // Idempotent session revoke
+            }
+        });
+    }
+
+    @Override
     public void sendExecuteActionsEmail(String realmSlug, String userId, List<String> actions) {
         executeVoidWithClassification("sendExecuteActionsEmail(" + realmSlug + "," + userId + ")", () -> restClient.put()
                 .uri("/admin/realms/{realm}/users/{userId}/execute-actions-email", realmSlug, userId)

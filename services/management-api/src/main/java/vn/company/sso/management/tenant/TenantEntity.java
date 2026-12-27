@@ -73,6 +73,9 @@ public class TenantEntity {
     @Column(name = "custom_smtp_json", columnDefinition = "TEXT")
     private String customSmtpJson;
 
+    @Column(name = "mfa_policy", nullable = false, length = 32)
+    private String mfaPolicy = "RISK_BASED";
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -250,5 +253,13 @@ public class TenantEntity {
 
     public void setCustomSmtpJson(String customSmtpJson) {
         this.customSmtpJson = customSmtpJson;
+    }
+
+    public String getMfaPolicy() {
+        return mfaPolicy != null && !mfaPolicy.isBlank() ? mfaPolicy : "RISK_BASED";
+    }
+
+    public void setMfaPolicy(String mfaPolicy) {
+        this.mfaPolicy = (mfaPolicy != null && !mfaPolicy.isBlank()) ? mfaPolicy : "RISK_BASED";
     }
 }

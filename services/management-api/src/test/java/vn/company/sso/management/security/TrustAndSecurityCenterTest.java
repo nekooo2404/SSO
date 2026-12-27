@@ -1,0 +1,204 @@
+package vn.company.sso.management.security;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+import vn.company.sso.management.audit.AuditLogRepository;
+import vn.company.sso.management.audit.AuditRecordCmd;
+import vn.company.sso.management.audit.AuditService;
+import vn.company.sso.management.keycloak.KeycloakAdminGateway;
+import vn.company.sso.management.secret.SecretStore;
+import vn.company.sso.management.tenant.IsolationMode;
+import vn.company.sso.management.tenant.TenantEntity;
+import vn.company.sso.management.tenant.TenantRepository;
+import vn.company.sso.management.tenant.TenantStatus;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+
+import static org.hamcrest.Matchers.containsString;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@ActiveProfiles("test")
+class TrustAndSecurityCenterTest {
+
+    private static final String PLATFORM_ISS = "https://login.sso.local/realms/platform";
+    private static final String GLOBAL_SUB = "wavea-global-admin-sub";
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private AdminBindingRepository adminBindingRepository;
+
+    @Autowired
+    private TenantRepository tenantRepository;
+
+    @Autowired
+    private AuditService auditService;
+
+    @Autowired
+    private AuditLogRepository auditLogRepository;
+
+    @MockitoBean
+    private KeycloakAdminGateway keycloakAdminGateway;
+
+    @MockitoBean
+    private SecretStore secretStore;
+
+    private TenantEntity activeTenant;
+
+    @BeforeEach
+    void setUp() {
+        Instant now = Instant.now();
+        if (adminBindingRepository.findByIssuerAndSubjectAndActiveTrue(PLATFORM_ISS, GLOBAL_SUB).isEmpty()) {
+            adminBindingRepository.saveAndFlush(new AdminBindingEntity(
+                    UUID.randomUUID(),
+                    PLATFORM_ISS,
+                    GLOBAL_SUB,
+                    "global-wavea@qtsgroup.vn",
+                    AdminRole.GLOBAL_ADMIN,
+                    null,
+                    true,
+                    now
+            ));
+        }
+        activeTenant = tenantRepository.findBySlug("wavea-corp").orElseGet(() -> {
+            TenantEntity t = new TenantEntity(
+                    UUID.randomUUID(),
+                    "wavea-corp",
+                    "Wave A Corp",
+                    IsolationMode.LOGICAL_REALM,
+                    "https://login.sso.local/realms/wavea-corp",
+                    "https://login.sso.local",
+                    "sso/tenants/wavea-corp/admin-portal",
+                    TenantStatus.ACTIVE,
+                    false,
+                    now,
+                    now
+            );
+            t.setLogoUrl("https://cdn.wavea.vn/logo.png");
+            t.setPrimaryColor("#1d4ed8");
+            t.setMfaPolicy("RISK_BASED");
+            return tenantRepository.saveAndFlush(t);
+        });
+    }
+
+    @Test
+    void publicTrustStatusAndBrandingEndpointsWorkAnonymously() throws Exception {
+        when(keycloakAdminGateway.realmExists("platform")).thenReturn(true);
+
+        mockMvc.perform(get("/api/v1/public/trust-status"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.overallStatus").value("OPERATIONAL"))
+                .andExpect(jsonPath("$.uptimeTarget").value("99.9%"))
+                .andExpect(jsonPath("$.services.length()").value(5))
+                .andExpect(jsonPath("$.controls.length()").value(6));
+
+        mockMvc.perform(get("/api/v1/public/branding").param("realm", "wavea-corp"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.matched").value(true))
+                .andExpect(jsonPath("$.displayName").value("Wave A Corp"))
+                .andExpect(jsonPath("$.primaryColor").value("#1d4ed8"))
+                .andExpect(jsonPath("$.mfaPolicy").value("RISK_BASED"));
+
+        mockMvc.perform(get("/api/v1/public/branding").param("realm", "platform"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.matched").value(false));
+    }
+
+    @Test
+    void tenantBrandingUpdateValidatesInputsAndAuditExportNeutralizesFormulaInjection() throws Exception {
+        // Reject unsafe javascript: URL
+        mockMvc.perform(patch("/api/v1/admin/tenants/{id}/branding", activeTenant.getId())
+                        .with(jwt().jwt(j -> j.issuer(PLATFORM_ISS).subject(GLOBAL_SUB).claim("email", "global-wavea@qtsgroup.vn")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"logoUrl":"javascript:alert(1)","primaryColor":"#0f766e","mfaPolicy":"REQUIRED_ALL"}
+                                """))
+                .andExpect(status().isBadRequest());
+
+        // Accept valid co-branding + MFA policy
+        mockMvc.perform(patch("/api/v1/admin/tenants/{id}/branding", activeTenant.getId())
+                        .with(jwt().jwt(j -> j.issuer(PLATFORM_ISS).subject(GLOBAL_SUB).claim("email", "global-wavea@qtsgroup.vn")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"logoUrl":"https://cdn.wavea.vn/brand.svg","primaryColor":"#0f766e","mfaPolicy":"REQUIRED_ALL"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.logoUrl").value("https://cdn.wavea.vn/brand.svg"))
+                .andExpect(jsonPath("$.primaryColor").value("#0f766e"))
+                .andExpect(jsonPath("$.mfaPolicy").value("REQUIRED_ALL"));
+
+        // Insert a CSV formula-injection payload in audit logs and export CSV
+        auditService.record(new AuditRecordCmd(
+                "corr-csv-test",
+                "op-csv-test",
+                PLATFORM_ISS,
+                GLOBAL_SUB,
+                activeTenant.getId(),
+                "=CMD|' /C calc'!A0",
+                "TENANT",
+                activeTenant.getId().toString(),
+                "SUCCESS",
+                "{\"note\":\"test\"}"
+        ));
+
+        mockMvc.perform(get("/api/v1/admin/audit-logs/export")
+                        .param("format", "csv")
+                        .param("operationId", "op-csv-test")
+                        .with(jwt().jwt(j -> j.issuer(PLATFORM_ISS).subject(GLOBAL_SUB))))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Disposition", containsString(".csv")))
+                .andExpect(content().string(containsString("\"'=CMD|' /C calc'!A0\"")));
+    }
+
+    @Test
+    void nativeSecurityCenterListsSessionsAndEnforcesOwnershipOnRevoke() throws Exception {
+        long nowMs = Instant.now().toEpochMilli();
+        when(keycloakAdminGateway.listUserSessions("platform", GLOBAL_SUB)).thenReturn(List.of(
+                new KeycloakAdminGateway.KeycloakUserSession("sess-own-1", "10.0.0.5", nowMs - 60_000, nowMs, List.of("admin-portal"))
+        ));
+        when(keycloakAdminGateway.listUserCredentials("platform", GLOBAL_SUB)).thenReturn(List.of(
+                new KeycloakAdminGateway.KeycloakUserCredential("cred-1", "webauthn-passwordless", "iPhone FaceID", nowMs)
+        ));
+
+        mockMvc.perform(get("/api/v1/auth/security/overview")
+                        .with(jwt().jwt(j -> j.issuer(PLATFORM_ISS).subject(GLOBAL_SUB).claim("email", "global-wavea@qtsgroup.vn"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.hasPasskey").value(true))
+                .andExpect(jsonPath("$.mfaRequiredForRole").value(true))
+                .andExpect(jsonPath("$.sessions[0].id").value("sess-own-1"));
+
+        // IDOR check: cannot revoke someone else's session ID
+        mockMvc.perform(delete("/api/v1/auth/security/sessions/sess-other-999")
+                        .with(jwt().jwt(j -> j.issuer(PLATFORM_ISS).subject(GLOBAL_SUB))))
+                .andExpect(status().isNotFound());
+
+        // Own session revoke succeeds
+        mockMvc.perform(delete("/api/v1/auth/security/sessions/sess-own-1")
+                        .with(jwt().jwt(j -> j.issuer(PLATFORM_ISS).subject(GLOBAL_SUB))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.revoked").value(true));
+
+        verify(keycloakAdminGateway).deleteSession("platform", "sess-own-1");
+    }
+}

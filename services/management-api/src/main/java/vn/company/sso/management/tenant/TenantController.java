@@ -85,6 +85,25 @@ public class TenantController {
         return TenantResponse.from(updated);
     }
 
+    @PatchMapping("/{id}/branding")
+    public TenantResponse updateTenantBranding(
+            @PathVariable("id") UUID id,
+            @Valid @RequestBody UpdateTenantBrandingRequest request,
+            Authentication authentication
+    ) {
+        AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
+        TenantEntity updated = tenantService.updateTenantBranding(
+                principal,
+                id,
+                new TenantService.UpdateTenantBrandingCmd(
+                        request.logoUrl(),
+                        request.primaryColor(),
+                        request.mfaPolicy()
+                )
+        );
+        return TenantResponse.from(updated);
+    }
+
     @PostMapping("/{id}/decommission")
     public ResponseEntity<TenantApprovalResponse> decommissionTenant(
             @PathVariable("id") UUID id,
@@ -131,6 +150,13 @@ public class TenantController {
     ) {
     }
 
+    public record UpdateTenantBrandingRequest(
+            String logoUrl,
+            String primaryColor,
+            String mfaPolicy
+    ) {
+    }
+
     public record DecommissionRequest(
             String operationId
     ) {
@@ -149,7 +175,10 @@ public class TenantController {
             Long version,
             Instant tombstoneAt,
             Instant createdAt,
-            Instant updatedAt
+            Instant updatedAt,
+            String logoUrl,
+            String primaryColor,
+            String mfaPolicy
     ) {
         public static TenantResponse from(TenantEntity entity) {
             return new TenantResponse(
@@ -165,7 +194,10 @@ public class TenantController {
                     entity.getVersion(),
                     entity.getTombstoneAt(),
                     entity.getCreatedAt(),
-                    entity.getUpdatedAt()
+                    entity.getUpdatedAt(),
+                    entity.getLogoUrl(),
+                    entity.getPrimaryColor(),
+                    entity.getMfaPolicy()
             );
         }
     }

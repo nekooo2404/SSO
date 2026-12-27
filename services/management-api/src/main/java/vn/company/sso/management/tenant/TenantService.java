@@ -478,6 +478,89 @@ public class TenantService {
         return value.substring(0, end);
     }
 
+    private static final Pattern HEX_COLOR_PATTERN = Pattern.compile("^#[0-9a-fA-F]{6}$");
+    private static final Set<String> VALID_MFA_POLICIES = Set.of("RISK_BASED", "REQUIRED_ALL", "OPTIONAL");
+
+    public TenantEntity updateTenantBranding(AdminPrincipal actor, UUID tenantId, UpdateTenantBrandingCmd cmd) {
+        Objects.requireNonNull(actor, "actor must not be null");
+        Objects.requireNonNull(tenantId, "tenantId must not be null");
+        Objects.requireNonNull(cmd, "cmd must not be null");
+
+        boolean allowedRole = actor.role() == AdminRole.GLOBAL_ADMIN
+                || (actor.role() == AdminRole.TENANT_ADMIN && tenantId.equals(actor.tenantId()));
+        if (!allowedRole) {
+            throw new ForbiddenException("Only Global Admin or the Enterprise Owner/Admin can update tenant branding and MFA policy");
+        }
+
+        TenantEntity tenant = tenantRepository.findById(tenantId)
+                .orElseThrow(() -> new NotFoundException("Tenant not found: " + tenantId));
+
+        String normalizedLogo = null;
+        if (StringUtils.hasText(cmd.logoUrl())) {
+            String trimmed = cmd.logoUrl().trim();
+            if (trimmed.length() > 512) {
+                throw new IllegalArgumentException("logoUrl must not exceed 512 characters");
+            }
+            if (!trimmed.startsWith("https://") && !trimmed.startsWith("/")) {
+                throw new IllegalArgumentException("logoUrl must use https:// or a relative / path");
+            }
+            if (trimmed.startsWith("//") || trimmed.contains("\\")) {
+                throw new IllegalArgumentException("logoUrl contains an unsafe path prefix");
+            }
+            normalizedLogo = trimmed;
+        }
+
+        String normalizedColor = null;
+        if (StringUtils.hasText(cmd.primaryColor())) {
+            String trimmed = cmd.primaryColor().trim();
+            if (!HEX_COLOR_PATTERN.matcher(trimmed).matches()) {
+                throw new IllegalArgumentException("primaryColor must be a valid 6-digit hex color (e.g. #1d4ed8)");
+            }
+            normalizedColor = trimmed.toLowerCase(java.util.Locale.ROOT);
+        }
+
+        String normalizedPolicy = tenant.getMfaPolicy();
+        if (StringUtils.hasText(cmd.mfaPolicy())) {
+            String candidate = cmd.mfaPolicy().trim().toUpperCase(java.util.Locale.ROOT);
+            if (!VALID_MFA_POLICIES.contains(candidate)) {
+                throw new IllegalArgumentException("mfaPolicy must be one of RISK_BASED, REQUIRED_ALL, OPTIONAL");
+            }
+            normalizedPolicy = candidate;
+        }
+
+        final String finalLogo = normalizedLogo;
+        final String finalColor = normalizedColor;
+        final String finalPolicy = normalizedPolicy;
+        TenantEntity saved = Objects.requireNonNull(transactionTemplate.execute(status -> {
+            TenantEntity managed = tenantRepository.findById(tenantId)
+                    .orElseThrow(() -> new NotFoundException("Tenant not found: " + tenantId));
+            managed.setLogoUrl(finalLogo);
+            managed.setPrimaryColor(finalColor);
+            managed.setMfaPolicy(finalPolicy);
+            managed.setUpdatedAt(Instant.now());
+            return tenantRepository.saveAndFlush(managed);
+        }));
+
+        auditService.record(new AuditRecordCmd(
+                CorrelationIdFilter.currentCorrelationId(),
+                null,
+                actor.issuer(),
+                actor.subject(),
+                saved.getId(),
+                "TENANT_BRANDING_UPDATE",
+                "TENANT",
+                saved.getId().toString(),
+                "UPDATED",
+                toJson(Map.of(
+                        "slug", saved.getSlug(),
+                        "hasLogoUrl", saved.getLogoUrl() != null,
+                        "primaryColor", saved.getPrimaryColor() != null ? saved.getPrimaryColor() : "",
+                        "mfaPolicy", saved.getMfaPolicy()
+                ))
+        ));
+        return saved;
+    }
+
     public record CreateTenantCmd(
             String slug,
             String displayName,
@@ -497,6 +580,13 @@ public class TenantService {
         public UpdateTenantCmd(String displayName, Boolean legalHold, Long expectedVersion) {
             this(displayName, legalHold, expectedVersion, null);
         }
+    }
+
+    public record UpdateTenantBrandingCmd(
+            String logoUrl,
+            String primaryColor,
+            String mfaPolicy
+    ) {
     }
 
     public record TenantApprovalSubmission(

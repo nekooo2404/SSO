@@ -94,6 +94,8 @@ export interface AdminMeResponse {
   accountConsoleUrl?: string | null;
 }
 
+export type MfaPolicy = "RISK_BASED" | "REQUIRED_ALL" | "OPTIONAL";
+
 export interface DashboardSummaryResponse {
   totalTenants: number;
   activeTenants: number;
@@ -104,6 +106,9 @@ export interface DashboardSummaryResponse {
   failedOutboxEvents: number;
   pendingDeliveries: number;
   dlqDeliveries: number;
+  securityHealthScore?: number;
+  mfaEnforcedTenants?: number;
+  brandedTenants?: number;
 }
 
 export interface TenantResponse {
@@ -120,6 +125,73 @@ export interface TenantResponse {
   tombstoneAt: string | null;
   createdAt: string;
   updatedAt: string;
+  logoUrl?: string | null;
+  primaryColor?: string | null;
+  mfaPolicy?: MfaPolicy;
+}
+
+export interface UpdateTenantBrandingRequest {
+  logoUrl?: string | null;
+  primaryColor?: string | null;
+  mfaPolicy?: MfaPolicy;
+}
+
+export interface ServiceHealthItem {
+  code: string;
+  name: string;
+  status: "OPERATIONAL" | "DEGRADED" | "OUTAGE" | string;
+  latencyMs: number;
+  detail: string;
+}
+
+export interface SecurityControlItem {
+  code: string;
+  title: string;
+  status: string;
+  description: string;
+}
+
+export interface TrustStatusResponse {
+  overallStatus: "OPERATIONAL" | "DEGRADED" | string;
+  checkedAt: string;
+  uptimeTarget: string;
+  platformVersion: string;
+  activeTenants: number;
+  activeApps: number;
+  services: ServiceHealthItem[];
+  controls: SecurityControlItem[];
+}
+
+export interface ActiveSessionView {
+  id: string;
+  ipAddress: string;
+  startedAt: string | null;
+  lastAccessAt: string | null;
+  clients: string[];
+}
+
+export interface SecurityCredentialView {
+  id: string;
+  type: string;
+  label: string;
+  createdAt: string | null;
+}
+
+export interface UserSecurityOverviewResponse {
+  accountLabel: string;
+  persona: string;
+  realmSlug: string;
+  mfaPolicy: MfaPolicy | string;
+  mfaRequiredForRole: boolean;
+  hasTotp: boolean;
+  hasPasskey: boolean;
+  securityScore: number;
+  keycloakSynced: boolean;
+  sessions: ActiveSessionView[];
+  credentials: SecurityCredentialView[];
+  enrollPasskeyUrl: string;
+  enrollTotpUrl: string;
+  accountConsoleUrl: string;
 }
 
 export interface PublicTenantOption {
