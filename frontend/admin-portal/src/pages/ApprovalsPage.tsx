@@ -85,20 +85,20 @@ export function ApprovalsPage({ locale, currentUser }: ApprovalsPageProps) {
 
   return (
     <div className="wm-enter space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
-        <div>
-          <h1 className="font-editorial m-0 text-2xl font-semibold text-[var(--text-primary)] sm:text-3xl">
+      <div className="flex items-start justify-between gap-3 border-b border-[var(--border-subtle)] pb-4 sm:items-end sm:pb-5">
+        <div className="min-w-0">
+          <h1 className="font-editorial m-0 text-xl font-semibold text-[var(--text-primary)] sm:text-3xl">
             {m.approvals.title}
           </h1>
-          <p className="mt-1.5 mb-0 text-sm text-[var(--text-secondary)]">
+          <p className="mt-1 mb-0 text-xs sm:text-sm text-[var(--text-secondary)]">
             {m.approvals.subtitle}
           </p>
         </div>
-        <button type="button" onClick={() => void load()} className="wm-btn-secondary">
+        <button type="button" onClick={() => void load()} className="wm-btn-secondary shrink-0 px-3 text-xs sm:text-sm">
           <RefreshArrowsIcon
             className={`h-4 w-4 text-[var(--text-secondary)] ${loading ? "animate-spin" : ""}`}
           />
-          {m.common.refresh}
+          <span className="hidden sm:inline">{m.common.refresh}</span>
         </button>
       </div>
 
@@ -158,7 +158,7 @@ export function ApprovalsPage({ locale, currentUser }: ApprovalsPageProps) {
               <article
                 key={req.id}
                 data-testid={`approval-card-${req.operationId}`}
-                className="ws-ledger-item p-6 space-y-4"
+                className="ws-ledger-item p-4 sm:p-6 space-y-4"
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
@@ -217,8 +217,8 @@ export function ApprovalsPage({ locale, currentUser }: ApprovalsPageProps) {
                         <span>{m.approvals.sodDisabledHint}</span>
                       </div>
                     )}
-                    <div className="flex flex-wrap items-end gap-2.5">
-                      <div className="min-w-60 flex-1">
+                    <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-end">
+                      <div className="w-full sm:min-w-60 sm:flex-1">
                         <label
                           htmlFor={reasonInputId}
                           className="mb-1 block text-xs font-medium text-[var(--text-secondary)]"
@@ -237,27 +237,29 @@ export function ApprovalsPage({ locale, currentUser }: ApprovalsPageProps) {
                           className="wm-input py-1.5"
                         />
                       </div>
-                      <button
-                        type="button"
-                        data-testid={`approve-btn-${req.operationId}`}
-                        disabled={currentUser === null || isSelfRequest || busyId === req.id}
-                        title={isSelfRequest ? m.approvals.sodDisabledHint : undefined}
-                        onClick={() => void handleDecision(req, "approve")}
-                        className="wm-btn-primary py-2"
-                      >
-                        <CheckMarkIcon className="h-4 w-4" />
-                        {m.approvals.approveButton}
-                      </button>
-                      <button
-                        type="button"
-                        data-testid={`reject-btn-${req.operationId}`}
-                        disabled={busyId === req.id}
-                        onClick={() => void handleDecision(req, "reject")}
-                        className="wm-btn-danger py-2 px-3.5 text-sm"
-                      >
-                        <CloseMarkIcon className="h-4 w-4" />
-                        {m.approvals.rejectButton}
-                      </button>
+                      <div className="grid grid-cols-2 gap-2 w-full sm:flex sm:w-auto sm:items-center">
+                        <button
+                          type="button"
+                          data-testid={`approve-btn-${req.operationId}`}
+                          disabled={currentUser === null || isSelfRequest || busyId === req.id}
+                          title={isSelfRequest ? m.approvals.sodDisabledHint : undefined}
+                          onClick={() => void handleDecision(req, "approve")}
+                          className="wm-btn-primary w-full sm:w-auto py-2"
+                        >
+                          <CheckMarkIcon className="h-4 w-4" />
+                          {m.approvals.approveButton}
+                        </button>
+                        <button
+                          type="button"
+                          data-testid={`reject-btn-${req.operationId}`}
+                          disabled={busyId === req.id}
+                          onClick={() => void handleDecision(req, "reject")}
+                          className="wm-btn-danger w-full sm:w-auto py-2 px-3.5 text-sm"
+                        >
+                          <CloseMarkIcon className="h-4 w-4" />
+                          {m.approvals.rejectButton}
+                        </button>
+                      </div>
                     </div>
                   </div>
                 )}

@@ -189,19 +189,19 @@ export function UsersPage({ locale, currentUser }: UsersPageProps) {
 
   return (
     <div className="wm-enter space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
-        <div>
+      <div className="flex flex-col gap-3 border-b border-[var(--border-subtle)] pb-4 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between sm:pb-5">
+        <div className="min-w-0">
           <h1
             id={headingId}
-            className="font-editorial m-0 text-2xl font-semibold text-[var(--text-primary)] sm:text-3xl"
+            className="font-editorial m-0 text-xl font-semibold text-[var(--text-primary)] sm:text-3xl"
           >
             {m.users.title}
           </h1>
-          <p className="mt-1.5 mb-0 text-sm text-[var(--text-secondary)]">{m.users.subtitle}</p>
+          <p className="mt-1 mb-0 text-xs sm:text-sm text-[var(--text-secondary)]">{m.users.subtitle}</p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
           {currentUser?.global && tenants.length > 0 && (
-            <div>
+            <div className="w-full sm:w-auto">
               <label htmlFor={tenantFilterId} className="sr-only">
                 {m.common.filterByTenant}
               </label>
@@ -209,7 +209,7 @@ export function UsersPage({ locale, currentUser }: UsersPageProps) {
                 id={tenantFilterId}
                 value={selectedTenantFilter}
                 onChange={(e) => setSelectedTenantFilter(e.target.value)}
-                className="wm-input w-auto py-1.5 px-2.5 text-xs"
+                className="wm-input w-full sm:w-auto py-1.5 px-2.5 text-xs"
               >
                 <option value="">{m.common.allTenants}</option>
                 {tenants.map((t) => (
@@ -220,46 +220,48 @@ export function UsersPage({ locale, currentUser }: UsersPageProps) {
               </select>
             </div>
           )}
-          <button
-            type="button"
-            onClick={() => void load(selectedTenantFilter)}
-            className="wm-btn-secondary"
-          >
-            <RefreshArrowsIcon
-              className={`h-4 w-4 text-[var(--text-secondary)] ${loading ? "animate-spin" : ""}`}
-            />
-            {m.common.refresh}
-          </button>
-          {qsystemEnabled && (
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
             <button
               type="button"
-              data-testid="sync-hrm-now-btn"
-              disabled={syncingHrm || hrmStatus?.running}
-              onClick={() => void handleSyncHrmNow()}
-              className="wm-btn-primary"
+              onClick={() => void load(selectedTenantFilter)}
+              className="wm-btn-secondary w-full sm:w-auto text-xs sm:text-sm"
             >
               <RefreshArrowsIcon
-                className={`h-4 w-4 ${syncingHrm || hrmStatus?.running ? "animate-spin" : ""}`}
+                className={`h-4 w-4 text-[var(--text-secondary)] ${loading ? "animate-spin" : ""}`}
               />
-              {syncingHrm || hrmStatus?.running ? m.users.hrmSyncing : m.users.hrmSyncNowButton}
+              {m.common.refresh}
             </button>
-          )}
-          {!authoritativeOnly && (
-            <button
-              type="button"
-              aria-haspopup="dialog"
-              data-testid="open-create-local-user-btn"
-              onClick={() => {
-                setError(null);
-                setFeedback(null);
-                setShowCreate(true);
-              }}
-              className="wm-btn-primary"
-            >
-              <PlusMarkIcon className="h-4 w-4" />
-              {m.users.createLocalButton}
-            </button>
-          )}
+            {qsystemEnabled && (
+              <button
+                type="button"
+                data-testid="sync-hrm-now-btn"
+                disabled={syncingHrm || hrmStatus?.running}
+                onClick={() => void handleSyncHrmNow()}
+                className="wm-btn-primary w-full sm:w-auto text-xs sm:text-sm"
+              >
+                <RefreshArrowsIcon
+                  className={`h-4 w-4 ${syncingHrm || hrmStatus?.running ? "animate-spin" : ""}`}
+                />
+                {syncingHrm || hrmStatus?.running ? m.users.hrmSyncing : m.users.hrmSyncNowButton}
+              </button>
+            )}
+            {!authoritativeOnly && (
+              <button
+                type="button"
+                aria-haspopup="dialog"
+                data-testid="open-create-local-user-btn"
+                onClick={() => {
+                  setError(null);
+                  setFeedback(null);
+                  setShowCreate(true);
+                }}
+                className="wm-btn-primary w-full sm:w-auto text-xs sm:text-sm"
+              >
+                <PlusMarkIcon className="h-4 w-4" />
+                {m.users.createLocalButton}
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
@@ -635,7 +637,7 @@ export function UsersPage({ locale, currentUser }: UsersPageProps) {
                             )
                         })
                       }
-                      className="wm-btn-danger w-full text-xs"
+                      className={`wm-btn-danger w-full text-xs ${isLocal && !authoritativeOnly ? "" : "col-span-2"}`}
                     >
                       {m.users.requestDelete}
                     </button>

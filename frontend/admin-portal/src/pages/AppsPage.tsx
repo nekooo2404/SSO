@@ -234,17 +234,17 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
   }
 
   return (
-    <div className="wm-enter space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
-        <div>
-          <h1 className="font-editorial m-0 text-2xl font-semibold text-[var(--text-primary)] sm:text-3xl">
+    <div className="wm-enter space-y-5 sm:space-y-6">
+      <div className="flex flex-col gap-3 border-b border-[var(--border-subtle)] pb-4 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between sm:pb-5">
+        <div className="min-w-0">
+          <h1 className="font-editorial m-0 text-xl font-semibold text-[var(--text-primary)] sm:text-3xl">
             {m.apps.title}
           </h1>
-          <p className="mt-1.5 mb-0 text-sm text-[var(--text-secondary)]">{m.apps.subtitle}</p>
+          <p className="mt-1 mb-0 text-xs sm:text-sm text-[var(--text-secondary)]">{m.apps.subtitle}</p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
           {currentUser?.global && tenants.length > 0 && (
-            <div className="flex items-center gap-2">
+            <div className="w-full sm:w-auto">
               <label htmlFor={tenantFilterId} className="sr-only">
                 {m.common.filterByTenant}
               </label>
@@ -252,7 +252,7 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
                 id={tenantFilterId}
                 value={selectedTenantFilter}
                 onChange={(e) => setSelectedTenantFilter(e.target.value)}
-                className="wm-input w-auto py-1.5 px-2.5 text-xs"
+                className="wm-input w-full sm:w-auto py-1.5 px-2.5 text-xs"
               >
                 <option value="">{m.common.allTenants}</option>
                 {tenants.map((t) => (
@@ -263,30 +263,32 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
               </select>
             </div>
           )}
-          <button
-            type="button"
-            onClick={() => void load(selectedTenantFilter)}
-            className="wm-btn-secondary"
-          >
-            <RefreshArrowsIcon
-              className={`h-4 w-4 text-[var(--text-secondary)] ${loading ? "animate-spin" : ""}`}
-            />
-            {m.common.refresh}
-          </button>
-          <button
-            type="button"
-            aria-haspopup="dialog"
-            data-testid="open-register-app-btn"
-            onClick={() => {
-              setError(null);
-              setFeedback(null);
-              setShowRegister(true);
-            }}
-            className="wm-btn-primary"
-          >
-            <PlusMarkIcon className="h-4 w-4" />
-            {m.apps.registerButton}
-          </button>
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
+            <button
+              type="button"
+              onClick={() => void load(selectedTenantFilter)}
+              className="wm-btn-secondary w-full sm:w-auto text-xs sm:text-sm"
+            >
+              <RefreshArrowsIcon
+                className={`h-4 w-4 text-[var(--text-secondary)] ${loading ? "animate-spin" : ""}`}
+              />
+              {m.common.refresh}
+            </button>
+            <button
+              type="button"
+              aria-haspopup="dialog"
+              data-testid="open-register-app-btn"
+              onClick={() => {
+                setError(null);
+                setFeedback(null);
+                setShowRegister(true);
+              }}
+              className="wm-btn-primary w-full sm:w-auto text-xs sm:text-sm"
+            >
+              <PlusMarkIcon className="h-4 w-4" />
+              {m.apps.registerButton}
+            </button>
+          </div>
         </div>
       </div>
 
@@ -643,28 +645,28 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
               <article
                 key={app.id}
                 data-testid={`app-card-${app.appCode}`}
-                className="ws-ledger-item p-6 space-y-4"
+                className="ws-ledger-item p-4 sm:p-6 space-y-4"
               >
-                <div className="flex flex-wrap items-start justify-between gap-4">
+                <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between sm:gap-4">
                   <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2.5">
+                    <div className="flex flex-wrap items-center gap-2">
                       <h2 className="m-0 text-base font-semibold text-[var(--text-primary)]">
                         {app.displayName}
                       </h2>
                       <span
                         title={app.status}
-                        className={`wm-pill ${statusPillClass(app.status)}`}
+                        className={`wm-pill shrink-0 ${statusPillClass(app.status)}`}
                       >
                         <span className={`wm-dot ${statusDotClass(app.status)}`} aria-hidden="true" />
                         {statusLabel(app.status, locale)}
                       </span>
                     </div>
-                    <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-[var(--text-secondary)] tabular-nums">
-                      <span>
+                    <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--text-secondary)] tabular-nums">
+                      <span className="break-all">
                         {m.apps.fqdn}:{" "}
                         <span className="font-mono text-[var(--text-primary)]">{app.fqdn}</span>
                       </span>
-                      <span>
+                      <span className="break-all">
                         Client ID:{" "}
                         <span className="font-mono text-[var(--text-primary)]">{app.clientId}</span>
                       </span>
@@ -674,7 +676,7 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap gap-1.5">
+                  <div className="grid grid-cols-2 gap-2 w-full sm:flex sm:w-auto sm:flex-wrap sm:gap-1.5">
                     {app.status === "PENDING_NETWORK" && (
                       <button
                         type="button"
@@ -756,7 +758,7 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
                               )
                           })
                         }
-                        className="wm-btn-danger py-1.5 px-2.5 text-xs"
+                        className="wm-btn-danger col-span-2 w-full sm:w-auto py-1.5 px-2.5 text-xs"
                       >
                         {m.apps.offboardButton}
                       </button>

@@ -465,23 +465,24 @@ export function GovernancePage({ locale, currentUser }: GovernancePageProps) {
     }
   }
 
-  const pendingAccessRequests = accessRequests.filter((r) => r.status === "PENDING");
+  const pendingAccessRequests = (accessRequests ?? []).filter((r) => r.status === "PENDING");
+  const overviewEmployees = overview?.employees ?? [];
 
   return (
-    <section data-testid="governance-page" className="wm-enter space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
+    <section data-testid="governance-page" className="wm-enter space-y-5 sm:space-y-6">
+      <div className="flex flex-col gap-3 border-b border-[var(--border-subtle)] pb-4 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between sm:pb-5">
         <div className="min-w-0">
-          <h1 className="m-0 text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
+          <h1 className="m-0 text-xl font-semibold tracking-tight text-[var(--text-primary)] sm:text-2xl">
             {m.governance.title}
           </h1>
           <p className="mt-1 mb-0 max-w-[70ch] text-sm text-[var(--text-secondary)]">
             {m.governance.subtitle}
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
           {isGlobalAdmin && tenants.length > 0 && (
-            <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
-              <span>{m.governance.selectTenant}</span>
+            <label className="flex flex-col gap-1 text-xs text-[var(--text-secondary)] sm:flex-row sm:items-center sm:gap-2">
+              <span className="shrink-0">{m.governance.selectTenant}</span>
               <select
                 data-testid="governance-tenant-select"
                 value={selectedTenantId}
@@ -490,7 +491,7 @@ export function GovernancePage({ locale, currentUser }: GovernancePageProps) {
                   setSelectedTenantId(next);
                   void reloadOverview(next);
                 }}
-                className="wm-select h-9 min-w-[200px] text-sm"
+                className="wm-input h-10 w-full sm:h-9 sm:w-auto sm:min-w-[200px] text-sm"
               >
                 {tenants.map((t) => (
                   <option key={t.id} value={t.id}>
@@ -504,7 +505,7 @@ export function GovernancePage({ locale, currentUser }: GovernancePageProps) {
             type="button"
             onClick={() => void reloadOverview(selectedTenantId)}
             disabled={loading || !selectedTenantId}
-            className="wm-btn-secondary h-9 px-3.5 text-xs"
+            className="wm-btn-secondary h-10 w-full sm:h-9 sm:w-auto px-3.5 text-xs"
           >
             {m.common.refresh}
           </button>
@@ -599,7 +600,7 @@ export function GovernancePage({ locale, currentUser }: GovernancePageProps) {
                   type="button"
                   data-testid="configure-commercial-btn"
                   onClick={openCommercialModal}
-                  className="wm-btn-secondary h-8 px-3 text-xs shrink-0"
+                  className="wm-btn-secondary w-full sm:w-auto sm:h-8 px-3 text-xs shrink-0"
                 >
                   {locale === "vi" ? "Gói thương mại & Thương hiệu" : "Commercial & Branding"}
                 </button>
@@ -648,13 +649,13 @@ export function GovernancePage({ locale, currentUser }: GovernancePageProps) {
                         <p className="m-0 text-xs text-[var(--text-secondary)]">{req.reason}</p>
                       )}
                     </div>
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="grid grid-cols-2 gap-2 w-full sm:flex sm:w-auto sm:items-center shrink-0">
                       <button
                         type="button"
                         disabled={busy}
                         data-testid={`approve-access-req-${req.id}`}
                         onClick={() => void handleDecideAccessRequest(req.id, true)}
-                        className="wm-btn-primary h-8 px-3 text-xs"
+                        className="wm-btn-primary w-full sm:w-auto sm:h-8 px-3 text-xs"
                       >
                         {locale === "vi" ? "Duyệt & Mở quyền" : "Approve & Grant"}
                       </button>
@@ -663,7 +664,7 @@ export function GovernancePage({ locale, currentUser }: GovernancePageProps) {
                         disabled={busy}
                         data-testid={`reject-access-req-${req.id}`}
                         onClick={() => void handleDecideAccessRequest(req.id, false)}
-                        className="wm-btn-secondary h-8 px-3 text-xs"
+                        className="wm-btn-secondary w-full sm:w-auto sm:h-8 px-3 text-xs"
                       >
                         {locale === "vi" ? "Từ chối" : "Reject"}
                       </button>
@@ -784,14 +785,14 @@ export function GovernancePage({ locale, currentUser }: GovernancePageProps) {
                           <span>
                             Modules:{" "}
                             <strong className="font-mono text-[var(--text-primary)]">
-                              {ent.enabledModules.join(", ") || "—"}
+                              {(ent.enabledModules ?? []).join(", ") || "—"}
                             </strong>
                           </span>
                           <span>·</span>
                           <span>
                             Features:{" "}
                             <strong className="tabular-nums text-[var(--text-primary)]">
-                              {ent.enabledFeatures.length}
+                              {(ent.enabledFeatures ?? []).length}
                             </strong>
                           </span>
                         </div>
@@ -799,12 +800,12 @@ export function GovernancePage({ locale, currentUser }: GovernancePageProps) {
                       {enabled && ent && (
                         <div className="flex flex-wrap items-center gap-1.5 text-xs">
                           <span className="text-[var(--text-muted)]">App Admin:</span>
-                          {ent.appAdmins.length === 0 ? (
+                          {(ent.appAdmins ?? []).length === 0 ? (
                             <span className="text-[var(--sem-amber-text)]">
                               {m.governance.noAppAdminYet}
                             </span>
                           ) : (
-                            ent.appAdmins.map((adm) => (
+                            (ent.appAdmins ?? []).map((adm) => (
                               <span
                                 key={`${product.productCode}-${adm.subject}`}
                                 className="inline-flex items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-2 py-0.5 text-xs text-[var(--text-primary)]"
@@ -827,13 +828,13 @@ export function GovernancePage({ locale, currentUser }: GovernancePageProps) {
                       )}
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <div className="grid grid-cols-1 gap-2 sm:flex sm:flex-wrap sm:items-center shrink-0">
                       {isGlobalAdmin && (
                         <button
                           type="button"
                           data-testid={`configure-entitlement-${product.productCode}`}
                           onClick={() => openConfigureProduct(product)}
-                          className="wm-btn-secondary h-8 px-3 text-xs"
+                          className="wm-btn-secondary w-full sm:w-auto sm:h-8 px-3 text-xs"
                         >
                           {m.governance.configurePackageButton}
                         </button>
@@ -843,7 +844,7 @@ export function GovernancePage({ locale, currentUser }: GovernancePageProps) {
                           type="button"
                           data-testid={`delegate-admins-${product.productCode}`}
                           onClick={() => openDelegateAdmins(product.productCode)}
-                          className="wm-btn-primary h-8 px-3 text-xs"
+                          className="wm-btn-primary w-full sm:w-auto sm:h-8 px-3 text-xs"
                         >
                           {m.governance.delegateAdminsButton}
                         </button>
@@ -862,7 +863,7 @@ export function GovernancePage({ locale, currentUser }: GovernancePageProps) {
 
           {/* Core HRM Employee Directory & Per-User Grants */}
           <div className="wm-card overflow-hidden">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] px-5 py-4">
+            <div className="flex flex-col gap-3 border-b border-[var(--border-subtle)] px-4 py-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-5">
               <div>
                 <h2 className="m-0 text-base font-semibold text-[var(--text-primary)]">
                   {m.governance.coreHrmTitle}
@@ -876,14 +877,96 @@ export function GovernancePage({ locale, currentUser }: GovernancePageProps) {
                   type="button"
                   data-testid="core-hrm-add-employee-btn"
                   onClick={() => setAddEmpOpen(true)}
-                  className="wm-btn-primary h-9 px-3.5 text-xs"
+                  className="wm-btn-primary w-full sm:w-auto sm:h-9 px-3.5 text-xs"
                 >
                   {m.governance.addEmployeeButton}
                 </button>
               )}
             </div>
 
-            <div className="overflow-x-auto">
+            {/* Mobile Card List (< md) */}
+            <div className="divide-y divide-[var(--border-subtle)] md:hidden">
+              {overviewEmployees.length === 0 ? (
+                <div className="px-4 py-8 text-center text-xs text-[var(--text-muted)]">
+                  {m.common.noData}
+                </div>
+              ) : (
+                overviewEmployees.map((emp) => {
+                  const empGrants = emp.grants ?? [];
+                  const empAdminProducts = emp.adminOfProducts ?? [];
+                  return (
+                    <div
+                      key={`mobile-emp-${emp.identityId}`}
+                      data-testid={`mobile-core-hrm-card-${emp.employeeCode}`}
+                      className="p-4 space-y-2.5"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="truncate text-sm font-semibold text-[var(--text-primary)]">
+                            {emp.fullName}
+                          </div>
+                          <div className="truncate text-xs text-[var(--text-secondary)]">
+                            {emp.email}
+                          </div>
+                        </div>
+                        <span className="shrink-0 font-mono text-xs text-[var(--text-muted)]">
+                          {emp.employeeCode}
+                        </span>
+                      </div>
+
+                      {(emp.companyOwner || empAdminProducts.length > 0) && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {emp.companyOwner && (
+                            <span className="wm-pill wm-pill-blue text-[11px]">
+                              Chủ doanh nghiệp
+                            </span>
+                          )}
+                          {empAdminProducts.map((code) => (
+                            <span key={code} className="wm-pill wm-pill-green text-[11px]">
+                              Admin: {code}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+
+                      <div className="rounded-lg bg-[var(--surface-inset)] px-3 py-2 text-xs">
+                        {empGrants.length === 0 ? (
+                          <span className="text-[var(--text-muted)]">
+                            {locale === "vi" ? "Chưa cấp quyền phần mềm" : "No app grants yet"}
+                          </span>
+                        ) : (
+                          <div className="space-y-1">
+                            {empGrants.map((g) => (
+                              <div key={g.productCode} className="flex flex-wrap items-center justify-between gap-1">
+                                <span className="font-mono font-medium text-[var(--text-primary)]">
+                                  {g.productCode}
+                                </span>
+                                <span className="text-[var(--text-secondary)]">
+                                  {g.appRole} · {(g.effectiveModules ?? []).length} mod / {(g.effectiveFeatures ?? []).length} feat
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      {canManageCompany && (
+                        <button
+                          type="button"
+                          onClick={() => openGrantModal(emp)}
+                          className="wm-btn-secondary w-full text-xs"
+                        >
+                          {m.governance.manageGrantsButton}
+                        </button>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            {/* Desktop Table (md+) */}
+            <div className="hidden md:block overflow-x-auto">
               <table className="wm-table w-full text-left text-sm">
                 <thead>
                   <tr>
@@ -895,26 +978,29 @@ export function GovernancePage({ locale, currentUser }: GovernancePageProps) {
                   </tr>
                 </thead>
                 <tbody>
-                  {overview.employees.length === 0 ? (
+                  {overviewEmployees.length === 0 ? (
                     <tr>
                       <td colSpan={5} className="py-8 text-center text-xs text-[var(--text-muted)]">
                         {m.common.noData}
                       </td>
                     </tr>
                   ) : (
-                    overview.employees.map((emp) => (
+                    overviewEmployees.map((emp) => {
+                      const empGrants = emp.grants ?? [];
+                      const empAdminProducts = emp.adminOfProducts ?? [];
+                      return (
                       <tr key={emp.identityId} data-testid={`core-hrm-row-${emp.employeeCode}`}>
                         <td className="font-mono text-xs">{emp.employeeCode}</td>
                         <td>
                           <div className="font-medium text-[var(--text-primary)]">{emp.fullName}</div>
                           <div className="mt-0.5 flex flex-wrap gap-1">
                             {emp.companyOwner && (
-                              <span className="wm-badge wm-badge-blue text-[11px]">
+                              <span className="wm-pill wm-pill-blue text-[11px]">
                                 Chủ doanh nghiệp
                               </span>
                             )}
-                            {emp.adminOfProducts.map((code) => (
-                              <span key={code} className="wm-badge wm-badge-green text-[11px]">
+                            {empAdminProducts.map((code) => (
+                              <span key={code} className="wm-pill wm-pill-green text-[11px]">
                                 Admin: {code}
                               </span>
                             ))}
@@ -922,18 +1008,18 @@ export function GovernancePage({ locale, currentUser }: GovernancePageProps) {
                         </td>
                         <td className="text-xs text-[var(--text-secondary)]">{emp.email}</td>
                         <td className="text-xs">
-                          {emp.grants.length === 0 ? (
+                          {empGrants.length === 0 ? (
                             <span className="text-[var(--text-muted)]">—</span>
                           ) : (
                             <div className="space-y-1">
-                              {emp.grants.map((g) => (
+                              {empGrants.map((g) => (
                                 <div key={g.productCode}>
                                   <span className="font-mono font-medium text-[var(--text-primary)]">
                                     {g.productCode}
                                   </span>{" "}
                                   <span className="text-[var(--text-secondary)]">
-                                    ({g.appRole} · {g.effectiveModules.length} mod /{" "}
-                                    {g.effectiveFeatures.length} feat)
+                                    ({g.appRole} · {(g.effectiveModules ?? []).length} mod /{" "}
+                                    {(g.effectiveFeatures ?? []).length} feat)
                                   </span>
                                 </div>
                               ))}
@@ -953,7 +1039,8 @@ export function GovernancePage({ locale, currentUser }: GovernancePageProps) {
                           )}
                         </td>
                       </tr>
-                    ))
+                      );
+                    })
                   )}
                 </tbody>
               </table>

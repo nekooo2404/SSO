@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { Component, useCallback, useEffect, useState, type ErrorInfo, type FormEvent, type ReactNode } from "react";
 import { ApiError, apiClient } from "./api/client";
 import type { AdminMeResponse } from "./api/types";
 import {
@@ -97,6 +97,50 @@ function readNavFromHash(): NavKey {
   }
   const raw = window.location.hash.replace(/^#\/?/, "").split("?")[0];
   return (VALID_NAV_KEYS as readonly string[]).includes(raw) ? (raw as NavKey) : "dashboard";
+}
+
+class PageErrorBoundary extends Component<
+  { resetKey: string; locale: Locale; children: ReactNode },
+  { hasError: boolean; message: string }
+> {
+  state = { hasError: false, message: "" };
+
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, message: error?.message || "Unexpected rendering error" };
+  }
+
+  componentDidUpdate(prevProps: { resetKey: string }) {
+    if (prevProps.resetKey !== this.props.resetKey && this.state.hasError) {
+      this.setState({ hasError: false, message: "" });
+    }
+  }
+
+  componentDidCatch(_error: Error, _info: ErrorInfo) {
+    // Error captured by UI fallback so the shell & bottom navigation remain usable
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div role="alert" className="wm-card p-6 space-y-3">
+          <div className="text-base font-semibold text-[var(--text-primary)]">
+            {this.props.locale === "vi"
+              ? "Không thể hiển thị mục này"
+              : "Unable to display this section"}
+          </div>
+          <p className="m-0 text-xs text-[var(--text-secondary)]">{this.state.message}</p>
+          <button
+            type="button"
+            onClick={() => this.setState({ hasError: false, message: "" })}
+            className="wm-btn-secondary text-xs"
+          >
+            {this.props.locale === "vi" ? "Thử tải lại" : "Retry"}
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
 }
 
 export function App() {
@@ -414,13 +458,34 @@ export function App() {
             />
           </svg>
 
-          <div className="auth-brand-content flex items-center gap-3">
-            <QtsBrandMark size={36} />
-            <div className="min-w-0">
-              <div className="text-sm font-semibold leading-tight tracking-tight text-[var(--text-primary)]">
-                {m.app.brandTitle}
+          <div className="auth-brand-content flex items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <QtsBrandMark size={32} />
+              <div className="min-w-0">
+                <div className="truncate text-sm font-semibold leading-tight tracking-tight text-[var(--text-primary)]">
+                  {m.app.brandTitle}
+                </div>
+                <div className="truncate text-xs text-[var(--text-secondary)]">{m.app.brandSubtitle}</div>
               </div>
-              <div className="text-xs text-[var(--text-secondary)]">{m.app.brandSubtitle}</div>
+            </div>
+            {/* Single compact mobile header controls (< lg) */}
+            <div className="flex shrink-0 items-center gap-1.5 lg:hidden">
+              <button
+                type="button"
+                aria-label={m.app.themeToggleLabel}
+                onClick={() => setTheme((prev) => (prev === "light" ? "dark" : "light"))}
+                className="ws-rail-btn h-10 w-10 p-0 text-[var(--text-primary)]"
+              >
+                {theme === "light" ? <MoonIcon className="h-4 w-4" /> : <SunIcon className="h-4 w-4" />}
+              </button>
+              <button
+                type="button"
+                aria-label={m.app.switchLang}
+                onClick={() => setLocale((prev) => (prev === "vi" ? "en" : "vi"))}
+                className="ws-rail-btn h-10 px-2.5 text-xs font-semibold text-[var(--text-primary)]"
+              >
+                {m.app.switchLang}
+              </button>
             </div>
           </div>
 
@@ -440,7 +505,7 @@ export function App() {
         </aside>
 
         <div className="auth-action-panel">
-          <div className="flex items-center justify-end gap-2 px-4 pt-3 sm:px-8 sm:pt-6 opacity-90 hover:opacity-100 transition-opacity">
+          <div className="hidden lg:flex items-center justify-end gap-2 px-8 pt-6 opacity-85 hover:opacity-100 transition-opacity">
             <button
               type="button"
               data-testid="theme-switcher"
@@ -451,12 +516,12 @@ export function App() {
               {theme === "light" ? (
                 <>
                   <MoonIcon className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
-                  <span className="hidden sm:inline">{m.app.darkTheme}</span>
+                  <span>{m.app.darkTheme}</span>
                 </>
               ) : (
                 <>
                   <SunIcon className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
-                  <span className="hidden sm:inline">{m.app.lightTheme}</span>
+                  <span>{m.app.lightTheme}</span>
                 </>
               )}
             </button>
@@ -472,7 +537,7 @@ export function App() {
             </button>
           </div>
 
-          <main className="flex flex-1 items-center justify-center px-4 py-6 sm:px-10 sm:py-10">
+          <main className="flex flex-1 items-start justify-center px-4 pt-6 pb-8 sm:items-center sm:px-10 sm:py-10">
             <section
               data-testid="login-view"
               className="wm-enter auth-focal-card w-full max-w-[464px] p-6 sm:p-10"
@@ -591,9 +656,9 @@ export function App() {
         case "tenants":
           return "Đơn vị";
         case "governance":
-          return "Phân quyền";
+          return "Quyền";
         case "approvals":
-          return "Phê duyệt";
+          return "Duyệt";
         case "launcher":
           return "Ứng dụng";
         case "users":
@@ -833,23 +898,25 @@ export function App() {
           </div>
         )}
 
-        <main className="ws-main-content mx-auto w-full max-w-[1160px] flex-1 px-4 py-5 sm:px-8 sm:py-7 lg:px-10 lg:py-9">
-          {activeNav === "launcher" && currentUser && (
-            <WorkspaceLauncherPage locale={locale} currentUser={currentUser} />
-          )}
-          {activeNav === "dashboard" && (
-            <DashboardPage locale={locale} onNavigate={selectNav} />
-          )}
-          {activeNav === "tenants" && <TenantsPage locale={locale} />}
-          {activeNav === "governance" && (
-            <GovernancePage locale={locale} currentUser={currentUser} />
-          )}
-          {activeNav === "apps" && <AppsPage locale={locale} currentUser={currentUser} />}
-          {activeNav === "users" && <UsersPage locale={locale} currentUser={currentUser} />}
-          {activeNav === "approvals" && (
-            <ApprovalsPage locale={locale} currentUser={currentUser} />
-          )}
-          {activeNav === "audit" && <AuditDlqPage locale={locale} />}
+        <main className="ws-main-content mx-auto w-full max-w-[1160px] flex-1 px-4 py-4 sm:px-8 sm:py-7 lg:px-10 lg:py-9">
+          <PageErrorBoundary resetKey={activeNav} locale={locale}>
+            {activeNav === "launcher" && currentUser && (
+              <WorkspaceLauncherPage locale={locale} currentUser={currentUser} />
+            )}
+            {activeNav === "dashboard" && (
+              <DashboardPage locale={locale} onNavigate={selectNav} />
+            )}
+            {activeNav === "tenants" && <TenantsPage locale={locale} />}
+            {activeNav === "governance" && (
+              <GovernancePage locale={locale} currentUser={currentUser} />
+            )}
+            {activeNav === "apps" && <AppsPage locale={locale} currentUser={currentUser} />}
+            {activeNav === "users" && <UsersPage locale={locale} currentUser={currentUser} />}
+            {activeNav === "approvals" && (
+              <ApprovalsPage locale={locale} currentUser={currentUser} />
+            )}
+            {activeNav === "audit" && <AuditDlqPage locale={locale} />}
+          </PageErrorBoundary>
         </main>
       </div>
 

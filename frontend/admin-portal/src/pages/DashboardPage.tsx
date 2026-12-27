@@ -42,24 +42,24 @@ export function DashboardPage({ locale, onNavigate }: DashboardPageProps) {
     (summary.pendingApprovals > 0 || summary.failedOutboxEvents > 0 || summary.dlqDeliveries > 0);
 
   return (
-    <div className="wm-enter space-y-8">
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
-        <div>
-          <h1 className="font-editorial m-0 text-2xl font-semibold text-[var(--text-primary)] sm:text-[1.75rem]">
+    <div className="wm-enter space-y-5 sm:space-y-8">
+      <div className="flex items-start justify-between gap-3 border-b border-[var(--border-subtle)] pb-4 sm:items-end sm:pb-5">
+        <div className="min-w-0">
+          <h1 className="font-editorial m-0 text-xl font-semibold text-[var(--text-primary)] sm:text-[1.75rem]">
             {m.dashboard.title}
           </h1>
-          <p className="mt-1.5 mb-0 text-sm text-[var(--text-secondary)]">{m.dashboard.subtitle}</p>
+          <p className="mt-1 mb-0 text-xs sm:text-sm text-[var(--text-secondary)]">{m.dashboard.subtitle}</p>
         </div>
         <button
           type="button"
           onClick={() => void load()}
           disabled={loading}
-          className="wm-btn-secondary"
+          className="wm-btn-secondary shrink-0 px-3 text-xs sm:text-sm"
         >
           <RefreshArrowsIcon
             className={`h-4 w-4 text-[var(--text-secondary)] ${loading ? "animate-spin" : ""}`}
           />
-          {m.common.refresh}
+          <span className="hidden sm:inline">{m.common.refresh}</span>
         </button>
       </div>
 
@@ -107,13 +107,13 @@ export function DashboardPage({ locale, onNavigate }: DashboardPageProps) {
                 </div>
 
                 {onNavigate && (
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
                     {summary.pendingApprovals > 0 && (
                       <button
                         type="button"
                         data-testid="dashboard-goto-approvals"
                         onClick={() => onNavigate("approvals")}
-                        className="wm-btn-primary h-8 px-3 text-xs"
+                        className="wm-btn-primary w-full sm:w-auto sm:h-8 px-3 text-xs"
                       >
                         {m.dashboard.openApprovalsAction}
                         <ArrowRightIcon className="h-3.5 w-3.5" />
@@ -124,7 +124,7 @@ export function DashboardPage({ locale, onNavigate }: DashboardPageProps) {
                         type="button"
                         data-testid="dashboard-goto-audit"
                         onClick={() => onNavigate("audit")}
-                        className="wm-btn-secondary h-8 px-3 text-xs"
+                        className="wm-btn-secondary w-full sm:w-auto sm:h-8 px-3 text-xs"
                       >
                         {m.dashboard.openAuditAction}
                         <ArrowRightIcon className="h-3.5 w-3.5" />
@@ -136,20 +136,20 @@ export function DashboardPage({ locale, onNavigate }: DashboardPageProps) {
             </section>
           )}
 
-          {/* Hairline-divided unified metric ledger instead of 4 identical floating cards */}
-          <section className="ws-ledger grid grid-cols-1 divide-y divide-[var(--border-subtle)] sm:grid-cols-2 lg:grid-cols-4 lg:divide-y-0 lg:divide-x">
+          {/* Crisp 2x2 bento KPI ledger on mobile -> 4-column ledger on desktop */}
+          <section className="ws-ledger grid grid-cols-2 lg:grid-cols-4">
             <button
               type="button"
               onClick={() => onNavigate?.("tenants")}
-              className="w-full border-0 bg-transparent p-6 text-left hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+              className="w-full border-0 border-r border-b border-[var(--border-subtle)] bg-transparent p-4 sm:p-6 text-left hover:bg-[var(--surface-hover)] transition-colors cursor-pointer lg:border-b-0"
             >
               <div className="text-xs font-medium text-[var(--text-secondary)]">
                 {m.dashboard.tenantsCard}
               </div>
-              <div className="mt-2.5 text-[2rem] font-semibold leading-none tracking-tight text-[var(--text-primary)] tabular-nums">
+              <div className="mt-2 text-[1.75rem] sm:text-[2rem] font-semibold leading-none tracking-tight text-[var(--text-primary)] tabular-nums">
                 {summary.totalTenants}
               </div>
-              <p className="mt-2.5 mb-0 text-xs text-[var(--text-muted)] tabular-nums">
+              <p className="mt-2 mb-0 text-xs text-[var(--text-muted)] tabular-nums">
                 {m.dashboard.activeLabel}:{" "}
                 <span className="font-medium text-[var(--sem-green-text)]">
                   {summary.activeTenants}
@@ -160,15 +160,15 @@ export function DashboardPage({ locale, onNavigate }: DashboardPageProps) {
             <button
               type="button"
               onClick={() => onNavigate?.("apps")}
-              className="w-full border-0 bg-transparent p-6 text-left hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+              className="w-full border-0 border-b border-[var(--border-subtle)] bg-transparent p-4 sm:p-6 text-left hover:bg-[var(--surface-hover)] transition-colors cursor-pointer lg:border-r lg:border-b-0"
             >
               <div className="text-xs font-medium text-[var(--text-secondary)]">
                 {m.dashboard.appsCard}
               </div>
-              <div className="mt-2.5 text-[2rem] font-semibold leading-none tracking-tight text-[var(--text-primary)] tabular-nums">
+              <div className="mt-2 text-[1.75rem] sm:text-[2rem] font-semibold leading-none tracking-tight text-[var(--text-primary)] tabular-nums">
                 {summary.totalApps}
               </div>
-              <p className="mt-2.5 mb-0 text-xs text-[var(--text-muted)] tabular-nums">
+              <p className="mt-2 mb-0 text-xs text-[var(--text-muted)] tabular-nums">
                 {m.dashboard.activeLabel}:{" "}
                 <span className="font-medium text-[var(--sem-green-text)]">
                   {summary.activeApps}
@@ -179,16 +179,16 @@ export function DashboardPage({ locale, onNavigate }: DashboardPageProps) {
             <button
               type="button"
               onClick={() => onNavigate?.("approvals")}
-              className="w-full border-0 bg-transparent p-6 text-left hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+              className="w-full border-0 border-r border-[var(--border-subtle)] bg-transparent p-4 sm:p-6 text-left hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
             >
               <div className="text-xs font-medium text-[var(--text-secondary)]">
                 {m.dashboard.pendingApprovalsCard}
               </div>
-              <div className="mt-2.5 text-[2rem] font-semibold leading-none tracking-tight text-[var(--text-primary)] tabular-nums">
+              <div className="mt-2 text-[1.75rem] sm:text-[2rem] font-semibold leading-none tracking-tight text-[var(--text-primary)] tabular-nums">
                 {summary.pendingApprovals}
               </div>
               <p
-                className={`mt-2.5 mb-0 text-xs ${
+                className={`mt-2 mb-0 text-xs ${
                   summary.pendingApprovals > 0
                     ? "font-medium text-[var(--sem-amber-text)]"
                     : "text-[var(--text-muted)]"
@@ -201,16 +201,16 @@ export function DashboardPage({ locale, onNavigate }: DashboardPageProps) {
             <button
               type="button"
               onClick={() => onNavigate?.("audit")}
-              className="w-full border-0 bg-transparent p-6 text-left hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+              className="w-full border-0 bg-transparent p-4 sm:p-6 text-left hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
             >
               <div className="text-xs font-medium text-[var(--text-secondary)]">
                 {m.dashboard.deliveriesCard}
               </div>
-              <div className="mt-2.5 text-[2rem] font-semibold leading-none tracking-tight text-[var(--text-primary)] tabular-nums">
+              <div className="mt-2 text-[1.75rem] sm:text-[2rem] font-semibold leading-none tracking-tight text-[var(--text-primary)] tabular-nums">
                 {summary.pendingDeliveries}
               </div>
               <p
-                className={`mt-2.5 mb-0 text-xs tabular-nums ${
+                className={`mt-2 mb-0 text-xs tabular-nums ${
                   summary.dlqDeliveries > 0
                     ? "font-medium text-[var(--sem-red-text)]"
                     : "text-[var(--text-muted)]"
@@ -222,7 +222,7 @@ export function DashboardPage({ locale, onNavigate }: DashboardPageProps) {
           </section>
 
           {/* Clean open sync breakdown row (no extra nested card box) */}
-          <section className="flex flex-wrap items-center justify-between gap-4 border-t border-[var(--border-subtle)] pt-6">
+          <section className="flex flex-col gap-3 border-t border-[var(--border-subtle)] pt-5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:pt-6">
             <div>
               <h2 className="m-0 text-sm font-semibold text-[var(--text-primary)]">
                 {m.dashboard.outboxCard}
@@ -250,7 +250,7 @@ export function DashboardPage({ locale, onNavigate }: DashboardPageProps) {
               <button
                 type="button"
                 onClick={() => onNavigate("audit")}
-                className="wm-btn-secondary h-8 px-3 text-xs"
+                className="wm-btn-secondary w-full sm:w-auto sm:h-8 px-3 text-xs"
               >
                 {m.nav.auditDlq}
                 <ArrowRightIcon className="h-3.5 w-3.5" />

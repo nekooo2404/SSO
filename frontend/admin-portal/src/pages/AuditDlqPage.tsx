@@ -90,25 +90,25 @@ export function AuditDlqPage({ locale }: AuditDlqPageProps) {
   }
 
   return (
-    <div className="wm-enter space-y-8">
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
-        <div>
-          <h1 className="font-editorial m-0 text-2xl font-semibold text-[var(--text-primary)] sm:text-3xl">
+    <div className="wm-enter space-y-6 sm:space-y-8">
+      <div className="flex items-start justify-between gap-3 border-b border-[var(--border-subtle)] pb-4 sm:items-end sm:pb-5">
+        <div className="min-w-0">
+          <h1 className="font-editorial m-0 text-xl font-semibold text-[var(--text-primary)] sm:text-3xl">
             {m.auditDlq.title}
           </h1>
-          <p className="mt-1.5 mb-0 text-sm text-[var(--text-secondary)]">
+          <p className="mt-1 mb-0 text-xs sm:text-sm text-[var(--text-secondary)]">
             {m.auditDlq.subtitle}
           </p>
         </div>
         <button
           type="button"
           onClick={() => void loadAll(operationId, correlationId, statusFilter, outboxOffset, auditOffset)}
-          className="wm-btn-secondary"
+          className="wm-btn-secondary shrink-0 px-3 text-xs sm:text-sm"
         >
           <RefreshArrowsIcon
             className={`h-4 w-4 text-[var(--text-secondary)] ${loading ? "animate-spin" : ""}`}
           />
-          {m.common.refresh}
+          <span className="hidden sm:inline">{m.common.refresh}</span>
         </button>
       </div>
 
@@ -152,7 +152,55 @@ export function AuditDlqPage({ locale }: AuditDlqPageProps) {
           </div>
         </div>
 
-        <div tabIndex={0} role="region" aria-labelledby={outboxHeadingId} className="wm-table-region">
+        {/* Native Mobile Card List (< md) for Outbox Events */}
+        <div className="space-y-3 md:hidden">
+          {outboxEvents.length === 0 ? (
+            <div className="wm-card px-4 py-8 text-center text-sm text-[var(--text-secondary)]">
+              {loading ? m.common.loading : m.common.noData}
+            </div>
+          ) : (
+            outboxEvents.map((ev) => (
+              <article key={`mobile-outbox-${ev.id}`} className="wm-card p-4 space-y-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="truncate font-mono text-xs font-semibold text-[var(--text-primary)]">
+                      {ev.eventType} (v{ev.eventVersion})
+                    </div>
+                    <div className="mt-0.5 truncate font-mono text-[11px] text-[var(--text-muted)]">
+                      {ev.eventId} · {ev.tenantSlug}
+                    </div>
+                  </div>
+                  <span className={`wm-pill shrink-0 ${statusPillClass(ev.status)}`}>
+                    <span className={`wm-dot ${statusDotClass(ev.status)}`} aria-hidden="true" />
+                    {statusLabel(ev.status, locale)}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-secondary)]">
+                  <span className="tabular-nums">
+                    {m.auditDlq.attempts}: <strong className="text-[var(--text-primary)]">{ev.attempts}</strong>
+                  </span>
+                  {ev.deliveries.map((d) => (
+                    <span key={d.id} className={`wm-pill tabular-nums ${statusPillClass(d.status)}`}>
+                      <span className={`wm-dot ${statusDotClass(d.status)}`} aria-hidden="true" />
+                      {statusLabel(d.status, locale)} ({d.attempts})
+                    </span>
+                  ))}
+                </div>
+                {isEventRetryable(ev) && (
+                  <button
+                    type="button"
+                    onClick={() => void handleRetry(ev.eventId)}
+                    className="wm-btn-primary w-full text-xs"
+                  >
+                    {m.auditDlq.retryButton}
+                  </button>
+                )}
+              </article>
+            ))
+          )}
+        </div>
+
+        <div tabIndex={0} role="region" aria-labelledby={outboxHeadingId} className="wm-table-region hidden md:block">
           <table className="min-w-full text-sm">
             <thead className="text-left text-xs font-medium">
               <tr>
@@ -270,12 +318,12 @@ export function AuditDlqPage({ locale }: AuditDlqPageProps) {
 
       {/* Activity Logs Section */}
       <section className="space-y-3">
-        <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
           <h2 id={auditHeadingId} className="m-0 text-base font-semibold text-[var(--text-primary)]">
             {m.auditDlq.auditTab}
           </h2>
-          <div role="search">
-            <form onSubmit={handleSearch} className="flex flex-wrap items-end gap-2">
+          <div role="search" className="w-full sm:w-auto">
+            <form onSubmit={handleSearch} className="grid grid-cols-1 gap-2 sm:flex sm:flex-wrap sm:items-end">
               <div>
                 <label
                   htmlFor={opInputId}
@@ -293,7 +341,7 @@ export function AuditDlqPage({ locale }: AuditDlqPageProps) {
                   value={operationId}
                   onChange={(e) => setOperationId(e.target.value)}
                   placeholder={m.auditDlq.operationIdPlaceholder}
-                  className="wm-input w-48 py-1.5 text-xs font-mono"
+                  className="wm-input w-full sm:w-48 py-1.5 text-xs font-mono"
                 />
               </div>
               <div>
@@ -313,10 +361,10 @@ export function AuditDlqPage({ locale }: AuditDlqPageProps) {
                   value={correlationId}
                   onChange={(e) => setCorrelationId(e.target.value)}
                   placeholder={m.auditDlq.correlationIdPlaceholder}
-                  className="wm-input w-48 py-1.5 text-xs font-mono"
+                  className="wm-input w-full sm:w-48 py-1.5 text-xs font-mono"
                 />
               </div>
-              <button type="submit" className="wm-btn-primary py-1.5 px-3 text-xs">
+              <button type="submit" className="wm-btn-primary w-full sm:w-auto py-1.5 px-3 text-xs">
                 <SearchGlassIcon className="h-3.5 w-3.5" />
                 {m.auditDlq.searchButton}
               </button>
@@ -324,7 +372,41 @@ export function AuditDlqPage({ locale }: AuditDlqPageProps) {
           </div>
         </div>
 
-        <div tabIndex={0} role="region" aria-labelledby={auditHeadingId} className="wm-table-region">
+        {/* Native Mobile Card List (< md) for Audit Logs */}
+        <div className="space-y-3 md:hidden">
+          {auditLogs.length === 0 ? (
+            <div className="wm-card px-4 py-8 text-center text-sm text-[var(--text-secondary)]">
+              {loading ? m.common.loading : m.common.noData}
+            </div>
+          ) : (
+            auditLogs.map((log) => (
+              <article key={`mobile-log-${log.id}`} className="wm-card p-4 space-y-2">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="truncate text-xs font-semibold text-[var(--text-primary)]">
+                      {log.action}
+                    </div>
+                    <div className="mt-0.5 truncate font-mono text-[11px] text-[var(--text-secondary)]">
+                      {log.actorSub}
+                    </div>
+                  </div>
+                  <span className={`wm-pill shrink-0 ${statusPillClass(log.outcome)}`}>
+                    <span className={`wm-dot ${statusDotClass(log.outcome)}`} aria-hidden="true" />
+                    {statusLabel(log.outcome, locale)}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] font-mono text-[var(--text-muted)]">
+                  <span className="truncate">
+                    {log.targetType ?? "—"} {log.targetId ? `(${log.targetId})` : ""}
+                  </span>
+                  <span className="tabular-nums">{log.createdAt.slice(0, 19).replace("T", " ")}</span>
+                </div>
+              </article>
+            ))
+          )}
+        </div>
+
+        <div tabIndex={0} role="region" aria-labelledby={auditHeadingId} className="wm-table-region hidden md:block">
           <table className="min-w-full text-sm">
             <thead className="text-left text-xs font-medium">
               <tr>

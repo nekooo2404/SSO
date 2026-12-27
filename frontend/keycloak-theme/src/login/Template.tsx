@@ -106,26 +106,52 @@ export function Template({
           />
         </svg>
 
-        <div className="auth-brand-content flex items-center gap-3">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center">
-            {!logoFailed ? (
-              <img
-                src={qtsLogo}
-                alt="QTS"
-                className="h-9 w-9 object-contain"
-                onError={() => setLogoFailed(true)}
-              />
-            ) : (
-              <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#1d4ed8] text-sm font-semibold text-white">
-                Q
-              </span>
-            )}
-          </div>
-          <div className="min-w-0">
-            <div className="truncate text-sm font-semibold leading-tight tracking-tight text-[var(--text-primary)]">
-              {t.brandName}
+        <div className="auth-brand-content flex items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center">
+              {!logoFailed ? (
+                <img
+                  src={qtsLogo}
+                  alt="QTS"
+                  className="h-8 w-8 object-contain"
+                  onError={() => setLogoFailed(true)}
+                />
+              ) : (
+                <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#1d4ed8] text-sm font-semibold text-white">
+                  Q
+                </span>
+              )}
             </div>
-            <div className="truncate text-xs text-[var(--text-secondary)]">{realmLabel}</div>
+            <div className="min-w-0">
+              <div className="truncate text-sm font-semibold leading-tight tracking-tight text-[var(--text-primary)]">
+                {t.brandName}
+              </div>
+              <div className="truncate text-xs text-[var(--text-secondary)]">{realmLabel}</div>
+            </div>
+          </div>
+
+          {/* Compact mobile controls right inside the top brand bar (< lg) */}
+          <div className="flex shrink-0 items-center gap-1.5 lg:hidden">
+            <button
+              type="button"
+              onClick={() => setTheme((prev) => (prev === "light" ? "dark" : "light"))}
+              aria-label={theme === "light" ? t.themeDark : t.themeLight}
+              className="sso-btn-secondary h-10 w-10 p-0"
+            >
+              {theme === "light" ? <MoonIcon /> : <SunIcon />}
+            </button>
+            {supportedLocales
+              .filter((loc) => !loc.languageTag.toLowerCase().startsWith(lang))
+              .slice(0, 1)
+              .map((loc) => (
+                <a
+                  key={loc.languageTag}
+                  href={loc.url}
+                  className="sso-btn-secondary h-10 px-2.5 text-xs font-semibold no-underline"
+                >
+                  {loc.languageTag.toUpperCase().slice(0, 2)}
+                </a>
+              ))}
           </div>
         </div>
 
@@ -148,7 +174,7 @@ export function Template({
       </aside>
 
       <div className="auth-action-panel">
-        <div className="flex items-center justify-end gap-2 px-5 pt-5 sm:px-8 sm:pt-6 opacity-80 hover:opacity-100 transition-opacity">
+        <div className="hidden lg:flex items-center justify-end gap-2 px-8 pt-6 opacity-85 hover:opacity-100 transition-opacity">
           <button
             type="button"
             data-testid="kc-theme-switcher"
@@ -159,12 +185,12 @@ export function Template({
             {theme === "light" ? (
               <>
                 <MoonIcon />
-                <span className="hidden sm:inline">{t.themeDark}</span>
+                <span>{t.themeDark}</span>
               </>
             ) : (
               <>
                 <SunIcon />
-                <span className="hidden sm:inline">{t.themeLight}</span>
+                <span>{t.themeLight}</span>
               </>
             )}
           </button>
@@ -193,10 +219,10 @@ export function Template({
           </nav>
         </div>
 
-        <main className="flex flex-1 items-center justify-center px-5 py-10 sm:px-10">
-          <div className="sso-enter auth-focal-card w-full max-w-[464px] p-8 sm:p-10">
-            <div className="mb-7">
-              <h1 className="m-0 text-[2rem] sm:text-[2.25rem] font-semibold leading-[1.12] tracking-[-0.03em] text-[var(--text-primary)]">
+        <main className="flex flex-1 items-start justify-center px-4 pt-6 pb-8 sm:items-center sm:px-10 sm:py-10">
+          <div className="sso-enter auth-focal-card w-full max-w-[464px] p-6 sm:p-10">
+            <div className="mb-6 sm:mb-7">
+              <h1 className="m-0 text-[clamp(1.625rem,1.25rem+1.6vw,2.25rem)] font-semibold leading-[1.15] tracking-[-0.03em] text-[var(--text-primary)]">
                 {title}
               </h1>
               {subtitle && (

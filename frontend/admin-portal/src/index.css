@@ -650,8 +650,9 @@ select {
   box-shadow: var(--shadow-hover);
 }
 
-/* Inputs */
-.wm-input {
+/* Inputs & selects (support both .wm-input and .wm-select aliases) */
+.wm-input,
+.wm-select {
   width: 100%;
   border-radius: 8px;
   border: 1px solid var(--border-strong);
@@ -667,11 +668,13 @@ select {
   color: var(--text-muted);
 }
 
-.wm-input:hover:not(:disabled) {
+.wm-input:hover:not(:disabled),
+.wm-select:hover:not(:disabled) {
   border-color: var(--text-muted);
 }
 
-.wm-input:focus {
+.wm-input:focus,
+.wm-select:focus {
   border-color: var(--accent-primary);
   outline: 2px solid var(--accent-soft-border);
   outline-offset: 0;
@@ -685,19 +688,22 @@ input[type="checkbox"] {
   accent-color: var(--accent-primary);
 }
 
-.wm-input:disabled {
+.wm-input:disabled,
+.wm-select:disabled {
   background-color: var(--surface-inset);
   color: var(--text-muted);
   cursor: not-allowed;
 }
 
-.wm-input option {
+.wm-input option,
+.wm-select option {
   background-color: var(--surface-card);
   color: var(--text-primary);
 }
 
 @media (pointer: coarse) {
-  .wm-input {
+  .wm-input,
+  .wm-select {
     font-size: max(1rem, 1em);
     min-height: 44px;
   }
@@ -829,8 +835,9 @@ input[type="checkbox"] {
   transform: scale(0.98);
 }
 
-/* Status pills & QTS signature status dot */
-.wm-pill {
+/* Status pills & QTS signature status dot (support .wm-badge aliases as well) */
+.wm-pill,
+.wm-badge {
   display: inline-flex;
   align-items: center;
   gap: 0.375rem;
@@ -843,31 +850,36 @@ input[type="checkbox"] {
   white-space: nowrap;
 }
 
-.wm-pill-green {
+.wm-pill-green,
+.wm-badge-green {
   background-color: var(--sem-green-bg);
   border-color: var(--sem-green-border);
   color: var(--sem-green-text);
 }
 
-.wm-pill-red {
+.wm-pill-red,
+.wm-badge-red {
   background-color: var(--sem-red-bg);
   border-color: var(--sem-red-border);
   color: var(--sem-red-text);
 }
 
-.wm-pill-amber {
+.wm-pill-amber,
+.wm-badge-amber {
   background-color: var(--sem-amber-bg);
   border-color: var(--sem-amber-border);
   color: var(--sem-amber-text);
 }
 
-.wm-pill-blue {
+.wm-pill-blue,
+.wm-badge-blue {
   background-color: var(--sem-blue-bg);
   border-color: var(--sem-blue-border);
   color: var(--sem-blue-text);
 }
 
-.wm-pill-neutral {
+.wm-pill-neutral,
+.wm-badge-neutral {
   background-color: var(--sem-neutral-bg);
   border-color: var(--sem-neutral-border);
   color: var(--sem-neutral-text);
@@ -982,20 +994,34 @@ input[type="checkbox"] {
   }
 }
 
-.wm-table-region table {
+.wm-table-region table,
+.wm-table {
   border-collapse: separate;
   border-spacing: 0;
   min-width: 640px;
 }
 
-.wm-table-region thead th {
+.wm-table-region thead th,
+.wm-table thead th {
   position: sticky;
   inset-block-start: 0;
   z-index: 1;
+  padding: 0.75rem 1rem;
   background-color: var(--surface-inset);
   border-bottom: 1px solid var(--border-subtle);
   color: var(--text-secondary);
+  font-size: 0.75rem;
+  font-weight: 500;
   white-space: nowrap;
+}
+
+.wm-table tbody td {
+  padding: 0.85rem 1rem;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.wm-table tbody tr:last-child td {
+  border-bottom: 0;
 }
 
 .wm-table-region tbody tr {

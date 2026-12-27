@@ -383,18 +383,18 @@ export function TenantsPage({ locale }: TenantsPageProps) {
 
   return (
     <div className="wm-enter space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
-        <div>
+      <div className="flex flex-col gap-3 border-b border-[var(--border-subtle)] pb-4 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between sm:pb-5">
+        <div className="min-w-0">
           <h1
             id={headingId}
-            className="font-editorial m-0 text-2xl font-semibold text-[var(--text-primary)] sm:text-3xl"
+            className="font-editorial m-0 text-xl font-semibold text-[var(--text-primary)] sm:text-3xl"
           >
             {m.tenants.title}
           </h1>
-          <p className="mt-1.5 mb-0 text-sm text-[var(--text-secondary)]">{m.tenants.subtitle}</p>
+          <p className="mt-1 mb-0 text-xs sm:text-sm text-[var(--text-secondary)]">{m.tenants.subtitle}</p>
         </div>
-        <div className="flex items-center gap-2">
-          <button type="button" onClick={() => void load()} className="wm-btn-secondary">
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
+          <button type="button" onClick={() => void load()} className="wm-btn-secondary w-full sm:w-auto text-xs sm:text-sm">
             <RefreshArrowsIcon
               className={`h-4 w-4 text-[var(--text-secondary)] ${loading ? "animate-spin" : ""}`}
             />
@@ -409,7 +409,7 @@ export function TenantsPage({ locale }: TenantsPageProps) {
               setFeedback(null);
               setShowCreate(true);
             }}
-            className="wm-btn-primary"
+            className="wm-btn-primary w-full sm:w-auto text-xs sm:text-sm"
           >
             <PlusMarkIcon className="h-4 w-4" />
             {m.tenants.createButton}
