@@ -17,6 +17,11 @@ interface SecurityCenterPageProps {
 export function SecurityCenterPage({ locale }: SecurityCenterPageProps) {
   const isVi = locale === "vi";
   const [data, setData] = useState<UserSecurityOverviewResponse | null>(null);
+  const [pushSubscribedCount, setPushSubscribedCount] = useState<number>(0);
+  const [pushVapidKey, setPushVapidKey] = useState<string | null>(null);
+  const [pushPermission, setPushPermission] = useState<string>(() =>
+    typeof Notification !== "undefined" ? Notification.permission : "unsupported"
+  );
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmRevokeAll, setConfirmRevokeAll] = useState(false);
@@ -27,14 +32,86 @@ export function SecurityCenterPage({ locale }: SecurityCenterPageProps) {
     setLoading(true);
     setError(null);
     try {
-      const res = await apiClient.getSecurityOverview();
+      const [res, pushCfg] = await Promise.all([
+        apiClient.getSecurityOverview(),
+        apiClient.getPushConfig().catch(() => null)
+      ]);
       setData(res);
+      if (pushCfg) {
+        setPushSubscribedCount(pushCfg.subscribedDevices ?? 0);
+        setPushVapidKey(pushCfg.vapidPublicKey ?? null);
+      }
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to load security overview");
     } finally {
       setLoading(false);
     }
   }, []);
+
+  function urlBase64ToUint8Array(base64String: string): Uint8Array {
+    const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+    const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+    const rawData = window.atob(base64);
+    const outputArray = new Uint8Array(rawData.length);
+    for (let i = 0; i < rawData.length; ++i) {
+      outputArray[i] = rawData.charCodeAt(i);
+    }
+    return outputArray;
+  }
+
+  async function handleEnablePush() {
+    if (typeof Notification === "undefined" || !("serviceWorker" in navigator)) {
+      setError(
+        isVi
+          ? "Trình duyệt này chưa hỗ trợ Thông báo đẩy (trên iOS, hãy thêm ứng dụng ra Màn hình chính trước)."
+          : "This browser does not support Web Push (on iOS, Add to Home Screen first)."
+      );
+      return;
+    }
+    setBusyId("PUSH");
+    setError(null);
+    setNotice(null);
+    try {
+      const perm = await Notification.requestPermission();
+      setPushPermission(perm);
+      if (perm !== "granted") {
+        setError(
+          isVi
+            ? "Bạn chưa cấp quyền hiển thị thông báo trên trình duyệt."
+            : "Browser notification permission was not granted."
+        );
+        return;
+      }
+      const reg = await navigator.serviceWorker.ready;
+      if (pushVapidKey && "pushManager" in reg) {
+        let sub = await reg.pushManager.getSubscription();
+        if (!sub) {
+          sub = await reg.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: urlBase64ToUint8Array(pushVapidKey) as BufferSource
+          });
+        }
+        const json = sub.toJSON();
+        if (json.endpoint && json.keys?.p256dh && json.keys?.auth) {
+          await apiClient.subscribePush({
+            endpoint: json.endpoint,
+            p256dh: json.keys.p256dh,
+            auth: json.keys.auth
+          });
+        }
+      }
+      setNotice(
+        isVi
+          ? "Đã kích hoạt thông báo đẩy bảo mật & phê duyệt trên thiết bị này."
+          : "Real-time security and approval push alerts enabled on this device."
+      );
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyId(null);
+    }
+  }
 
   useEffect(() => {
     void load();
@@ -320,6 +397,52 @@ export function SecurityCenterPage({ locale }: SecurityCenterPageProps) {
               </div>
             </article>
           </div>
+
+          {/* Web Push Notification Card */}
+          <article className="wm-card p-5 flex flex-wrap items-center justify-between gap-4">
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="m-0 text-sm font-semibold text-[var(--text-primary)]">
+                  {isVi ? "Thông báo đẩy Bảo mật & Phê duyệt (Web Push)" : "Security & Approval Push Alerts"}
+                </h2>
+                <span
+                  className={
+                    pushPermission === "granted" || pushSubscribedCount > 0
+                      ? "wm-pill wm-pill-green"
+                      : "wm-pill wm-pill-neutral"
+                  }
+                >
+                  {pushPermission === "granted" || pushSubscribedCount > 0
+                    ? isVi
+                      ? `Đang bật (${Math.max(1, pushSubscribedCount)} thiết bị)`
+                      : `Active (${Math.max(1, pushSubscribedCount)} device)`
+                    : isVi
+                      ? "Chưa bật"
+                      : "Off"}
+                </span>
+              </div>
+              <p className="m-0 text-xs text-[var(--text-secondary)]">
+                {isVi
+                  ? "Nhận cảnh báo tức thì trên điện thoại/máy tính khi có yêu cầu phê duyệt 4-mắt hoặc đăng nhập mới."
+                  : "Receive instant device alerts for 4-eyes approval requests and new sign-in events."}
+              </p>
+            </div>
+            <button
+              type="button"
+              data-testid="enable-web-push-btn"
+              disabled={busyId === "PUSH"}
+              onClick={() => void handleEnablePush()}
+              className="wm-btn-secondary min-h-[42px] px-4 text-xs shrink-0"
+            >
+              {pushPermission === "granted"
+                ? isVi
+                  ? "Đồng bộ lại thiết bị này"
+                  : "Sync this device"
+                : isVi
+                  ? "Bật thông báo đẩy"
+                  : "Enable Push Alerts"}
+            </button>
+          </article>
 
           {/* Active Sessions */}
           <section className="wm-card overflow-hidden">

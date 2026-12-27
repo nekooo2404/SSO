@@ -19,6 +19,7 @@ import {
 } from "./components/Icons";
 import { QtsBrandMark } from "./components/QtsBrandMark";
 import { ModalDialog } from "./components/ModalDialog";
+import { PwaInstallBanner } from "./components/PwaInstallBanner";
 import { roleLabel } from "./components/statusStyles";
 import { messages, type Locale } from "./i18n/messages";
 import { ApprovalsPage } from "./pages/ApprovalsPage";
@@ -1245,6 +1246,7 @@ export function App() {
           </div>
         </div>
       </ModalDialog>
+      <PwaInstallBanner locale={locale} />
     </div>
   );
 }

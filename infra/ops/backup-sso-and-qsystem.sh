@@ -1,0 +1,129 @@
+#!/usr/bin/env bash
+# QTS Enterprise 3-2-1 Encrypted Backup Script (PostgreSQL + Vault Raft Snapshot)
+# - Encrypts archives with AES-256-CBC + PBKDF2 before touching off-site storage
+# - Rotates local backups (default 14 days)
+# - Syncs encrypted archives off-site over WireGuard (10.0.0.1) or optional S3/R2
+# - Alerts Telegram on failure (when ALERT_TELEGRAM_BOT_TOKEN & ALERT_TELEGRAM_CHAT_ID are set)
+set -euo pipefail
+
+BACKUP_ROOT="${BACKUP_ROOT:-/home/dev/qts-backups}"
+PASSPHRASE_FILE="${BACKUP_PASSPHRASE_FILE:-/home/dev/.qts-backup-passphrase}"
+RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-14}"
+OFFSITE_TARGET="${BACKUP_OFFSITE_TARGET:-}"
+OFFSITE_SSH_KEY="${BACKUP_OFFSITE_SSH_KEY:-/home/dev/.ssh/qts_backup_ed25519}"
+OFFSITE_SSH_PORT="${BACKUP_OFFSITE_SSH_PORT:-24700}"
+S3_URI="${BACKUP_S3_URI:-}"
+ENV_FILE="${SSO_ENV_FILE:-/home/dev/SSO/infra/docker/.env}"
+
+if [ -f "$ENV_FILE" ]; then
+  set -a
+  # shellcheck disable=SC1090
+  source "$ENV_FILE" || true
+  set +a
+fi
+
+send_telegram() {
+  local text="$1"
+  if [ -n "${ALERT_TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${ALERT_TELEGRAM_CHAT_ID:-}" ]; then
+    curl -fsS --max-time 10 -X POST \
+      "https://api.telegram.org/bot${ALERT_TELEGRAM_BOT_TOKEN}/sendMessage" \
+      -d "chat_id=${ALERT_TELEGRAM_CHAT_ID}" \
+      --data-urlencode "text=${text}" >/dev/null 2>&1 || true
+  fi
+}
+
+on_error() {
+  local line="$1"
+  local msg="[QTS BACKUP FAILED] Host=$(hostname) Line=${line} Time=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  echo "$msg" >&2
+  send_telegram "$msg"
+  exit 1
+}
+trap 'on_error $LINENO' ERR
+
+mkdir -p "$BACKUP_ROOT"
+chmod 700 "$BACKUP_ROOT"
+
+if [ ! -f "$PASSPHRASE_FILE" ]; then
+  umask 077
+  openssl rand -base64 32 > "$PASSPHRASE_FILE"
+  chmod 600 "$PASSPHRASE_FILE"
+  echo "[backup] Generated new AES-256 backup passphrase at $PASSPHRASE_FILE"
+fi
+
+STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
+WORKDIR="$(mktemp -d "/tmp/qts-backup-${STAMP}.XXXXXX")"
+trap 'rm -rf "$WORKDIR"' EXIT
+
+echo "[backup] Starting QTS encrypted backup at $STAMP..."
+
+# 1. SSO PostgreSQL dump
+if docker ps --format '{{.Names}}' | grep -qx 'sso-postgres'; then
+  echo "[backup] Dumping sso-postgres..."
+  docker exec sso-postgres sh -c 'pg_dumpall -U "${POSTGRES_USER:-postgres}"' > "$WORKDIR/sso-postgres.sql"
+fi
+
+# 2. QSystem PostgreSQL dump (if running on same host)
+QSYSTEM_PG="$(docker ps --format '{{.Names}}' | grep -E 'infra-postgres|qsystem-postgres' | head -n 1 || true)"
+if [ -n "$QSYSTEM_PG" ]; then
+  echo "[backup] Dumping ${QSYSTEM_PG}..."
+  docker exec "$QSYSTEM_PG" sh -c 'pg_dumpall -U "${POSTGRES_USER:-postgres}"' > "$WORKDIR/qsystem-postgres.sql"
+fi
+
+# 3. Vault Raft snapshot (or encrypted raft data backup)
+if docker ps --format '{{.Names}}' | grep -qx 'sso-vault'; then
+  echo "[backup] Capturing sso-vault Raft state..."
+  if [ -n "${VAULT_BACKUP_TOKEN:-}" ]; then
+    docker exec -e "VAULT_TOKEN=${VAULT_BACKUP_TOKEN}" sso-vault \
+      vault operator raft snapshot save /tmp/vault.snap >/dev/null 2>&1 \
+      && docker cp sso-vault:/tmp/vault.snap "$WORKDIR/vault-raft.snap" \
+      && docker exec sso-vault rm -f /tmp/vault.snap || true
+  fi
+  if [ ! -f "$WORKDIR/vault-raft.snap" ]; then
+    # Fallback: copy encrypted Raft storage directory directly (Vault data at rest is already AES-GCM encrypted by Shamir master key)
+    docker exec sso-vault sh -c 'tar -czf - -C /vault/data .' > "$WORKDIR/vault-raft-data.tar.gz" 2>/dev/null || true
+  fi
+fi
+
+# 4. Metadata manifest
+{
+  echo "timestamp=${STAMP}"
+  echo "host=$(hostname)"
+  ls -lh "$WORKDIR"
+} > "$WORKDIR/MANIFEST.txt"
+
+ARCHIVE_ENC="${BACKUP_ROOT}/qts-backup-${STAMP}.tar.gz.enc"
+ARCHIVE_SHA="${ARCHIVE_ENC}.sha256"
+
+tar -czf - -C "$WORKDIR" . \
+  | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass "file:${PASSPHRASE_FILE}" -out "$ARCHIVE_ENC"
+chmod 600 "$ARCHIVE_ENC"
+sha256sum "$ARCHIVE_ENC" > "$ARCHIVE_SHA"
+chmod 600 "$ARCHIVE_SHA"
+
+SIZE_HUMAN="$(du -h "$ARCHIVE_ENC" | awk '{print $1}')"
+echo "[backup] Created encrypted archive: ${ARCHIVE_ENC} (${SIZE_HUMAN})"
+
+# 5. Rotate local archives older than RETENTION_DAYS
+find "$BACKUP_ROOT" -type f \( -name 'qts-backup-*.tar.gz.enc' -o -name 'qts-backup-*.sha256' \) -mtime "+${RETENTION_DAYS}" -delete
+
+# 6. Off-site sync over WireGuard (e.g., root@10.0.0.1:/var/backups/qts-offsite)
+OFFSITE_STATUS="local-only"
+if [ -n "$OFFSITE_TARGET" ] && [ -f "$OFFSITE_SSH_KEY" ]; then
+  echo "[backup] Syncing encrypted archive off-site to ${OFFSITE_TARGET}..."
+  scp -i "$OFFSITE_SSH_KEY" -P "$OFFSITE_SSH_PORT" -o BatchMode=yes -o StrictHostKeyChecking=accept-new \
+    "$ARCHIVE_ENC" "$ARCHIVE_SHA" "${OFFSITE_TARGET}/"
+  OFFSITE_STATUS="synced(${OFFSITE_TARGET})"
+fi
+
+# 7. Optional S3 / Cloudflare R2 sync
+if [ -n "$S3_URI" ] && command -v aws >/dev/null 2>&1; then
+  aws s3 cp "$ARCHIVE_ENC" "${S3_URI}/" --only-show-errors
+  aws s3 cp "$ARCHIVE_SHA" "${S3_URI}/" --only-show-errors
+  OFFSITE_STATUS="${OFFSITE_STATUS}+s3"
+fi
+
+echo "[backup] Completed successfully (${SIZE_HUMAN}, ${OFFSITE_STATUS})"
+if [ "${ALERT_TELEGRAM_DAILY_BACKUP_OK:-false}" = "true" ]; then
+  send_telegram "[QTS BACKUP OK] ${STAMP} · Size=${SIZE_HUMAN} · Offsite=${OFFSITE_STATUS}"
+fi

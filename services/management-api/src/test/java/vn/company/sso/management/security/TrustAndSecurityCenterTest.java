@@ -201,4 +201,27 @@ class TrustAndSecurityCenterTest {
 
         verify(keycloakAdminGateway).deleteSession("platform", "sess-own-1");
     }
+
+    @Test
+    void webPushSubscriptionEndpointsPersistAndUnsubscribeCleanly() throws Exception {
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/auth/security/push/subscribe")
+                        .with(jwt().jwt(j -> j.issuer(PLATFORM_ISS).subject(GLOBAL_SUB).claim("email", "global-wavea@qtsgroup.vn")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"endpoint":"https://fcm.googleapis.com/fcm/send/demo-sub-1","p256dh":"BOragdemoKey123","auth":"authSecret456"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.subscribed").value(true));
+
+        mockMvc.perform(get("/api/v1/auth/security/push/config")
+                        .with(jwt().jwt(j -> j.issuer(PLATFORM_ISS).subject(GLOBAL_SUB))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.subscribedDevices").value(1));
+
+        mockMvc.perform(delete("/api/v1/auth/security/push/subscribe")
+                        .param("endpoint", "https://fcm.googleapis.com/fcm/send/demo-sub-1")
+                        .with(jwt().jwt(j -> j.issuer(PLATFORM_ISS).subject(GLOBAL_SUB))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.unsubscribed").value(true));
+    }
 }

@@ -287,6 +287,26 @@ class AdminApiClient {
     );
   }
 
+  getPushConfig(): Promise<{ vapidConfigured: boolean; vapidPublicKey: string | null; subscribedDevices: number }> {
+    return this.request<{ vapidConfigured: boolean; vapidPublicKey: string | null; subscribedDevices: number }>(
+      "/api/v1/auth/security/push/config"
+    );
+  }
+
+  subscribePush(payload: { endpoint: string; p256dh: string; auth: string }): Promise<{ subscribed: boolean; id: string }> {
+    return this.request<{ subscribed: boolean; id: string }>("/api/v1/auth/security/push/subscribe", {
+      method: "POST",
+      body: JSON.stringify(payload)
+    });
+  }
+
+  unsubscribePush(endpoint: string): Promise<{ unsubscribed: boolean }> {
+    return this.request<{ unsubscribed: boolean }>(
+      `/api/v1/auth/security/push/subscribe${buildQuery({ endpoint })}`,
+      { method: "DELETE" }
+    );
+  }
+
   buildAuditExportUrl(params: {
     format: "csv" | "json";
     operationId?: string;

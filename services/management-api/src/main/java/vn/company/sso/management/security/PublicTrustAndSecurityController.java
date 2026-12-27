@@ -2,8 +2,10 @@ package vn.company.sso.management.security;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.Authentication;
@@ -55,8 +57,10 @@ public class PublicTrustAndSecurityController {
     private final KeycloakAdminGateway keycloakAdminGateway;
     private final KeycloakProperties keycloakProperties;
     private final SessionContextService sessionContextService;
+    private final WebPushSubscriptionRepository webPushSubscriptionRepository;
     private final AuditService auditService;
     private final ObjectMapper objectMapper;
+    private final String vapidPublicKey;
 
     public PublicTrustAndSecurityController(
             JdbcTemplate jdbcTemplate,
@@ -66,8 +70,10 @@ public class PublicTrustAndSecurityController {
             KeycloakAdminGateway keycloakAdminGateway,
             KeycloakProperties keycloakProperties,
             SessionContextService sessionContextService,
+            WebPushSubscriptionRepository webPushSubscriptionRepository,
             AuditService auditService,
-            ObjectMapper objectMapper
+            ObjectMapper objectMapper,
+            @Value("${QTS_VAPID_PUBLIC_KEY:}") String vapidPublicKey
     ) {
         this.jdbcTemplate = Objects.requireNonNull(jdbcTemplate);
         this.tenantRepository = Objects.requireNonNull(tenantRepository);
@@ -76,8 +82,10 @@ public class PublicTrustAndSecurityController {
         this.keycloakAdminGateway = Objects.requireNonNull(keycloakAdminGateway);
         this.keycloakProperties = Objects.requireNonNull(keycloakProperties);
         this.sessionContextService = Objects.requireNonNull(sessionContextService);
+        this.webPushSubscriptionRepository = Objects.requireNonNull(webPushSubscriptionRepository);
         this.auditService = Objects.requireNonNull(auditService);
         this.objectMapper = Objects.requireNonNull(objectMapper);
+        this.vapidPublicKey = vapidPublicKey != null ? vapidPublicKey.trim() : "";
     }
 
     @GetMapping("/api/v1/public/trust-status")
@@ -365,6 +373,72 @@ public class PublicTrustAndSecurityController {
         ));
     }
 
+    @GetMapping("/api/v1/auth/security/push/config")
+    public PushConfigResponse pushConfig(Authentication authentication) {
+        SessionContextService.SessionContextResponse session = sessionContextService.resolveSession(authentication);
+        int count = webPushSubscriptionRepository
+                .findByUserIssuerAndUserSubject(session.issuer(), session.subject())
+                .size();
+        return new PushConfigResponse(
+                StringUtils.hasText(vapidPublicKey),
+                StringUtils.hasText(vapidPublicKey) ? vapidPublicKey : null,
+                count
+        );
+    }
+
+    @PostMapping("/api/v1/auth/security/push/subscribe")
+    public ResponseEntity<Map<String, Object>> subscribePush(
+            @Valid @RequestBody PushSubscribeRequest body,
+            HttpServletRequest servletRequest,
+            Authentication authentication
+    ) {
+        SessionContextService.SessionContextResponse session = sessionContextService.resolveSession(authentication);
+        String endpoint = body.endpoint().trim();
+        if (!endpoint.startsWith("https://")) {
+            throw new IllegalArgumentException("Push endpoint must use https://");
+        }
+        Instant now = Instant.now();
+        String rawUa = servletRequest != null ? servletRequest.getHeader("User-Agent") : null;
+        final String safeUa = (rawUa != null && rawUa.length() > 500) ? rawUa.substring(0, 500) : rawUa;
+        WebPushSubscriptionEntity entity = webPushSubscriptionRepository.findByEndpoint(endpoint)
+                .map(existing -> {
+                    existing.setUserIssuer(session.issuer());
+                    existing.setUserSubject(session.subject());
+                    existing.setTenantId(session.tenantId());
+                    existing.setP256dh(body.p256dh().trim());
+                    existing.setAuthSecret(body.auth().trim());
+                    existing.setUserAgent(safeUa);
+                    existing.setLastUsedAt(now);
+                    return existing;
+                })
+                .orElseGet(() -> new WebPushSubscriptionEntity(
+                        java.util.UUID.randomUUID(),
+                        session.issuer(),
+                        session.subject(),
+                        session.tenantId(),
+                        endpoint,
+                        body.p256dh().trim(),
+                        body.auth().trim(),
+                        safeUa,
+                        now,
+                        now
+                ));
+        webPushSubscriptionRepository.saveAndFlush(entity);
+        return ResponseEntity.ok(Map.of("subscribed", true, "id", entity.getId().toString()));
+    }
+
+    @DeleteMapping("/api/v1/auth/security/push/subscribe")
+    public ResponseEntity<Map<String, Object>> unsubscribePush(
+            @RequestParam("endpoint") String endpoint,
+            Authentication authentication
+    ) {
+        SessionContextService.SessionContextResponse session = sessionContextService.resolveSession(authentication);
+        webPushSubscriptionRepository.findByEndpoint(endpoint.trim())
+                .filter(e -> session.issuer().equals(e.getUserIssuer()) && session.subject().equals(e.getUserSubject()))
+                .ifPresent(webPushSubscriptionRepository::delete);
+        return ResponseEntity.ok(Map.of("unsubscribed", true));
+    }
+
     private String resolveTenantMfaPolicy(java.util.UUID tenantId) {
         if (tenantId == null) {
             return "RISK_BASED";
@@ -413,6 +487,20 @@ public class PublicTrustAndSecurityController {
     }
 
     public record MfaSetupRequest(@NotBlank String method) {
+    }
+
+    public record PushSubscribeRequest(
+            @NotBlank String endpoint,
+            @NotBlank String p256dh,
+            @NotBlank String auth
+    ) {
+    }
+
+    public record PushConfigResponse(
+            boolean vapidConfigured,
+            String vapidPublicKey,
+            int subscribedDevices
+    ) {
     }
 
     public record ServiceHealthItem(
