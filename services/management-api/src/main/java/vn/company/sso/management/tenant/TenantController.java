@@ -14,7 +14,9 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import vn.company.sso.management.entitlement.TenantEntitlementService;
 import vn.company.sso.management.governance.ApprovalStatus;
+import vn.company.sso.management.keycloak.KeycloakAdminGateway;
 import vn.company.sso.management.security.AdminPrincipal;
 import vn.company.sso.management.security.AdminPrincipalResolver;
 
@@ -28,13 +30,19 @@ public class TenantController {
 
     private final TenantService tenantService;
     private final AdminPrincipalResolver adminPrincipalResolver;
+    private final KeycloakAdminGateway keycloakAdminGateway;
+    private final TenantEntitlementService tenantEntitlementService;
 
     public TenantController(
             TenantService tenantService,
-            AdminPrincipalResolver adminPrincipalResolver
+            AdminPrincipalResolver adminPrincipalResolver,
+            KeycloakAdminGateway keycloakAdminGateway,
+            TenantEntitlementService tenantEntitlementService
     ) {
         this.tenantService = tenantService;
         this.adminPrincipalResolver = adminPrincipalResolver;
+        this.keycloakAdminGateway = keycloakAdminGateway;
+        this.tenantEntitlementService = tenantEntitlementService;
     }
 
     @GetMapping
@@ -101,6 +109,10 @@ public class TenantController {
                         request.mfaPolicy()
                 )
         );
+        if (updated.getStatus() == TenantStatus.ACTIVE) {
+            keycloakAdminGateway.syncRealmMfaPolicy(updated.getSlug(), updated.getMfaPolicy());
+            tenantEntitlementService.broadcastTenantSnapshotUpdate(updated);
+        }
         return TenantResponse.from(updated);
     }
 

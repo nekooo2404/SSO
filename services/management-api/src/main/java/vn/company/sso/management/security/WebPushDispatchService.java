@@ -11,21 +11,87 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
+import java.net.URI;
 import java.security.Security;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * RFC 8291 (aes128gcm) + RFC 8292 (VAPID) Web Push Dispatcher for QTS SSO.
- * Automatically prunes expired 404/410 push endpoints from PostgreSQL.
+ * Enforces strict Web Push provider allowlist (Anti-SSRF) and automatically
+ * prunes expired 404/410 push endpoints from PostgreSQL.
  */
 @Service
 public class WebPushDispatchService {
 
     private static final Logger log = LoggerFactory.getLogger(WebPushDispatchService.class);
+
+    private static final Set<String> ALLOWED_EXACT_HOSTS = Set.of(
+            "fcm.googleapis.com",
+            "updates.push.services.mozilla.com",
+            "web.push.apple.com"
+    );
+
+    private static final List<String> ALLOWED_HOST_SUFFIXES = List.of(
+            ".push.services.mozilla.com",
+            ".notify.windows.com",
+            ".push.apple.com",
+            ".push.samsungosp.com"
+    );
+
+    /**
+     * Strict Anti-SSRF validation for Web Push subscription endpoints.
+     * Only HTTPS on default port (443) to recognized RFC 8030 browser push services is allowed.
+     */
+    public static void validatePushEndpoint(String rawEndpoint) {
+        if (!StringUtils.hasText(rawEndpoint)) {
+            throw new IllegalArgumentException("Push endpoint must not be blank");
+        }
+        String trimmed = rawEndpoint.trim();
+        if (trimmed.length() > 1024) {
+            throw new IllegalArgumentException("Push endpoint exceeds maximum length");
+        }
+        URI uri;
+        try {
+            uri = URI.create(trimmed);
+        } catch (IllegalArgumentException ex) {
+            throw new IllegalArgumentException("Push endpoint is not a valid URI");
+        }
+        if (!"https".equalsIgnoreCase(uri.getScheme())) {
+            throw new IllegalArgumentException("Push endpoint must use https://");
+        }
+        if (uri.getUserInfo() != null) {
+            throw new IllegalArgumentException("Push endpoint must not include userinfo credentials");
+        }
+        if (uri.getPort() != -1 && uri.getPort() != 443) {
+            throw new IllegalArgumentException("Push endpoint must use standard HTTPS port 443");
+        }
+        String host = uri.getHost();
+        if (!StringUtils.hasText(host)) {
+            throw new IllegalArgumentException("Push endpoint must include a valid host");
+        }
+        String normalizedHost = host.toLowerCase(Locale.ROOT);
+        while (normalizedHost.endsWith(".")) {
+            normalizedHost = normalizedHost.substring(0, normalizedHost.length() - 1);
+        }
+        boolean allowed = ALLOWED_EXACT_HOSTS.contains(normalizedHost);
+        if (!allowed) {
+            for (String suffix : ALLOWED_HOST_SUFFIXES) {
+                if (normalizedHost.endsWith(suffix) && normalizedHost.length() > suffix.length()) {
+                    allowed = true;
+                    break;
+                }
+            }
+        }
+        if (!allowed) {
+            throw new IllegalArgumentException("Push endpoint host is not a recognized Web Push service provider: " + normalizedHost);
+        }
+    }
 
     static {
         if (Security.getProvider(BouncyCastleProvider.PROVIDER_NAME) == null) {
@@ -108,6 +174,7 @@ public class WebPushDispatchService {
 
         for (WebPushSubscriptionEntity sub : subs) {
             try {
+                validatePushEndpoint(sub.getEndpoint());
                 Notification notification = new Notification(
                         sub.getEndpoint(),
                         sub.getP256dh(),

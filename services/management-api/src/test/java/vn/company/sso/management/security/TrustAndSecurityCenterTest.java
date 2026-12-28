@@ -105,13 +105,22 @@ class TrustAndSecurityCenterTest {
     @Test
     void publicTrustStatusAndBrandingEndpointsWorkAnonymously() throws Exception {
         when(keycloakAdminGateway.realmExists("platform")).thenReturn(true);
+        when(secretStore.probeHealth()).thenReturn(true);
 
         mockMvc.perform(get("/api/v1/public/trust-status"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.overallStatus").value("OPERATIONAL"))
                 .andExpect(jsonPath("$.uptimeTarget").value("99.9%"))
                 .andExpect(jsonPath("$.services.length()").value(5))
+                .andExpect(jsonPath("$.services[?(@.code=='vault')].status").value("OPERATIONAL"))
                 .andExpect(jsonPath("$.controls.length()").value(6));
+
+        // Adversarial negative proof: if Vault is sealed/down, Trust Center MUST flip to DEGRADED (no hardcoded green!)
+        when(secretStore.probeHealth()).thenReturn(false);
+        mockMvc.perform(get("/api/v1/public/trust-status"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.overallStatus").value("DEGRADED"))
+                .andExpect(jsonPath("$.services[?(@.code=='vault')].status").value("DEGRADED"));
 
         mockMvc.perform(get("/api/v1/public/branding").param("realm", "wavea-corp"))
                 .andExpect(status().isOk())
@@ -136,7 +145,7 @@ class TrustAndSecurityCenterTest {
                                 """))
                 .andExpect(status().isBadRequest());
 
-        // Accept valid co-branding + MFA policy
+        // Accept valid co-branding + MFA policy -> MUST sync Keycloak MFA policy
         mockMvc.perform(patch("/api/v1/admin/tenants/{id}/branding", activeTenant.getId())
                         .with(jwt().jwt(j -> j.issuer(PLATFORM_ISS).subject(GLOBAL_SUB).claim("email", "global-wavea@qtsgroup.vn")))
                         .contentType(MediaType.APPLICATION_JSON)
@@ -147,6 +156,8 @@ class TrustAndSecurityCenterTest {
                 .andExpect(jsonPath("$.logoUrl").value("https://cdn.wavea.vn/brand.svg"))
                 .andExpect(jsonPath("$.primaryColor").value("#0f766e"))
                 .andExpect(jsonPath("$.mfaPolicy").value("REQUIRED_ALL"));
+
+        verify(keycloakAdminGateway).syncRealmMfaPolicy("wavea-corp", "REQUIRED_ALL");
 
         // Insert a CSV formula-injection payload in audit logs and export CSV
         auditService.record(new AuditRecordCmd(
@@ -204,6 +215,22 @@ class TrustAndSecurityCenterTest {
 
     @Test
     void webPushSubscriptionEndpointsPersistAndUnsubscribeCleanly() throws Exception {
+        // Adversarial Anti-SSRF checks: loopback, cloud metadata, internal Docker hosts, userinfo tricks -> 400
+        for (String ssrfUrl : List.of(
+                "https://127.0.0.1/ssrf",
+                "https://169.254.169.254/latest/meta-data/",
+                "https://sso-vault:8200/v1/sys/health",
+                "https://fcm.googleapis.com@127.0.0.1/bypass",
+                "http://fcm.googleapis.com/fcm/send/insecure",
+                "https://fcm.googleapis.com:8443/fcm/send/nonstandard-port"
+        )) {
+            mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/auth/security/push/subscribe")
+                            .with(jwt().jwt(j -> j.issuer(PLATFORM_ISS).subject(GLOBAL_SUB).claim("email", "global-wavea@qtsgroup.vn")))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"endpoint\":\"" + ssrfUrl + "\",\"p256dh\":\"BOragdemoKey123\",\"auth\":\"authSecret456\"}"))
+                    .andExpect(status().isBadRequest());
+        }
+
         mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/auth/security/push/subscribe")
                         .with(jwt().jwt(j -> j.issuer(PLATFORM_ISS).subject(GLOBAL_SUB).claim("email", "global-wavea@qtsgroup.vn")))
                         .contentType(MediaType.APPLICATION_JSON)

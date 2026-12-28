@@ -12,4 +12,12 @@ public interface SecretStore {
     void deleteSecret(String path);
 
     void destroySecret(String path);
+
+    /**
+     * Live health probe against the backing secret store (e.g. Vault /v1/sys/health).
+     * Returns true only when initialized and unsealed.
+     */
+    default boolean probeHealth() {
+        return true;
+    }
 }

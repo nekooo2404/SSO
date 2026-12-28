@@ -126,6 +126,23 @@ public class VaultSecretStore implements SecretStore {
         }
     }
 
+    @Override
+    public boolean probeHealth() {
+        try {
+            JsonNode health = restClient.get()
+                    .uri("/v1/sys/health")
+                    .retrieve()
+                    .body(JsonNode.class);
+            if (health == null) {
+                return false;
+            }
+            return health.path("initialized").asBoolean(false)
+                    && !health.path("sealed").asBoolean(true);
+        } catch (Exception ex) {
+            return false;
+        }
+    }
+
     private String resolveToken() {
         if (StringUtils.hasText(properties.getToken())) {
             return properties.getToken();

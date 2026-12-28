@@ -63,18 +63,32 @@ class WebPushDispatchServiceTest {
         assertEquals(0, emptyRes.attempted());
         assertEquals("NO_SUBSCRIPTIONS", emptyRes.error());
 
-        // With an invalid local endpoint, VAPID PushService initializes successfully (not VAPID_INIT_FAILED)
-        WebPushSubscriptionEntity sub = new WebPushSubscriptionEntity(
-                UUID.randomUUID(), "iss", "sub-1", null, "http://127.0.0.1:1/push-test",
+        // Anti-SSRF validation: valid RFC 8030 push providers pass; internal/private/malformed endpoints fail closed
+        WebPushDispatchService.validatePushEndpoint("https://fcm.googleapis.com/fcm/send/demo-123");
+        WebPushDispatchService.validatePushEndpoint("https://wns2-sg2p.notify.windows.com/w/?token=abc");
+        WebPushDispatchService.validatePushEndpoint("https://updates.push.services.mozilla.com/wpush/v2/abc");
+        WebPushDispatchService.validatePushEndpoint("https://web.push.apple.com/Q123");
+
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> WebPushDispatchService.validatePushEndpoint("http://127.0.0.1:1/push-test"));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> WebPushDispatchService.validatePushEndpoint("https://10.0.0.1/internal"));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> WebPushDispatchService.validatePushEndpoint("https://sso-vault:8200/v1/sys/health"));
+
+        // Defense-in-depth: even if a poisoned DB row points to 127.0.0.1, sendToUser refuses outbound HTTP call
+        WebPushSubscriptionEntity poisoned = new WebPushSubscriptionEntity(
+                UUID.randomUUID(), "iss", "sub-ssrf", null, "https://127.0.0.1/poisoned",
                 vapidPublic, Base64.getUrlEncoder().withoutPadding().encodeToString(new byte[16]),
                 "TestAgent", Instant.now(), null
         );
-        when(repo.findByUserIssuerAndUserSubject("iss", "sub-1")).thenReturn(List.of(sub));
-        WebPushDispatchService.PushDispatchSummary failedNetRes = service.sendToUser(
-                "iss", "sub-1", "Test", "Body", "/#/security", "tag");
-        assertEquals(1, failedNetRes.attempted());
-        assertTrue(failedNetRes.vapidConfigured());
-        assertNotEquals("VAPID_KEYS_NOT_CONFIGURED", failedNetRes.error());
-        assertFalse(failedNetRes.error() != null && failedNetRes.error().startsWith("VAPID_INIT_FAILED"));
+        when(repo.findByUserIssuerAndUserSubject("iss", "sub-ssrf")).thenReturn(List.of(poisoned));
+        WebPushDispatchService.PushDispatchSummary ssrfBlocked = service.sendToUser(
+                "iss", "sub-ssrf", "Test", "Body", "/#/security", "tag");
+        assertEquals(1, ssrfBlocked.attempted());
+        assertEquals(0, ssrfBlocked.delivered());
+        assertTrue(ssrfBlocked.vapidConfigured());
+        assertNotEquals("VAPID_KEYS_NOT_CONFIGURED", ssrfBlocked.error());
+        assertTrue(ssrfBlocked.error() != null && ssrfBlocked.error().contains("IllegalArgumentException"));
     }
 }

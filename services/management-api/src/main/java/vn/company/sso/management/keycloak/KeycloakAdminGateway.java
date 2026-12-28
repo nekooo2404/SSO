@@ -35,6 +35,9 @@ public interface KeycloakAdminGateway {
     default void deleteSession(String realmSlug, String sessionId) {
     }
 
+    default void syncRealmMfaPolicy(String realmSlug, String mfaPolicy) {
+    }
+
     void sendExecuteActionsEmail(String realmSlug, String userId, List<String> actions);
 
     void deleteUser(String realmSlug, String userId);

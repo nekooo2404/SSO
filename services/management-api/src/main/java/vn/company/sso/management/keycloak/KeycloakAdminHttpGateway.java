@@ -407,6 +407,99 @@ public class KeycloakAdminHttpGateway implements KeycloakAdminGateway {
     }
 
     @Override
+    public void syncRealmMfaPolicy(String realmSlug, String mfaPolicy) {
+        if (!StringUtils.hasText(realmSlug) || "master".equalsIgnoreCase(realmSlug) || "platform".equalsIgnoreCase(realmSlug)) {
+            return;
+        }
+        boolean requireAll = "REQUIRED_ALL".equalsIgnoreCase(mfaPolicy);
+        executeVoidWithClassification("syncRealmMfaPolicy(" + realmSlug + "," + mfaPolicy + ")", () -> {
+            // 1. Update realm-level CONFIGURE_TOTP defaultAction so new users inherit the MFA policy
+            try {
+                @SuppressWarnings("unchecked")
+                Map<String, Object> action = restClient.get()
+                        .uri("/admin/realms/{realm}/authentication/required-actions/CONFIGURE_TOTP", realmSlug)
+                        .header(HttpHeaders.AUTHORIZATION, bearerToken())
+                        .retrieve()
+                        .body(Map.class);
+                if (action != null) {
+                    Map<String, Object> updated = new LinkedHashMap<>(action);
+                    updated.put("enabled", true);
+                    updated.put("defaultAction", requireAll);
+                    restClient.put()
+                            .uri("/admin/realms/{realm}/authentication/required-actions/CONFIGURE_TOTP", realmSlug)
+                            .header(HttpHeaders.AUTHORIZATION, bearerToken())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .body(updated)
+                            .retrieve()
+                            .toBodilessEntity();
+                }
+            } catch (HttpClientErrorException.NotFound ignored) {
+                // Realm does not define CONFIGURE_TOTP action
+            }
+
+            // 2. Sync existing enabled users in this realm so REQUIRED_ALL forces enrollment immediately
+            JsonNode users = restClient.get()
+                    .uri(uriBuilder -> uriBuilder
+                            .path("/admin/realms/{realm}/users")
+                            .queryParam("max", 500)
+                            .build(realmSlug))
+                    .header(HttpHeaders.AUTHORIZATION, bearerToken())
+                    .retrieve()
+                    .body(JsonNode.class);
+            if (users == null || !users.isArray()) {
+                return;
+            }
+            for (JsonNode user : users) {
+                String uid = user.path("id").asText("");
+                boolean enabled = user.path("enabled").asBoolean(false);
+                if (!StringUtils.hasText(uid) || !enabled) {
+                    continue;
+                }
+                java.util.ArrayList<String> actions = new java.util.ArrayList<>();
+                JsonNode reqActions = user.path("requiredActions");
+                if (reqActions != null && reqActions.isArray()) {
+                    for (JsonNode a : reqActions) {
+                        if (StringUtils.hasText(a.asText())) {
+                            actions.add(a.asText());
+                        }
+                    }
+                }
+                boolean hasAction = actions.contains("CONFIGURE_TOTP");
+                if (requireAll) {
+                    if (hasAction) {
+                        continue;
+                    }
+                    List<KeycloakUserCredential> creds = listUserCredentials(realmSlug, uid);
+                    boolean alreadyEnrolled = creds.stream().anyMatch(c ->
+                            "otp".equalsIgnoreCase(c.type())
+                                    || "totp".equalsIgnoreCase(c.type())
+                                    || (c.type() != null && c.type().toLowerCase(java.util.Locale.ROOT).contains("webauthn"))
+                    );
+                    if (!alreadyEnrolled) {
+                        actions.add("CONFIGURE_TOTP");
+                        restClient.put()
+                                .uri("/admin/realms/{realm}/users/{userId}", realmSlug, uid)
+                                .header(HttpHeaders.AUTHORIZATION, bearerToken())
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .body(Map.of("requiredActions", actions))
+                                .retrieve()
+                                .toBodilessEntity();
+                    }
+                } else if (hasAction) {
+                    actions.remove("CONFIGURE_TOTP");
+                    restClient.put()
+                            .uri("/admin/realms/{realm}/users/{userId}", realmSlug, uid)
+                            .header(HttpHeaders.AUTHORIZATION, bearerToken())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .body(Map.of("requiredActions", actions))
+                            .retrieve()
+                            .toBodilessEntity();
+                }
+            }
+        });
+    }
+
+    @Override
     public void sendExecuteActionsEmail(String realmSlug, String userId, List<String> actions) {
         executeVoidWithClassification("sendExecuteActionsEmail(" + realmSlug + "," + userId + ")", () -> restClient.put()
                 .uri("/admin/realms/{realm}/users/{userId}/execute-actions-email", realmSlug, userId)

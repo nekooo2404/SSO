@@ -26,6 +26,7 @@ import vn.company.sso.management.exception.NotFoundException;
 import vn.company.sso.management.keycloak.KeycloakAdminGateway;
 import vn.company.sso.management.keycloak.KeycloakProperties;
 import vn.company.sso.management.outbox.EventDeliveryRepository;
+import vn.company.sso.management.secret.SecretStore;
 import vn.company.sso.management.tenant.TenantEntity;
 import vn.company.sso.management.tenant.TenantRepository;
 import vn.company.sso.management.tenant.TenantStatus;
@@ -56,6 +57,7 @@ public class PublicTrustAndSecurityController {
     private final EventDeliveryRepository eventDeliveryRepository;
     private final KeycloakAdminGateway keycloakAdminGateway;
     private final KeycloakProperties keycloakProperties;
+    private final SecretStore secretStore;
     private final SessionContextService sessionContextService;
     private final WebPushSubscriptionRepository webPushSubscriptionRepository;
     private final WebPushDispatchService webPushDispatchService;
@@ -69,6 +71,7 @@ public class PublicTrustAndSecurityController {
             EventDeliveryRepository eventDeliveryRepository,
             KeycloakAdminGateway keycloakAdminGateway,
             KeycloakProperties keycloakProperties,
+            SecretStore secretStore,
             SessionContextService sessionContextService,
             WebPushSubscriptionRepository webPushSubscriptionRepository,
             WebPushDispatchService webPushDispatchService,
@@ -81,6 +84,7 @@ public class PublicTrustAndSecurityController {
         this.eventDeliveryRepository = Objects.requireNonNull(eventDeliveryRepository);
         this.keycloakAdminGateway = Objects.requireNonNull(keycloakAdminGateway);
         this.keycloakProperties = Objects.requireNonNull(keycloakProperties);
+        this.secretStore = Objects.requireNonNull(secretStore);
         this.sessionContextService = Objects.requireNonNull(sessionContextService);
         this.webPushSubscriptionRepository = Objects.requireNonNull(webPushSubscriptionRepository);
         this.webPushDispatchService = Objects.requireNonNull(webPushDispatchService);
@@ -132,9 +136,22 @@ public class PublicTrustAndSecurityController {
             services.add(new ServiceHealthItem("keycloak", "OIDC Identity Engine", "DEGRADED", kcMs, "Admin probe delayed"));
         }
 
-        // 3. Gateway & Vault KMS + Sync Bus status
-        services.add(new ServiceHealthItem("gateway", "QTS Zero-Trust Edge Gateway", "OPERATIONAL", 1L, "TLS 1.3 · HSTS · CSP · Rate Limiting"));
-        services.add(new ServiceHealthItem("vault", "Vault Raft Key Management", "OPERATIONAL", 1L, "Zero-plaintext secret storage"));
+        // 3. Edge Gateway & Live Vault KMS probe + Sync Bus status
+        services.add(new ServiceHealthItem("gateway", "QTS Zero-Trust Edge Gateway", "OPERATIONAL", 1L, "TLS 1.3 · HSTS · CSP · Active ingress path"));
+        long vaultStart = System.nanoTime();
+        boolean vaultHealthy = false;
+        try {
+            vaultHealthy = secretStore.probeHealth();
+        } catch (Exception ignored) {
+            vaultHealthy = false;
+        }
+        long vaultMs = Math.max(1L, (System.nanoTime() - vaultStart) / 1_000_000L);
+        if (vaultHealthy) {
+            services.add(new ServiceHealthItem("vault", "Vault Raft Key Management", "OPERATIONAL", vaultMs, "Initialized & unsealed KMS store"));
+        } else {
+            allOperational = false;
+            services.add(new ServiceHealthItem("vault", "Vault Raft Key Management", "DEGRADED", vaultMs, "Vault sealed or health probe failed"));
+        }
         String syncStatus = dlqCount > 0 ? "DEGRADED" : "OPERATIONAL";
         if (dlqCount > 0) {
             allOperational = false;
@@ -407,9 +424,7 @@ public class PublicTrustAndSecurityController {
     ) {
         SessionContextService.SessionContextResponse session = sessionContextService.resolveSession(authentication);
         String endpoint = body.endpoint().trim();
-        if (!endpoint.startsWith("https://")) {
-            throw new IllegalArgumentException("Push endpoint must use https://");
-        }
+        WebPushDispatchService.validatePushEndpoint(endpoint);
         Instant now = Instant.now();
         String rawUa = servletRequest != null ? servletRequest.getHeader("User-Agent") : null;
         final String safeUa = (rawUa != null && rawUa.length() > 500) ? rawUa.substring(0, 500) : rawUa;

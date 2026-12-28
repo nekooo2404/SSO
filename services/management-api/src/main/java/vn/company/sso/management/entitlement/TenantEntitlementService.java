@@ -825,11 +825,7 @@ public class TenantEntitlementService {
         tenant = tenantRepository.saveAndFlush(tenant);
 
         // Push updated commercial & branding snapshot to all active products of this tenant
-        List<TenantEntitlementEntity> activeEnts =
-                tenantEntitlementRepository.findByTenantIdAndEnabledTrueOrderByProductCodeAsc(tenantId);
-        for (TenantEntitlementEntity ent : activeEnts) {
-            enqueueSiloSnapshotEvent(tenant, ent.getProductCode(), "TENANT_ENTITLEMENT_UPDATED", null);
-        }
+        broadcastTenantSnapshotUpdate(tenant);
 
         recordAudit(actor, tenantId, "TENANT_COMMERCIAL_UPDATE", "TENANT", tenantId.toString(), "SUCCESS",
                 Map.of(
@@ -1247,6 +1243,16 @@ public class TenantEntitlementService {
             return Optional.empty();
         }
         return identities.stream().filter(i -> i.getId().equals(owner.identityId())).findFirst();
+    }
+
+    @Transactional
+    public void broadcastTenantSnapshotUpdate(TenantEntity tenant) {
+        Objects.requireNonNull(tenant, "tenant must not be null");
+        List<TenantEntitlementEntity> activeEnts =
+                tenantEntitlementRepository.findByTenantIdAndEnabledTrueOrderByProductCodeAsc(tenant.getId());
+        for (TenantEntitlementEntity ent : activeEnts) {
+            enqueueSiloSnapshotEvent(tenant, ent.getProductCode(), "TENANT_ENTITLEMENT_UPDATED", null);
+        }
     }
 
     private void enqueueSiloSnapshotEvent(TenantEntity tenant, String productCode, String eventType, String subject) {
