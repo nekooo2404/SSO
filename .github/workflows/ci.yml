@@ -22,7 +22,9 @@ jobs:
           java-version: "21"
           cache: maven
       - name: Run Management API tests
-        run: ./mvnw -B -pl services/management-api test
+        run: |
+          chmod +x mvnw
+          ./mvnw -B -pl services/management-api test
 
   frontend-tests-and-build:
     name: Admin Portal & Keycloak Theme

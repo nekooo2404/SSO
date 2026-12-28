@@ -218,10 +218,24 @@ class TrustAndSecurityCenterTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.subscribedDevices").value(1));
 
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/auth/security/push/test")
+                        .with(jwt().jwt(j -> j.issuer(PLATFORM_ISS).subject(GLOBAL_SUB).claim("email", "global-wavea@qtsgroup.vn"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.attempted").value(1))
+                .andExpect(jsonPath("$.delivered").value(0))
+                .andExpect(jsonPath("$.vapidConfigured").value(false))
+                .andExpect(jsonPath("$.error").value("VAPID_KEYS_NOT_CONFIGURED"));
+
         mockMvc.perform(delete("/api/v1/auth/security/push/subscribe")
                         .param("endpoint", "https://fcm.googleapis.com/fcm/send/demo-sub-1")
                         .with(jwt().jwt(j -> j.issuer(PLATFORM_ISS).subject(GLOBAL_SUB))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.unsubscribed").value(true));
+
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/auth/security/push/test")
+                        .with(jwt().jwt(j -> j.issuer(PLATFORM_ISS).subject(GLOBAL_SUB))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.attempted").value(0))
+                .andExpect(jsonPath("$.error").value("NO_SUBSCRIPTIONS"));
     }
 }

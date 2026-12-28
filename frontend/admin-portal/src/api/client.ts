@@ -307,6 +307,17 @@ class AdminApiClient {
     );
   }
 
+  sendTestPush(): Promise<{
+    attempted: number;
+    delivered: number;
+    pruned: number;
+    vapidConfigured: boolean;
+    lastHttpStatus: number;
+    error: string | null;
+  }> {
+    return this.request("/api/v1/auth/security/push/test", { method: "POST" });
+  }
+
   buildAuditExportUrl(params: {
     format: "csv" | "json";
     operationId?: string;

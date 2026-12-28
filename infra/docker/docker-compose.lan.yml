@@ -85,6 +85,9 @@ services:
       SSO_HRM_QSYSTEM_TENANT_SLUG: cty-b
       SSO_HRM_QSYSTEM_RECONCILE_DELAY_MS: "300000"
       SSO_HRM_QSYSTEM_RECONCILE_INITIAL_DELAY_MS: "15000"
+      QTS_VAPID_PUBLIC_KEY: ${QTS_VAPID_PUBLIC_KEY:-}
+      QTS_VAPID_PRIVATE_KEY: ${QTS_VAPID_PRIVATE_KEY:-}
+      QTS_VAPID_SUBJECT: ${QTS_VAPID_SUBJECT:-mailto:security@qtsgroup.vn}
     networks:
       - sso-edge
       - sso-internal

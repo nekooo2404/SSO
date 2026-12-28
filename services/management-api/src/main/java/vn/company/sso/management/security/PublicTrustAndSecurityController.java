@@ -58,9 +58,9 @@ public class PublicTrustAndSecurityController {
     private final KeycloakProperties keycloakProperties;
     private final SessionContextService sessionContextService;
     private final WebPushSubscriptionRepository webPushSubscriptionRepository;
+    private final WebPushDispatchService webPushDispatchService;
     private final AuditService auditService;
     private final ObjectMapper objectMapper;
-    private final String vapidPublicKey;
 
     public PublicTrustAndSecurityController(
             JdbcTemplate jdbcTemplate,
@@ -71,9 +71,9 @@ public class PublicTrustAndSecurityController {
             KeycloakProperties keycloakProperties,
             SessionContextService sessionContextService,
             WebPushSubscriptionRepository webPushSubscriptionRepository,
+            WebPushDispatchService webPushDispatchService,
             AuditService auditService,
-            ObjectMapper objectMapper,
-            @Value("${QTS_VAPID_PUBLIC_KEY:}") String vapidPublicKey
+            ObjectMapper objectMapper
     ) {
         this.jdbcTemplate = Objects.requireNonNull(jdbcTemplate);
         this.tenantRepository = Objects.requireNonNull(tenantRepository);
@@ -83,9 +83,9 @@ public class PublicTrustAndSecurityController {
         this.keycloakProperties = Objects.requireNonNull(keycloakProperties);
         this.sessionContextService = Objects.requireNonNull(sessionContextService);
         this.webPushSubscriptionRepository = Objects.requireNonNull(webPushSubscriptionRepository);
+        this.webPushDispatchService = Objects.requireNonNull(webPushDispatchService);
         this.auditService = Objects.requireNonNull(auditService);
         this.objectMapper = Objects.requireNonNull(objectMapper);
-        this.vapidPublicKey = vapidPublicKey != null ? vapidPublicKey.trim() : "";
     }
 
     @GetMapping("/api/v1/public/trust-status")
@@ -380,9 +380,22 @@ public class PublicTrustAndSecurityController {
                 .findByUserIssuerAndUserSubject(session.issuer(), session.subject())
                 .size();
         return new PushConfigResponse(
-                StringUtils.hasText(vapidPublicKey),
-                StringUtils.hasText(vapidPublicKey) ? vapidPublicKey : null,
+                webPushDispatchService.isConfigured(),
+                webPushDispatchService.getVapidPublicKey(),
                 count
+        );
+    }
+
+    @PostMapping("/api/v1/auth/security/push/test")
+    public WebPushDispatchService.PushDispatchSummary testPush(Authentication authentication) {
+        SessionContextService.SessionContextResponse session = sessionContextService.resolveSession(authentication);
+        return webPushDispatchService.sendToUser(
+                session.issuer(),
+                session.subject(),
+                "QTS Identity · Kiểm tra Thông báo đẩy",
+                "Kết nối Web Push VAPID (RFC 8291/8292) đang hoạt động bình thường trên thiết bị của bạn.",
+                "/#/security",
+                "qts-sso-test"
         );
     }
 

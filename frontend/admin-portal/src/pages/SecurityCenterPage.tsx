@@ -59,6 +59,38 @@ export function SecurityCenterPage({ locale }: SecurityCenterPageProps) {
     return outputArray;
   }
 
+  async function handleTestPush() {
+    setBusyId("PUSH_TEST");
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await apiClient.sendTestPush();
+      if (res.delivered > 0) {
+        setNotice(
+          isVi
+            ? `Đã gửi thành công thông báo đẩy thử tới ${res.delivered}/${res.attempted} thiết bị.`
+            : `Delivered test push notification to ${res.delivered}/${res.attempted} device(s).`
+        );
+      } else if (res.attempted === 0) {
+        setError(
+          isVi
+            ? "Thiết bị này chưa đăng ký Web Push. Hãy bấm 'Bật thông báo đẩy' trước."
+            : "No Web Push device registered yet. Click 'Enable Push Alerts' first."
+        );
+      } else {
+        setError(
+          isVi
+            ? `Chưa gửi được thông báo đẩy (${res.error ?? `HTTP ${res.lastHttpStatus}`}).`
+            : `Push delivery did not succeed (${res.error ?? `HTTP ${res.lastHttpStatus}`}).`
+        );
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   async function handleEnablePush() {
     if (typeof Notification === "undefined" || !("serviceWorker" in navigator)) {
       setError(
@@ -427,21 +459,34 @@ export function SecurityCenterPage({ locale }: SecurityCenterPageProps) {
                   : "Receive instant device alerts for 4-eyes approval requests and new sign-in events."}
               </p>
             </div>
-            <button
-              type="button"
-              data-testid="enable-web-push-btn"
-              disabled={busyId === "PUSH"}
-              onClick={() => void handleEnablePush()}
-              className="wm-btn-secondary min-h-[42px] px-4 text-xs shrink-0"
-            >
-              {pushPermission === "granted"
-                ? isVi
-                  ? "Đồng bộ lại thiết bị này"
-                  : "Sync this device"
-                : isVi
-                  ? "Bật thông báo đẩy"
-                  : "Enable Push Alerts"}
-            </button>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                data-testid="enable-web-push-btn"
+                disabled={busyId === "PUSH"}
+                onClick={() => void handleEnablePush()}
+                className="wm-btn-secondary min-h-[42px] px-4 text-xs shrink-0"
+              >
+                {pushPermission === "granted"
+                  ? isVi
+                    ? "Đồng bộ lại thiết bị này"
+                    : "Sync this device"
+                  : isVi
+                    ? "Bật thông báo đẩy"
+                    : "Enable Push Alerts"}
+              </button>
+              {pushSubscribedCount > 0 && (
+                <button
+                  type="button"
+                  data-testid="test-web-push-btn"
+                  disabled={busyId === "PUSH_TEST"}
+                  onClick={() => void handleTestPush()}
+                  className="wm-btn-primary min-h-[42px] px-4 text-xs shrink-0"
+                >
+                  {isVi ? "Gửi thử thông báo" : "Send Test Push"}
+                </button>
+              )}
+            </div>
           </article>
 
           {/* Active Sessions */}
