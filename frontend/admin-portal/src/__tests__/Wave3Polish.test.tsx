@@ -2,6 +2,7 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { apiClient, ApiError } from "../api/client";
 import { App, REMEMBERED_COMPANY_ID_KEY } from "../App";
+import { ActionMenu, computePopoverCoords } from "../components/ui/ActionMenu";
 import { QuickHelpDialog } from "../components/ui/QuickHelpDialog";
 
 vi.mock("../api/client", async (importOriginal) => {
@@ -76,5 +77,46 @@ describe("Wave 3 Polish — A01 Sign-in Discovery & A09 Task-Based Help", () => 
     expect(screen.getByText(/Duyệt hoặc từ chối yêu cầu/i)).toBeInTheDocument();
     expect(screen.getByText(/Hủy yêu cầu bạn lỡ gửi nhầm/i)).toBeInTheDocument();
     expect(screen.queryByText(/Giải thích ngắn gọn bằng ngôn ngữ dễ hiểu/i)).not.toBeInTheDocument();
+  });
+
+  it("ActionMenu renders menu via document.body portal and flips upward near bottom viewport edge", () => {
+    const onSelect = vi.fn();
+    const { container } = render(
+      <div className="wm-table-region">
+        <ActionMenu
+          ariaLabel="Thao tác cho QTS"
+          items={[
+            { id: "edit", label: "Sửa tên", onSelect },
+            { id: "delete", label: "Xóa đơn vị", danger: true, onSelect: vi.fn() }
+          ]}
+        />
+      </div>
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Thao tác cho QTS" }));
+    const menu = screen.getByRole("menu", { name: "Thao tác cho QTS" });
+    // Portaled to document.body so table overflow NEVER clips or forces scrolling
+    expect(menu.parentElement).toBe(document.body);
+    expect(container.contains(menu)).toBe(false);
+
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sửa tên" }));
+    expect(onSelect).toHaveBeenCalledTimes(1);
+
+    // Pure geometry check: flips upward when near bottom of viewport
+    const bottomCoords = computePopoverCoords(
+      { top: 760, bottom: 792, left: 1100, right: 1140 },
+      { width: 220, height: 180 },
+      { width: 1440, height: 820 }
+    );
+    expect(bottomCoords.placement).toBe("top");
+    expect(bottomCoords.top).toBeLessThan(760);
+
+    const topCoords = computePopoverCoords(
+      { top: 120, bottom: 152, left: 1100, right: 1140 },
+      { width: 220, height: 180 },
+      { width: 1440, height: 820 }
+    );
+    expect(topCoords.placement).toBe("bottom");
+    expect(topCoords.top).toBe(158);
   });
 });

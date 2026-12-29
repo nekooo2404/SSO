@@ -964,13 +964,14 @@ input[type="checkbox"] {
   padding: 0.875rem 1.25rem max(0.875rem, env(safe-area-inset-bottom, 0px));
 }
 
-/* ActionMenu Popover */
+/* ActionMenu Popover (portaled to document.body with fixed viewport placement so table overflow NEVER clips or causes scroll) */
 .apple-menu-popover {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 0.35rem);
-  z-index: 45;
+  position: fixed;
+  z-index: 80;
   min-width: 13.5rem;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100dvh - 16px);
+  overflow-y: auto;
   border-radius: 12px;
   border: 1px solid var(--border-strong);
   background-color: var(--surface-card);
