@@ -99,13 +99,6 @@
           "requirement": "ALTERNATIVE",
           "priority": 20,
           "userSetupAllowed": false
-        },
-        {
-          "authenticatorFlow": true,
-          "flowAlias": "browser-mandatory-mfa-passkey",
-          "requirement": "ALTERNATIVE",
-          "priority": 30,
-          "userSetupAllowed": false
         }
       ]
     },
@@ -147,8 +140,31 @@
           "userSetupAllowed": false
         },
         {
-          "authenticator": "auth-username-password-form",
+          "authenticatorFlow": true,
+          "flowAlias": "browser-mandatory-mfa-loa1-methods",
           "requirement": "REQUIRED",
+          "priority": 20,
+          "userSetupAllowed": false
+        }
+      ]
+    },
+    {
+      "alias": "browser-mandatory-mfa-loa1-methods",
+      "description": "Primary sign-in methods: Password (LoA 1) or Direct Passkey (LoA 2)",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "auth-username-password-form",
+          "requirement": "ALTERNATIVE",
+          "priority": 10,
+          "userSetupAllowed": false
+        },
+        {
+          "authenticatorFlow": true,
+          "flowAlias": "browser-mandatory-mfa-passkey",
+          "requirement": "ALTERNATIVE",
           "priority": 20,
           "userSetupAllowed": false
         }
