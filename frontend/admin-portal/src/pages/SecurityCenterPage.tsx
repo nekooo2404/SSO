@@ -228,14 +228,35 @@ export function SecurityCenterPage({ locale }: SecurityCenterPageProps) {
     }
   }
 
-  const mfaPolicyLabel = (policy?: string) => {
+  const mfaPolicyLabel = (policy?: string, realmSlug?: string) => {
+    const isPlatform = realmSlug === "platform";
     switch (policy) {
       case "REQUIRED_ALL":
-        return isVi ? "Bắt buộc 100% toàn công ty" : "Mandatory organization-wide";
+        return isPlatform
+          ? isVi
+            ? "Bắt buộc 100% quản trị nền tảng"
+            : "Mandatory for all platform admins"
+          : isVi
+            ? "Bắt buộc 100% toàn đơn vị"
+            : "Mandatory organization-wide";
       case "OPTIONAL":
-        return isVi ? "Tùy chọn" : "Optional";
+        return isVi ? "Tùy chọn (Quản trị viên vẫn bắt buộc MFA)" : "Optional (Mandatory for Admins)";
       default:
         return isVi ? "Phân tầng theo rủi ro (Bắt buộc cho Quản trị)" : "Risk-based (Mandatory for Admins)";
+    }
+  };
+
+  const friendlyClientName = (clientId: string): string => {
+    switch (clientId) {
+      case "admin-portal":
+        return isVi ? "Cổng quản trị SSO" : "SSO Admin Portal";
+      case "account-console":
+        return isVi ? "Trang tài khoản" : "Account Console";
+      case "qsystem":
+      case "qsystem-web":
+        return "QSystem";
+      default:
+        return clientId;
     }
   };
 
@@ -301,26 +322,36 @@ export function SecurityCenterPage({ locale }: SecurityCenterPageProps) {
                     </span>
                     <span
                       className={
-                        data.securityScore >= 80 ? "wm-pill wm-pill-green" : "wm-pill wm-pill-amber"
+                        data.securityScore >= 75 ? "wm-pill wm-pill-green" : "wm-pill wm-pill-amber"
                       }
                     >
-                      {data.securityScore >= 80
+                      {data.securityScore >= 90
                         ? isVi
-                          ? "An toàn cao"
-                          : "Strong"
-                        : isVi
-                          ? "Nên bật thêm MFA"
-                          : "Needs MFA"}
+                          ? "An toàn tối đa"
+                          : "Maximum"
+                        : data.securityScore >= 75
+                          ? isVi
+                            ? "An toàn tốt"
+                            : "Strong"
+                          : isVi
+                            ? "Nên bật thêm MFA"
+                            : "Needs MFA"}
                     </span>
                   </div>
                 </div>
               </div>
               <div className="text-left sm:text-right">
                 <div className="text-xs text-[var(--text-muted)]">
-                  {isVi ? "Chính sách MFA doanh nghiệp" : "Enterprise MFA Policy"}
+                  {data.realmSlug === "platform"
+                    ? isVi
+                      ? "Chính sách MFA nền tảng"
+                      : "Platform MFA Policy"
+                    : isVi
+                      ? "Chính sách MFA đơn vị"
+                      : "Enterprise MFA Policy"}
                 </div>
                 <div className="mt-0.5 text-xs font-medium text-[var(--text-primary)]">
-                  {mfaPolicyLabel(data.mfaPolicy)}
+                  {mfaPolicyLabel(data.mfaPolicy, data.realmSlug)}
                 </div>
               </div>
             </div>
@@ -337,7 +368,7 @@ export function SecurityCenterPage({ locale }: SecurityCenterPageProps) {
                 style={{
                   width: `${data.securityScore}%`,
                   backgroundColor:
-                    data.securityScore >= 80 ? "var(--sem-green-dot)" : "var(--sem-amber-dot)"
+                    data.securityScore >= 75 ? "var(--sem-green-dot)" : "var(--sem-amber-dot)"
                 }}
               />
             </div>
@@ -384,9 +415,15 @@ export function SecurityCenterPage({ locale }: SecurityCenterPageProps) {
                   data-testid="enroll-passkey-btn"
                   disabled={busyId === "PASSKEY"}
                   onClick={() => void handleEnrollMfa("PASSKEY")}
-                  className="wm-btn-primary min-h-[42px] flex-1 px-3.5 text-xs"
+                  className={`${data.hasPasskey ? "wm-btn-secondary" : "wm-btn-primary"} min-h-[42px] flex-1 px-3.5 text-xs`}
                 >
-                  {isVi ? "Thiết lập Passkey" : "Enroll Passkey"}
+                  {data.hasPasskey
+                    ? isVi
+                      ? "Quản lý Passkey"
+                      : "Manage Passkey"
+                    : isVi
+                      ? "Thiết lập Passkey"
+                      : "Enroll Passkey"}
                 </button>
                 {isSafeHttpUrl(data.enrollPasskeyUrl) && (
                   <a
@@ -395,7 +432,7 @@ export function SecurityCenterPage({ locale }: SecurityCenterPageProps) {
                     rel="noopener noreferrer"
                     className="wm-btn-secondary min-h-[42px] px-3 text-xs no-underline"
                   >
-                    {isVi ? "Mở trực tiếp" : "Open directly"}
+                    {isVi ? "Trang tài khoản" : "Open directly"}
                   </a>
                 )}
               </div>
@@ -429,9 +466,15 @@ export function SecurityCenterPage({ locale }: SecurityCenterPageProps) {
                   data-testid="enroll-totp-btn"
                   disabled={busyId === "TOTP"}
                   onClick={() => void handleEnrollMfa("TOTP")}
-                  className="wm-btn-secondary min-h-[42px] flex-1 px-3.5 text-xs"
+                  className={`${data.hasTotp ? "wm-btn-secondary" : "wm-btn-primary"} min-h-[42px] flex-1 px-3.5 text-xs`}
                 >
-                  {isVi ? "Thiết lập mã OTP" : "Enroll OTP"}
+                  {data.hasTotp
+                    ? isVi
+                      ? "Quản lý mã OTP"
+                      : "Manage OTP"
+                    : isVi
+                      ? "Thiết lập mã OTP"
+                      : "Enroll OTP"}
                 </button>
                 {isSafeHttpUrl(data.enrollTotpUrl) && (
                   <a
@@ -440,7 +483,7 @@ export function SecurityCenterPage({ locale }: SecurityCenterPageProps) {
                     rel="noopener noreferrer"
                     className="wm-btn-secondary min-h-[42px] px-3 text-xs no-underline"
                   >
-                    {isVi ? "Mở trực tiếp" : "Open directly"}
+                    {isVi ? "Trang tài khoản" : "Open directly"}
                   </a>
                 )}
               </div>
@@ -557,7 +600,7 @@ export function SecurityCenterPage({ locale }: SecurityCenterPageProps) {
                         <span className="font-mono text-xs">{sess.ipAddress}</span>
                         {(sess.clients ?? []).map((cl) => (
                           <span key={cl} className="wm-pill wm-pill-blue text-[11px]">
-                            {cl}
+                            {friendlyClientName(cl)}
                           </span>
                         ))}
                       </div>

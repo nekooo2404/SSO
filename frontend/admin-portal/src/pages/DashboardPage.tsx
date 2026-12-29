@@ -87,21 +87,21 @@ export function DashboardPage({ locale, onNavigate }: DashboardPageProps) {
               {
                 id: "tenant",
                 done: summary.activeTenants > 0,
-                label: isVi ? "1. Khởi tạo doanh nghiệp hoạt động" : "1. Provision an active enterprise",
+                label: isVi ? "1. Khởi tạo đơn vị hoạt động" : "1. Provision an active enterprise",
                 nav: "tenants" as NavKey
               },
               {
                 id: "mfa",
                 done: summary.totalTenants === 0 || mfaCount >= summary.totalTenants,
                 label: isVi
-                  ? "2. Bật chính sách MFA & nhận diện QTS Co-brand"
-                  : "2. Enable MFA policy & QTS Co-branding",
+                  ? "2. Bật chính sách bảo vệ MFA cho đơn vị"
+                  : "2. Enforce MFA policy across units",
                 nav: "governance" as NavKey
               },
               {
                 id: "apps",
                 done: summary.activeApps > 0,
-                label: isVi ? "3. Kết nối ứng dụng & kiểm tra Trust Center" : "3. Connect apps & verify Trust Center",
+                label: isVi ? "3. Kết nối ứng dụng & kiểm tra trạng thái" : "3. Connect apps & verify status",
                 nav: "apps" as NavKey
               }
             ];
@@ -136,27 +136,22 @@ export function DashboardPage({ locale, onNavigate }: DashboardPageProps) {
                       </div>
                       <p className="mt-1 mb-0 text-xs text-[var(--text-secondary)] tabular-nums">
                         {isVi
-                          ? `MFA bảo vệ ${mfaCount}/${summary.totalTenants} đơn vị · ${brandedCount} đơn vị đã gắn nhận diện QTS Co-brand`
-                          : `MFA active on ${mfaCount}/${summary.totalTenants} tenants · ${brandedCount} co-branded`}
+                          ? brandedCount > 0
+                            ? `MFA bảo vệ ${mfaCount}/${summary.totalTenants} đơn vị · ${brandedCount}/${summary.totalTenants} đơn vị tùy biến giao diện`
+                            : `MFA bảo vệ ${mfaCount}/${summary.totalTenants} đơn vị · Dùng giao diện chuẩn QTS`
+                          : brandedCount > 0
+                            ? `MFA active on ${mfaCount}/${summary.totalTenants} units · ${brandedCount} co-branded`
+                            : `MFA active on ${mfaCount}/${summary.totalTenants} units · Standard QTS branding`}
                       </p>
                     </div>
                   </div>
                   <div className="flex w-full flex-wrap gap-2 sm:w-auto">
-                    {onNavigate && (
-                      <button
-                        type="button"
-                        onClick={() => onNavigate("security")}
-                        className="wm-btn-secondary min-h-[40px] flex-1 sm:flex-none px-3 text-xs"
-                      >
-                        {isVi ? "Bảo mật cá nhân" : "My Security"}
-                      </button>
-                    )}
                     <a
                       href="/trust"
                       data-testid="dashboard-trust-link"
-                      className="wm-btn-secondary min-h-[40px] flex-1 sm:flex-none px-3 text-xs no-underline"
+                      className="wm-btn-secondary min-h-[38px] flex-1 sm:flex-none px-3 text-xs no-underline"
                     >
-                      {isVi ? "Trang Tin cậy (/trust)" : "Public Trust Center"}
+                      {isVi ? "Trạng thái dịch vụ" : "Service Status"}
                     </a>
                   </div>
                 </div>

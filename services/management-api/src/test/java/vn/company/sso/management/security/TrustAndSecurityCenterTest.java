@@ -214,7 +214,10 @@ class TrustAndSecurityCenterTest {
         mockMvc.perform(get("/api/v1/auth/security/overview")
                         .with(TestAuthSupport.portalSession(PLATFORM_ISS, GLOBAL_SUB, "global-wavea@qtsgroup.vn")))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.mfaPolicy").value("REQUIRED_ALL"))
                 .andExpect(jsonPath("$.hasPasskey").value(true))
+                .andExpect(jsonPath("$.hasTotp").value(false))
+                .andExpect(jsonPath("$.securityScore").value(70))
                 .andExpect(jsonPath("$.mfaRequiredForRole").value(true))
                 .andExpect(jsonPath("$.sessions[0].id").value("sess-own-1"));
 

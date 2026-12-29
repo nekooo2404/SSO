@@ -838,9 +838,9 @@ export function App() {
 
       {/* Desktop Navigation Rail (lg+) */}
       <aside className="ws-rail hidden lg:flex">
-        <div className="flex flex-col flex-1 overflow-y-auto px-3 py-5">
-          <div className="mb-6 hidden lg:flex items-center gap-2.5 px-2">
-            <QtsBrandMark size={34} />
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 py-4">
+          <div className="mb-4 hidden lg:flex items-center gap-2.5 px-2">
+            <QtsBrandMark size={32} />
             <div className="min-w-0">
               <div className="truncate text-sm font-semibold leading-tight tracking-tight text-[var(--text-primary)]">
                 {m.app.brandTitle}
@@ -851,9 +851,9 @@ export function App() {
             </div>
           </div>
 
-          <nav aria-label="Primary navigation" className="space-y-6">
+          <nav aria-label="Primary navigation" className="space-y-4">
             {navGroups.map((group) => (
-              <div key={group.id} className="space-y-1">
+              <div key={group.id} className="space-y-0.5">
                 <div className="px-3 pb-1 text-xs font-medium text-[var(--text-muted)]">
                   {group.heading}
                 </div>
@@ -889,29 +889,29 @@ export function App() {
         </div>
 
         {/* Account & utility controls anchored at rail bottom */}
-        <div className="border-t border-[var(--border-subtle)] p-3 space-y-2.5">
+        <div className="shrink-0 border-t border-[var(--border-subtle)] p-2.5 space-y-2">
           {currentUser && (
             <div
               data-testid="session-badge"
-              className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3 py-2.5 text-xs"
+              className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-2.5 py-2 text-xs"
             >
               <div className="flex items-center gap-2 font-medium text-[var(--text-primary)]">
                 <span className="wm-dot wm-dot-blue" aria-hidden="true" />
                 <span className="truncate">{roleLabel(currentUser.persona ?? currentUser.role, locale)}</span>
               </div>
-              <div className="mt-1 truncate text-[var(--text-secondary)]">
+              <div className="mt-0.5 truncate text-[var(--text-secondary)]">
                 {currentUser.email ?? currentUser.subject}
               </div>
             </div>
           )}
 
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-2 gap-1.5">
             <button
               type="button"
               data-testid="theme-switcher"
               aria-label={m.app.themeToggleLabel}
               onClick={() => setTheme((prev) => (prev === "light" ? "dark" : "light"))}
-              className="ws-rail-btn w-full"
+              className="ws-rail-btn h-7 w-full text-[11px]"
             >
               {theme === "light" ? (
                 <>
@@ -930,22 +930,21 @@ export function App() {
               type="button"
               data-testid="locale-switcher"
               onClick={() => setLocale((prev) => (prev === "vi" ? "en" : "vi"))}
-              className="ws-rail-btn w-full"
+              className="ws-rail-btn h-7 w-full text-[11px]"
             >
               <GlobeMarkIcon className="h-3.5 w-3.5" />
               <span>{m.app.switchLang}</span>
             </button>
-          </div>
 
-          <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
               data-testid="quick-help-btn"
               onClick={() => setHelpOpen(true)}
-              className="ws-rail-btn w-full"
+              className="ws-rail-btn h-7 w-full text-[11px]"
             >
               <span>? {locale === "vi" ? "Hướng dẫn" : "Guide"}</span>
             </button>
+
             <a
               href="/trust"
               onClick={(e) => {
@@ -953,9 +952,9 @@ export function App() {
                 setPublicTrustView(true);
                 window.history.pushState(null, "", "/trust");
               }}
-              className="ws-rail-btn w-full no-underline"
+              className="ws-rail-btn h-7 w-full text-[11px] no-underline"
             >
-              <span>{locale === "vi" ? "Tin cậy" : "Trust"}</span>
+              <span>{locale === "vi" ? "Trạng thái" : "Status"}</span>
             </a>
           </div>
 
@@ -963,7 +962,7 @@ export function App() {
             type="button"
             data-testid="logout-btn"
             onClick={() => void handleLogout()}
-            className="ws-rail-btn w-full h-9 text-xs text-[var(--text-primary)]"
+            className="ws-rail-btn h-8 w-full text-xs text-[var(--text-primary)]"
           >
             <LogoutDoorIcon className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
             <span>{m.app.logout}</span>

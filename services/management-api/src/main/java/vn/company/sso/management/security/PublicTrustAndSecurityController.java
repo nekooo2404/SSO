@@ -214,7 +214,7 @@ public class PublicTrustAndSecurityController {
     public UserSecurityOverviewResponse securityOverview(Authentication authentication) {
         SessionContextService.SessionContextResponse session = sessionContextService.resolveSession(authentication);
         String realmSlug = extractRealmSlug(session.issuer());
-        String mfaPolicy = resolveTenantMfaPolicy(session.tenantId());
+        String mfaPolicy = resolveTenantMfaPolicy(session.tenantId(), realmSlug);
         boolean mfaRequiredForRole = isMfaRequiredForPersona(mfaPolicy, session.persona());
 
         List<KeycloakAdminGateway.KeycloakUserSession> rawSessions = List.of();
@@ -251,15 +251,15 @@ public class PublicTrustAndSecurityController {
         boolean hasTotp = credentials.stream().anyMatch(c -> "otp".equalsIgnoreCase(c.type()) || "totp".equalsIgnoreCase(c.type()));
         boolean hasPasskey = credentials.stream().anyMatch(c -> c.type() != null && c.type().toLowerCase(Locale.ROOT).contains("webauthn"));
 
-        int score = 60;
-        if (hasPasskey) {
-            score += 25;
-        }
+        int score = 40;
         if (hasTotp) {
+            score += 30;
+        }
+        if (hasPasskey) {
             score += 20;
         }
         if (sessions.size() <= 3) {
-            score += 15;
+            score += 10;
         } else if (sessions.size() <= 6) {
             score += 5;
         }
@@ -472,9 +472,9 @@ public class PublicTrustAndSecurityController {
         return ResponseEntity.ok(Map.of("unsubscribed", true));
     }
 
-    private String resolveTenantMfaPolicy(java.util.UUID tenantId) {
+    private String resolveTenantMfaPolicy(java.util.UUID tenantId, String realmSlug) {
         if (tenantId == null) {
-            return "RISK_BASED";
+            return "platform".equalsIgnoreCase(realmSlug) ? "REQUIRED_ALL" : "RISK_BASED";
         }
         return tenantRepository.findById(tenantId)
                 .map(TenantEntity::getMfaPolicy)

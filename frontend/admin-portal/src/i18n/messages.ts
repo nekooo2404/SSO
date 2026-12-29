@@ -391,10 +391,10 @@ export const messages: Record<Locale, Messages> = {
       activeLabel: "Đang hoạt động",
       appsCard: "Ứng dụng kết nối",
       pendingApprovalsCard: "Yêu cầu chờ duyệt",
-      outboxCard: "Sự kiện đồng bộ",
+      outboxCard: "Hàng đợi sự kiện nội bộ",
       pendingShort: "Đang chờ",
       failedShort: "Gặp lỗi",
-      deliveriesCard: "Đồng bộ tới ứng dụng",
+      deliveriesCard: "Chờ gửi tới ứng dụng",
       dlqShort: "Lỗi cần xử lý"
     },
     tenants: {
@@ -725,10 +725,10 @@ export const messages: Record<Locale, Messages> = {
       activeLabel: "Active",
       appsCard: "Connected apps",
       pendingApprovalsCard: "Pending approvals",
-      outboxCard: "Sync events",
+      outboxCard: "Internal event queue",
       pendingShort: "Pending",
       failedShort: "Failed",
-      deliveriesCard: "App deliveries",
+      deliveriesCard: "Pending app deliveries",
       dlqShort: "Sync errors"
     },
     tenants: {

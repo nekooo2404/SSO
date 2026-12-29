@@ -462,6 +462,7 @@ select {
     height: 100dvh;
     position: sticky;
     top: 0;
+    overflow: hidden;
     border-bottom: 0;
     border-right: 1px solid var(--border-subtle);
   }
@@ -470,7 +471,7 @@ select {
 .ws-nav-link {
   position: relative;
   display: flex;
-  height: 2.35rem;
+  height: 2.1rem;
   width: 100%;
   align-items: center;
   gap: 0.65rem;
