@@ -23,6 +23,7 @@ import vn.company.sso.management.entitlement.EntitlementDtos.DecideAccessRequest
 import vn.company.sso.management.entitlement.EntitlementDtos.EmployeeGovernanceView;
 import vn.company.sso.management.entitlement.EntitlementDtos.ProductCatalogResponse;
 import vn.company.sso.management.entitlement.EntitlementDtos.ProvisionCompanyOwnerRequest;
+import vn.company.sso.management.entitlement.EntitlementDtos.SetTemporaryPasswordRequest;
 import vn.company.sso.management.entitlement.EntitlementDtos.SiloEntitlementSnapshotResponse;
 import vn.company.sso.management.entitlement.EntitlementDtos.SiloUserEntitlementItem;
 import vn.company.sso.management.entitlement.EntitlementDtos.SubmitAccessRequestCmd;
@@ -176,7 +177,7 @@ public class TenantEntitlementService {
     // 2. Tenant Governance Overview
     // -------------------------------------------------------------------------
 
-    @Transactional(readOnly = true)
+    @Transactional
     public TenantGovernanceOverview getTenantOverview(AdminPrincipal viewer, UUID tenantId) {
         Objects.requireNonNull(viewer, "viewer must not be null");
         adminPrincipalResolver.assertCanAccessTenant(viewer, tenantId, "ENTITLEMENT_VIEW", null);
@@ -197,42 +198,53 @@ public class TenantEntitlementService {
         TenantEntity tenant = loadActiveTenant(tenantId);
 
         String employeeCode = req.employeeCode().trim();
+        String normalizedEmail = req.email().trim().toLowerCase(Locale.ROOT);
         Optional<IdentityRecordEntity> existingIdentity =
-                identityRecordRepository.findByTenantIdAndEmployeeCode(tenantId, employeeCode);
+                identityRecordRepository.findByTenantIdAndEmployeeCode(tenantId, employeeCode)
+                        .or(() -> identityRecordRepository.findByTenantIdAndEmailIgnoreCase(tenantId, normalizedEmail));
 
-        IdentityRecordEntity ownerIdentity = existingIdentity.orElseGet(() -> identityLifecycle.provision(
-                new IdentityLifecycle.ProvisionCmd(
-                        actor,
-                        tenant,
-                        employeeCode,
-                        req.email(),
-                        req.firstName(),
-                        req.lastName(),
-                        IdentitySource.LOCAL,
-                        true,
-                        "COMPANY_OWNER_PROVISION",
-                        "company_owner_provisioned",
-                        req.temporaryPassword()
-                )
-        ));
+        IdentityRecordEntity ownerIdentity;
+        if (existingIdentity.isPresent()) {
+            IdentityRecordEntity existing = existingIdentity.get();
+            ownerIdentity = StringUtils.hasText(req.temporaryPassword())
+                    ? identityLifecycle.assignTemporaryPassword(actor, tenant, existing, req.temporaryPassword())
+                    : existing;
+        } else {
+            ownerIdentity = identityLifecycle.provision(
+                    new IdentityLifecycle.ProvisionCmd(
+                            actor,
+                            tenant,
+                            employeeCode,
+                            req.email(),
+                            req.firstName(),
+                            req.lastName(),
+                            IdentitySource.LOCAL,
+                            true,
+                            "COMPANY_OWNER_PROVISION",
+                            "company_owner_provisioned",
+                            req.temporaryPassword()
+                    )
+            );
+        }
+        final IdentityRecordEntity finalOwnerIdentity = ownerIdentity;
 
         transactionTemplate.executeWithoutResult(tx -> {
             Instant now = Instant.now();
             List<AdminBindingEntity> existingBindings = adminBindingRepository.findByTenantIdAndActiveTrue(tenant.getId());
             for (AdminBindingEntity existing : existingBindings) {
-                if (existing.isCompanyOwner() && !Objects.equals(existing.getSubject(), ownerIdentity.getSubject())) {
+                if (existing.isCompanyOwner() && !Objects.equals(existing.getSubject(), finalOwnerIdentity.getSubject())) {
                     existing.setCompanyOwner(false);
                     adminBindingRepository.save(existing);
                 }
             }
 
             AdminBindingEntity ownerBinding = adminBindingRepository
-                    .findByIssuerAndSubjectAndActiveTrue(ownerIdentity.getIssuer(), ownerIdentity.getSubject())
+                    .findByIssuerAndSubjectAndActiveTrue(finalOwnerIdentity.getIssuer(), finalOwnerIdentity.getSubject())
                     .orElseGet(() -> new AdminBindingEntity(
                             UUID.randomUUID(),
-                            ownerIdentity.getIssuer(),
-                            ownerIdentity.getSubject(),
-                            ownerIdentity.getEmail(),
+                            finalOwnerIdentity.getIssuer(),
+                            finalOwnerIdentity.getSubject(),
+                            finalOwnerIdentity.getEmail(),
                             AdminRole.TENANT_ADMIN,
                             tenant.getId(),
                             true,
@@ -532,6 +544,28 @@ public class TenantEntitlementService {
                 .orElseThrow();
     }
 
+    public TenantGovernanceOverview setEmployeeTemporaryPassword(
+            AdminPrincipal actor,
+            UUID tenantId,
+            UUID identityId,
+            SetTemporaryPasswordRequest req
+    ) {
+        requireOwnerOrGlobalAdmin(actor, tenantId, "EMPLOYEE_TEMP_PASSWORD_SET");
+        TenantEntity tenant = loadActiveTenant(tenantId);
+        IdentityRecordEntity target = identityRecordRepository.findById(identityId)
+                .orElseThrow(() -> new NotFoundException("Identity not found: " + identityId));
+        if (!Objects.equals(target.getTenantId(), tenant.getId())) {
+            throw new ForbiddenException("Cross-tenant identity access denied");
+        }
+        List<AdminBindingEntity> activeGlobalAdmins =
+                adminBindingRepository.findByRoleAndActiveTrue(AdminRole.GLOBAL_ADMIN);
+        if (isGlobalAdminIdentity(target, activeGlobalAdmins)) {
+            throw new ForbiddenException("Cannot set a tenant temporary password on a platform Superadmin account");
+        }
+        identityLifecycle.assignTemporaryPassword(actor, tenant, target, req.temporaryPassword());
+        return getTenantOverview(actor, tenantId);
+    }
+
     // -------------------------------------------------------------------------
     // 7. Company Owner / Global Admin: User App/Module/Feature Grants (Ceiling-Enforced)
     // -------------------------------------------------------------------------
@@ -646,6 +680,7 @@ public class TenantEntitlementService {
 
         GovernanceMode mode = resolveGovernanceMode(enabledCodes.size());
         List<IdentityRecordEntity> identities = identityRecordRepository.findByTenantIdOrderByCreatedAtDesc(tenantId);
+        reconcilePendingTempPasswords(tenant, identities);
         Map<UUID, IdentityRecordEntity> identityById = new LinkedHashMap<>();
         for (IdentityRecordEntity id : identities) {
             identityById.put(id.getId(), id);
@@ -799,6 +834,28 @@ public class TenantEntitlementService {
                 entitlementViews,
                 employeeViews
         );
+    }
+
+    private void reconcilePendingTempPasswords(TenantEntity tenant, List<IdentityRecordEntity> identities) {
+        if (tenant == null || !StringUtils.hasText(tenant.getSlug()) || identities == null) {
+            return;
+        }
+        for (IdentityRecordEntity id : identities) {
+            if (!id.isTempPasswordPending() || !StringUtils.hasText(id.getSubject())) {
+                continue;
+            }
+            try {
+                Optional<List<String>> reqActions =
+                        identityLifecycle.fetchKeycloakRequiredActions(tenant.getSlug(), id.getSubject());
+                if (reqActions.isPresent() && !reqActions.get().contains("UPDATE_PASSWORD")) {
+                    id.setTempPasswordPending(false);
+                    id.setUpdatedAt(Instant.now());
+                    identityRecordRepository.save(id);
+                }
+            } catch (RuntimeException ignored) {
+                // Keep current pending flag if Keycloak is transiently unreachable
+            }
+        }
     }
 
     private boolean isGlobalAdminIdentity(IdentityRecordEntity id, List<AdminBindingEntity> globalAdmins) {

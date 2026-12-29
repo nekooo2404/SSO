@@ -15,6 +15,8 @@ public interface IdentityRecordRepository extends JpaRepository<IdentityRecordEn
 
     Optional<IdentityRecordEntity> findByTenantIdAndEmployeeCode(UUID tenantId, String employeeCode);
 
+    Optional<IdentityRecordEntity> findByTenantIdAndEmailIgnoreCase(UUID tenantId, String email);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT i FROM IdentityRecordEntity i WHERE i.tenantId = :tenantId AND i.employeeCode = :employeeCode")
     Optional<IdentityRecordEntity> findByTenantIdAndEmployeeCodeForUpdate(

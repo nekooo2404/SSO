@@ -95,6 +95,16 @@ export function GovernancePage({ locale, currentUser }: GovernancePageProps) {
   const [empLastName, setEmpLastName] = useState("");
   const [empTempPassword, setEmpTempPassword] = useState("");
 
+  // Core HRM: Set/Reset Temporary Password modal (existing Company Owner or Employee)
+  const [tempPwdTarget, setTempPwdTarget] = useState<{
+    identityId: string;
+    fullName: string;
+    email: string;
+    employeeCode?: string | null;
+  } | null>(null);
+  const [resetTempPassword, setResetTempPassword] = useState("");
+  const [tempPwdModalError, setTempPwdModalError] = useState<string | null>(null);
+
   // Core HRM: Manage Employee App Grants modal
   const [grantEmployee, setGrantEmployee] = useState<EmployeeGovernanceView | null>(null);
   const [grantProductCode, setGrantProductCode] = useState("");
@@ -275,14 +285,87 @@ export function GovernancePage({ locale, currentUser }: GovernancePageProps) {
     return chars.join("");
   }
 
+  function isValidTempPasswordPolicy(pwd: string): boolean {
+    return (
+      pwd.length >= 12 &&
+      /[A-Z]/.test(pwd) &&
+      /[a-z]/.test(pwd) &&
+      /[0-9]/.test(pwd) &&
+      /[^A-Za-z0-9]/.test(pwd)
+    );
+  }
+
+  function tempPasswordPolicyError(): string {
+    return locale === "vi"
+      ? "Mật khẩu tạm phải tối thiểu 12 ký tự, gồm chữ hoa, chữ thường, chữ số và ký tự đặc biệt."
+      : "Temporary password must be at least 12 characters and include uppercase, lowercase, digit, and special character.";
+  }
+
+  function openTempPasswordModal(target: {
+    identityId: string;
+    fullName: string;
+    email: string;
+    employeeCode?: string | null;
+  }) {
+    setTempPwdTarget(target);
+    setResetTempPassword(generateTempPassword());
+    setTempPwdModalError(null);
+    setError(null);
+    setNotice(null);
+  }
+
+  async function handleSetTempPassword(e: FormEvent) {
+    e.preventDefault();
+    if (!selectedTenantId || !tempPwdTarget) return;
+    const trimmed = resetTempPassword.trim();
+    if (!isValidTempPasswordPolicy(trimmed)) {
+      setTempPwdModalError(tempPasswordPolicyError());
+      return;
+    }
+    setBusy(true);
+    setTempPwdModalError(null);
+    setError(null);
+    setNotice(null);
+    try {
+      const updated = await apiClient.setEmployeeTemporaryPassword(
+        selectedTenantId,
+        tempPwdTarget.identityId,
+        trimmed
+      );
+      setOverview(updated);
+      setSessionTempPasswords((prev) => ({
+        ...prev,
+        [tempPwdTarget.email.toLowerCase()]: trimmed
+      }));
+      const targetEmail = tempPwdTarget.email;
+      setTempPwdTarget(null);
+      setResetTempPassword("");
+      setNotice(
+        locale === "vi"
+          ? `Đã đặt mật khẩu tạm cho ${targetEmail}: ${trimmed} (tự ẩn sau khi đăng nhập và đổi mật khẩu lần đầu).`
+          : `Temporary password set for ${targetEmail}: ${trimmed} (hides after first sign-in and password change).`
+      );
+    } catch (err) {
+      if (!(err instanceof StepUpRequiredError)) {
+        setTempPwdModalError(err instanceof ApiError ? err.message : String(err));
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleProvisionOwner(e: FormEvent) {
     e.preventDefault();
     if (!selectedTenantId) return;
+    const trimmedEmail = ownerEmail.trim();
+    const trimmedTempPwd = ownerTempPassword.trim();
+    if (trimmedTempPwd && !isValidTempPasswordPolicy(trimmedTempPwd)) {
+      setError(tempPasswordPolicyError());
+      return;
+    }
     setBusy(true);
     setError(null);
     setNotice(null);
-    const trimmedEmail = ownerEmail.trim();
-    const trimmedTempPwd = ownerTempPassword.trim();
     try {
       const updated = await apiClient.provisionCompanyOwner(selectedTenantId, {
         employeeCode: ownerCode.trim(),
@@ -358,11 +441,15 @@ export function GovernancePage({ locale, currentUser }: GovernancePageProps) {
   async function handleAddEmployee(e: FormEvent) {
     e.preventDefault();
     if (!selectedTenantId) return;
+    const trimmedEmail = empEmail.trim();
+    const trimmedTempPwd = empTempPassword.trim();
+    if (trimmedTempPwd && !isValidTempPasswordPolicy(trimmedTempPwd)) {
+      setError(tempPasswordPolicyError());
+      return;
+    }
     setBusy(true);
     setError(null);
     setNotice(null);
-    const trimmedEmail = empEmail.trim();
-    const trimmedTempPwd = empTempPassword.trim();
     try {
       await apiClient.createCoreHrmEmployee(selectedTenantId, {
         employeeCode: empCode.trim(),
@@ -899,14 +986,33 @@ export function GovernancePage({ locale, currentUser }: GovernancePageProps) {
                 )}
               </div>
               {isGlobalAdmin && (
-                <button
-                  type="button"
-                  data-testid="provision-owner-btn"
-                  onClick={() => setOwnerModalOpen(true)}
-                  className="wm-btn-secondary h-8 w-full text-xs"
-                >
-                  {m.governance.provisionOwnerButton}
-                </button>
+                <div className="flex flex-col gap-1.5">
+                  {overview.companyOwner?.identityId && (
+                    <button
+                      type="button"
+                      data-testid="owner-set-temp-password-btn"
+                      onClick={() =>
+                        openTempPasswordModal({
+                          identityId: overview.companyOwner!.identityId!,
+                          fullName: overview.companyOwner!.fullName,
+                          email: overview.companyOwner!.email,
+                          employeeCode: overview.companyOwner!.employeeCode
+                        })
+                      }
+                      className="wm-btn-secondary h-8 w-full text-xs"
+                    >
+                      {locale === "vi" ? "Đặt mật khẩu tạm" : "Set temporary password"}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    data-testid="provision-owner-btn"
+                    onClick={() => setOwnerModalOpen(true)}
+                    className="wm-btn-secondary h-8 w-full text-xs"
+                  >
+                    {m.governance.provisionOwnerButton}
+                  </button>
+                </div>
               )}
             </div>
           </div>
@@ -1134,13 +1240,32 @@ export function GovernancePage({ locale, currentUser }: GovernancePageProps) {
                       </div>
 
                       {canManageCompany && (
-                        <button
-                          type="button"
-                          onClick={() => openGrantModal(emp)}
-                          className="wm-btn-secondary w-full text-xs"
-                        >
-                          {m.governance.manageGrantsButton}
-                        </button>
+                        <div className="flex flex-wrap gap-2">
+                          {!emp.globalAdmin && (
+                            <button
+                              type="button"
+                              data-testid={`mobile-set-temp-pwd-${emp.employeeCode}`}
+                              onClick={() =>
+                                openTempPasswordModal({
+                                  identityId: emp.identityId,
+                                  fullName: emp.fullName,
+                                  email: emp.email,
+                                  employeeCode: emp.employeeCode
+                                })
+                              }
+                              className="wm-btn-secondary flex-1 text-xs"
+                            >
+                              {locale === "vi" ? "Đặt mật khẩu tạm" : "Temp password"}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => openGrantModal(emp)}
+                            className="wm-btn-secondary flex-1 text-xs"
+                          >
+                            {m.governance.manageGrantsButton}
+                          </button>
+                        </div>
                       )}
                     </div>
                   );
@@ -1230,14 +1355,33 @@ export function GovernancePage({ locale, currentUser }: GovernancePageProps) {
                         </td>
                         <td className="text-right">
                           {canManageCompany && (
-                            <button
-                              type="button"
-                              data-testid={`manage-grants-${emp.employeeCode}`}
-                              onClick={() => openGrantModal(emp)}
-                              className="wm-btn-secondary h-8 px-3 text-xs"
-                            >
-                              {m.governance.manageGrantsButton}
-                            </button>
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              {!emp.globalAdmin && (
+                                <button
+                                  type="button"
+                                  data-testid={`set-temp-pwd-${emp.employeeCode}`}
+                                  onClick={() =>
+                                    openTempPasswordModal({
+                                      identityId: emp.identityId,
+                                      fullName: emp.fullName,
+                                      email: emp.email,
+                                      employeeCode: emp.employeeCode
+                                    })
+                                  }
+                                  className="wm-btn-secondary h-8 px-2.5 text-xs"
+                                >
+                                  {locale === "vi" ? "Đặt mật khẩu tạm" : "Temp password"}
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                data-testid={`manage-grants-${emp.employeeCode}`}
+                                onClick={() => openGrantModal(emp)}
+                                className="wm-btn-secondary h-8 px-3 text-xs"
+                              >
+                                {m.governance.manageGrantsButton}
+                              </button>
+                            </div>
                           )}
                         </td>
                       </tr>
@@ -1635,6 +1779,97 @@ export function GovernancePage({ locale, currentUser }: GovernancePageProps) {
             </button>
           </div>
         </form>
+      </ModalDialog>
+
+      {/* Modal 4b: Set / Reset Temporary Password for Existing Owner or Employee */}
+      <ModalDialog
+        open={tempPwdTarget !== null}
+        title={
+          tempPwdTarget
+            ? locale === "vi"
+              ? `Đặt mật khẩu tạm · ${tempPwdTarget.fullName}`
+              : `Set Temporary Password · ${tempPwdTarget.fullName}`
+            : ""
+        }
+        closeLabel={m.common.close}
+        testId="set-temp-password-modal"
+        onClose={() => {
+          setTempPwdTarget(null);
+          setTempPwdModalError(null);
+        }}
+      >
+        {tempPwdTarget && (
+          <form onSubmit={(e) => void handleSetTempPassword(e)} className="space-y-4">
+            <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3 py-2 text-xs text-[var(--text-secondary)]">
+              <div className="font-medium text-[var(--text-primary)]">{tempPwdTarget.fullName}</div>
+              <div>
+                {tempPwdTarget.email}
+                {tempPwdTarget.employeeCode ? ` · ${tempPwdTarget.employeeCode}` : ""}
+              </div>
+            </div>
+            {tempPwdModalError && (
+              <div role="alert" className="wm-alert-error px-3 py-2 text-xs">
+                {tempPwdModalError}
+              </div>
+            )}
+            <div>
+              <div className="mb-1 flex items-center justify-between gap-2">
+                <label htmlFor="reset-temp-pwd" className="text-xs font-medium text-[var(--text-primary)]">
+                  {locale === "vi" ? "Mật khẩu tạm mới" : "New temporary password"}
+                </label>
+                <button
+                  type="button"
+                  data-testid="generate-reset-temp-password-btn"
+                  onClick={() => {
+                    setResetTempPassword(generateTempPassword());
+                    setTempPwdModalError(null);
+                  }}
+                  className="border-0 bg-transparent p-0 text-xs font-medium text-[var(--accent-primary)] hover:underline cursor-pointer"
+                >
+                  {locale === "vi" ? "Tạo tự động" : "Auto-generate"}
+                </button>
+              </div>
+              <input
+                id="reset-temp-pwd"
+                data-testid="reset-temp-password-input"
+                type="text"
+                required
+                autoComplete="new-password"
+                value={resetTempPassword}
+                onChange={(e) => {
+                  setResetTempPassword(e.target.value);
+                  setTempPwdModalError(null);
+                }}
+                className="wm-input font-mono text-xs"
+              />
+              <p className="mt-1 mb-0 text-[11px] text-[var(--text-muted)]">
+                {locale === "vi"
+                  ? "Tối thiểu 12 ký tự gồm chữ hoa, chữ thường, số và ký tự đặc biệt. Mật khẩu này có hiệu lực ngay lập tức trên Keycloak; người dùng sẽ đổi mật khẩu khi đăng nhập lần đầu và dòng mật khẩu tạm sẽ tự ẩn."
+                  : "At least 12 characters with uppercase, lowercase, digit, and symbol. Applied immediately in Keycloak; user changes it on first sign-in and the temporary password badge clears automatically."}
+              </p>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setTempPwdTarget(null);
+                  setTempPwdModalError(null);
+                }}
+                className="wm-btn-secondary h-9 px-4 text-xs"
+              >
+                {m.common.cancel}
+              </button>
+              <button
+                type="submit"
+                data-testid="submit-reset-temp-password-btn"
+                disabled={busy}
+                className="wm-btn-primary h-9 px-4 text-xs"
+              >
+                {locale === "vi" ? "Áp dụng mật khẩu tạm" : "Apply temporary password"}
+              </button>
+            </div>
+          </form>
+        )}
       </ModalDialog>
 
       {/* Modal 5: Core HRM Employee App/Module/Feature Grants (Ceiling-Enforced) */}

@@ -536,6 +536,45 @@ public class KeycloakAdminHttpGateway implements KeycloakAdminGateway {
                 .body(body)
                 .retrieve()
                 .toBodilessEntity());
+        // Clear any prior brute-force lockout/failure counter so the fresh temporary password works immediately
+        try {
+            restClient.delete()
+                    .uri("/admin/realms/{realm}/attack-detection/brute-force/users/{userId}", realmSlug, userId)
+                    .header(HttpHeaders.AUTHORIZATION, bearerToken())
+                    .retrieve()
+                    .toBodilessEntity();
+        } catch (RuntimeException ignored) {
+            // Non-fatal if brute-force detection is disabled or user has no recorded failures
+        }
+    }
+
+    @Override
+    public java.util.Optional<List<String>> getUserRequiredActions(String realmSlug, String userId) {
+        if (!StringUtils.hasText(realmSlug) || !StringUtils.hasText(userId)) {
+            return java.util.Optional.empty();
+        }
+        try {
+            JsonNode user = restClient.get()
+                    .uri("/admin/realms/{realm}/users/{userId}", realmSlug, userId)
+                    .header(HttpHeaders.AUTHORIZATION, bearerToken())
+                    .retrieve()
+                    .body(JsonNode.class);
+            if (user == null || user.isMissingNode()) {
+                return java.util.Optional.empty();
+            }
+            java.util.ArrayList<String> actions = new java.util.ArrayList<>();
+            JsonNode arr = user.path("requiredActions");
+            if (arr != null && arr.isArray()) {
+                for (JsonNode item : arr) {
+                    if (StringUtils.hasText(item.asText())) {
+                        actions.add(item.asText());
+                    }
+                }
+            }
+            return java.util.Optional.of(List.copyOf(actions));
+        } catch (RuntimeException ignored) {
+            return java.util.Optional.empty();
+        }
     }
 
     @Override

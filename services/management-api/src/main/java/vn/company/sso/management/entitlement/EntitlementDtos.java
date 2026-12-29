@@ -288,6 +288,11 @@ public final class EntitlementDtos {
     ) {
     }
 
+    public record SetTemporaryPasswordRequest(
+            @NotBlank String temporaryPassword
+    ) {
+    }
+
     public record UpsertUserGrantRequest(
             @NotBlank String productCode,
             String appRole,

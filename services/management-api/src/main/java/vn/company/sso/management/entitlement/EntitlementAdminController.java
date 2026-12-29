@@ -19,6 +19,7 @@ import vn.company.sso.management.entitlement.EntitlementDtos.EmployeeGovernanceV
 import vn.company.sso.management.entitlement.EntitlementDtos.ProductCatalogResponse;
 import vn.company.sso.management.entitlement.EntitlementDtos.ProvisionCompanyOwnerRequest;
 import vn.company.sso.management.entitlement.EntitlementDtos.SetAppAdminsRequest;
+import vn.company.sso.management.entitlement.EntitlementDtos.SetTemporaryPasswordRequest;
 import vn.company.sso.management.entitlement.EntitlementDtos.TenantGovernanceOverview;
 import vn.company.sso.management.entitlement.EntitlementDtos.UpdateCommercialProfileRequest;
 import vn.company.sso.management.entitlement.EntitlementDtos.UpdateCoreHrmEmployeeRequest;
@@ -132,6 +133,17 @@ public class EntitlementAdminController {
     ) {
         AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
         return entitlementService.updateCoreHrmEmployee(principal, tenantId, identityId, request);
+    }
+
+    @PostMapping("/tenants/{tenantId}/employees/{identityId}/temporary-password")
+    public TenantGovernanceOverview setEmployeeTemporaryPassword(
+            @PathVariable("tenantId") UUID tenantId,
+            @PathVariable("identityId") UUID identityId,
+            @Valid @RequestBody SetTemporaryPasswordRequest request,
+            Authentication authentication
+    ) {
+        AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
+        return entitlementService.setEmployeeTemporaryPassword(principal, tenantId, identityId, request);
     }
 
     @PutMapping("/tenants/{tenantId}/users/{identityId}/grants")

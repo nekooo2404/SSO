@@ -112,6 +112,11 @@ public class IdentityLifecycle {
             throw new ConflictException("Employee already exists with employeeCode=" + employeeCode);
         }
 
+        boolean hasTempPassword = StringUtils.hasText(cmd.temporaryPassword());
+        if (hasTempPassword) {
+            validateTemporaryPassword(cmd.temporaryPassword());
+        }
+
         String subject = keycloakAdminGateway.createUser(
                 tenant.getSlug(),
                 new KeycloakUserRequest(
@@ -125,7 +130,6 @@ public class IdentityLifecycle {
         );
 
         String correlationId = CorrelationIdFilter.currentCorrelationId();
-        boolean hasTempPassword = StringUtils.hasText(cmd.temporaryPassword());
         if (hasTempPassword) {
             try {
                 keycloakAdminGateway.setTemporaryPassword(tenant.getSlug(), subject, cmd.temporaryPassword().trim());
@@ -219,6 +223,73 @@ public class IdentityLifecycle {
                 Map.of("employeeCode", employeeCode, "email", email, "subject", subject,
                         "identitySource", saved.getIdentitySource().name()));
         return saved;
+    }
+
+    /**
+     * Validates enterprise password complexity (matches Keycloak realm policy:
+     * length>=12, uppercase, lowercase, digit, special char) before touching Keycloak.
+     */
+    public static String validateTemporaryPassword(String rawPassword) {
+        if (!StringUtils.hasText(rawPassword)) {
+            throw new IllegalArgumentException("Mật khẩu tạm không được để trống.");
+        }
+        String trimmed = rawPassword.trim();
+        boolean hasUpper = trimmed.chars().anyMatch(Character::isUpperCase);
+        boolean hasLower = trimmed.chars().anyMatch(Character::isLowerCase);
+        boolean hasDigit = trimmed.chars().anyMatch(Character::isDigit);
+        boolean hasSpecial = trimmed.chars().anyMatch(ch -> !Character.isLetterOrDigit(ch));
+        if (trimmed.length() < 12 || !hasUpper || !hasLower || !hasDigit || !hasSpecial) {
+            throw new IllegalArgumentException(
+                    "Mật khẩu tạm phải có tối thiểu 12 ký tự, gồm chữ hoa, chữ thường, chữ số và ký tự đặc biệt."
+            );
+        }
+        return trimmed;
+    }
+
+    /**
+     * Sets (or resets) a temporary password on an existing identity in Keycloak,
+     * enables the user if needed, clears brute-force lockouts, and marks tempPasswordPending=true.
+     */
+    public IdentityRecordEntity assignTemporaryPassword(
+            AdminPrincipal actor,
+            TenantEntity tenant,
+            IdentityRecordEntity user,
+            String rawTemporaryPassword
+    ) {
+        Objects.requireNonNull(tenant, "tenant must not be null");
+        Objects.requireNonNull(user, "user must not be null");
+        if (!Objects.equals(user.getTenantId(), tenant.getId())) {
+            throw new ForbiddenException("Cross-tenant identity access denied");
+        }
+        if (user.getStatus() == IdentityStatus.DELETED || user.getStatus() == IdentityStatus.DELETING) {
+            throw new ConflictException("Cannot set temporary password for a DELETED/DELETING employee");
+        }
+
+        String validPassword = validateTemporaryPassword(rawTemporaryPassword);
+        keycloakAdminGateway.setTemporaryPassword(tenant.getSlug(), user.getSubject(), validPassword);
+
+        IdentityRecordEntity saved = Objects.requireNonNull(transactionTemplate.execute(tx -> {
+            IdentityRecordEntity managed = identityRecordRepository.findById(user.getId())
+                    .orElseThrow(() -> new NotFoundException("Identity not found: " + user.getId()));
+            managed.setTempPasswordPending(true);
+            managed.setUpdatedAt(Instant.now());
+            return identityRecordRepository.saveAndFlush(managed);
+        }));
+
+        recordAudit(
+                CorrelationIdFilter.currentCorrelationId(),
+                actor,
+                tenant.getId(),
+                "TEMP_PASSWORD_SET",
+                saved.getId().toString(),
+                "SUCCESS",
+                Map.of("employeeCode", saved.getEmployeeCode(), "subject", saved.getSubject())
+        );
+        return saved;
+    }
+
+    public java.util.Optional<List<String>> fetchKeycloakRequiredActions(String realmSlug, String subject) {
+        return keycloakAdminGateway.getUserRequiredActions(realmSlug, subject);
     }
 
     public IdentityRecordEntity updateProfile(UpdateProfileCmd cmd) {

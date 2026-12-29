@@ -650,6 +650,20 @@ class AdminApiClient {
     );
   }
 
+  setEmployeeTemporaryPassword(
+    tenantId: string,
+    identityId: string,
+    temporaryPassword: string
+  ): Promise<TenantGovernanceOverview> {
+    return this.request<TenantGovernanceOverview>(
+      `/api/v1/admin/entitlements/tenants/${encodeURIComponent(tenantId)}/employees/${encodeURIComponent(identityId)}/temporary-password`,
+      {
+        method: "POST",
+        body: JSON.stringify({ temporaryPassword })
+      }
+    );
+  }
+
   upsertUserAppGrant(
     tenantId: string,
     identityId: string,

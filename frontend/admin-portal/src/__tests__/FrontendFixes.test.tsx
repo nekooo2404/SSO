@@ -397,4 +397,105 @@ describe("Frontend security & bug fixes", () => {
       expect(badge).toHaveTextContent("Admin: Toàn hệ thống");
     });
   });
+
+  it("GovernancePage allows setting temporary password on an existing employee and validates password complexity", async () => {
+    const overview: TenantGovernanceOverview = {
+      tenantId: "t-1",
+      tenantSlug: "qts",
+      tenantDisplayName: "QTS",
+      governanceMode: "SINGLE_APP_OWNER",
+      activeProductCount: 1,
+      canDelegateAppAdmins: false,
+      companyOwner: {
+        bindingId: "b-1",
+        identityId: "id-nv1",
+        employeeCode: "NV-001",
+        issuer: "https://sso.qtsgroup.vn/realms/qts",
+        subject: "sub-nv1",
+        email: "hoabd@qtsgroup.vn",
+        fullName: "Bùi Đức Hòa",
+        primaryOwner: true,
+        tempPasswordPending: false
+      },
+      entitlements: [],
+      employees: [
+        {
+          identityId: "id-nv1",
+          employeeCode: "NV-001",
+          issuer: "https://sso.qtsgroup.vn/realms/qts",
+          subject: "sub-nv1",
+          email: "hoabd@qtsgroup.vn",
+          fullName: "Bùi Đức Hòa",
+          status: "ACTIVE",
+          companyOwner: true,
+          globalAdmin: false,
+          adminOfProducts: ["qsystem"],
+          grants: [],
+          tempPasswordPending: false
+        }
+      ]
+    };
+    const superUser: AdminMeResponse = {
+      issuer: "https://sso.qtsgroup.vn/realms/platform",
+      subject: "sub-super",
+      email: "superadmin",
+      role: "GLOBAL_ADMIN",
+      persona: "GLOBAL_ADMIN",
+      tenantId: null,
+      authTime: null,
+      global: true
+    };
+    const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/api/v1/admin/tenants")) {
+        return Promise.resolve(jsonResponse([{ id: "t-1", slug: "qts", displayName: "QTS", status: "ACTIVE" }]));
+      }
+      if (url.includes("/api/v1/admin/entitlements/catalog")) {
+        return Promise.resolve(jsonResponse([]));
+      }
+      if (url.includes("/temporary-password") && init?.method === "POST") {
+        return Promise.resolve(
+          jsonResponse({
+            ...overview,
+            companyOwner: { ...overview.companyOwner!, tempPasswordPending: true },
+            employees: [{ ...overview.employees[0], tempPasswordPending: true }]
+          })
+        );
+      }
+      if (url.includes("/api/v1/admin/entitlements/tenants/t-1")) {
+        return Promise.resolve(jsonResponse(overview));
+      }
+      if (url.includes("/api/v1/admin/entitlements/access-requests")) {
+        return Promise.resolve(jsonResponse([]));
+      }
+      return Promise.resolve(jsonResponse([]));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const user = userEvent.setup();
+    render(<GovernancePage locale="vi" currentUser={superUser} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("set-temp-pwd-NV-001")).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByTestId("set-temp-pwd-NV-001"));
+    const pwdInput = screen.getByTestId("reset-temp-password-input") as HTMLInputElement;
+    expect(pwdInput.value.length).toBeGreaterThanOrEqual(12);
+
+    // Weak password rejected client-side without hitting API
+    await user.clear(pwdInput);
+    await user.type(pwdInput, "short123");
+    await user.click(screen.getByTestId("submit-reset-temp-password-btn"));
+    expect(screen.getByRole("alert")).toHaveTextContent(/tối thiểu 12 ký tự/i);
+
+    // Valid strong password submits to /temporary-password and renders pending badge
+    await user.clear(pwdInput);
+    await user.type(pwdInput, "StrongTemp@2026!");
+    await user.click(screen.getByTestId("submit-reset-temp-password-btn"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("temp-password-line-NV-001")).toHaveTextContent("StrongTemp@2026!");
+    });
+  });
 });

@@ -47,6 +47,10 @@ public interface KeycloakAdminGateway {
     default void setTemporaryPassword(String realmSlug, String userId, String temporaryPassword) {
     }
 
+    default java.util.Optional<List<String>> getUserRequiredActions(String realmSlug, String userId) {
+        return java.util.Optional.empty();
+    }
+
     void deleteUser(String realmSlug, String userId);
 
     boolean clientExists(String realmSlug, String clientId);
