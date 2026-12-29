@@ -329,6 +329,9 @@ def ensure_loa_browser_flow(
     )
 
     # 7. Direct Passwordless Passkey Sign-In (ALTERNATIVE sibling -> Windows Hello / macOS Touch ID grants LoA 2)
+    # Place webauthn-authenticator-passwordless FIRST so Keycloak AuthenticationSelectionResolver
+    # exposes "Sign in with Passkey" (showTryAnotherWayLink=true) on the login page, followed by
+    # a CONDITIONAL LoA 2 subflow to stamp urn:qts:loa:2 once biometric/UV Passkey succeeds.
     passkey_alias = f"{LOA_FLOW_ALIAS}-passkey"
     kc.post(
         f"/admin/realms/{realm}/authentication/flows/{LOA_FLOW_ALIAS}/executions/flow",
@@ -346,25 +349,40 @@ def ensure_loa_browser_flow(
     )
     kc.post(
         f"/admin/realms/{realm}/authentication/flows/{passkey_alias}/executions/execution",
-        {"provider": "conditional-level-of-authentication"},
-    )
-    pk_loa_cond = find_execution(kc, realm, passkey_alias, provider_id="conditional-level-of-authentication")
-    set_execution_requirement(kc, realm, passkey_alias, pk_loa_cond, "REQUIRED")
-    kc.post(
-        f"/admin/realms/{realm}/authentication/executions/{pk_loa_cond['id']}/config",
-        {
-            "alias": f"{realm}-passkey-loa2-config",
-            "config": {"loa-condition-level": "2", "loa-max-age": str(loa2_max_age)},
-        },
-    )
-    kc.post(
-        f"/admin/realms/{realm}/authentication/flows/{passkey_alias}/executions/execution",
         {"provider": "webauthn-authenticator-passwordless"},
     )
     set_execution_requirement(
         kc, realm, passkey_alias,
         find_execution(kc, realm, passkey_alias, provider_id="webauthn-authenticator-passwordless"),
         "REQUIRED",
+    )
+    passkey_loa2_alias = f"{LOA_FLOW_ALIAS}-passkey-loa2"
+    kc.post(
+        f"/admin/realms/{realm}/authentication/flows/{passkey_alias}/executions/flow",
+        {
+            "alias": passkey_loa2_alias,
+            "type": "basic-flow",
+            "provider": "registration-page-form",
+            "description": "Stamp LoA 2 after verified Passkey authentication",
+        },
+    )
+    set_execution_requirement(
+        kc, realm, passkey_alias,
+        find_execution(kc, realm, passkey_alias, display_name=passkey_loa2_alias),
+        "CONDITIONAL",
+    )
+    kc.post(
+        f"/admin/realms/{realm}/authentication/flows/{passkey_loa2_alias}/executions/execution",
+        {"provider": "conditional-level-of-authentication"},
+    )
+    pk_loa_cond = find_execution(kc, realm, passkey_loa2_alias, provider_id="conditional-level-of-authentication")
+    set_execution_requirement(kc, realm, passkey_loa2_alias, pk_loa_cond, "REQUIRED")
+    kc.post(
+        f"/admin/realms/{realm}/authentication/executions/{pk_loa_cond['id']}/config",
+        {
+            "alias": f"{realm}-passkey-loa2-config",
+            "config": {"loa-condition-level": "2", "loa-max-age": str(loa2_max_age)},
+        },
     )
 
 

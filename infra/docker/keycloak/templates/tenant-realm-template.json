@@ -290,16 +290,32 @@
       "builtIn": false,
       "authenticationExecutions": [
         {
-          "authenticator": "conditional-level-of-authentication",
-          "authenticatorConfig": "loa2-mfa-config",
+          "authenticator": "webauthn-authenticator-passwordless",
           "requirement": "REQUIRED",
           "priority": 10,
           "userSetupAllowed": false
         },
         {
-          "authenticator": "webauthn-authenticator-passwordless",
-          "requirement": "REQUIRED",
+          "authenticatorFlow": true,
+          "flowAlias": "browser-mandatory-mfa-passkey-loa2",
+          "requirement": "CONDITIONAL",
           "priority": 20,
+          "userSetupAllowed": false
+        }
+      ]
+    },
+    {
+      "alias": "browser-mandatory-mfa-passkey-loa2",
+      "description": "Stamp LoA 2 after verified Passkey authentication",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "conditional-level-of-authentication",
+          "authenticatorConfig": "loa2-mfa-config",
+          "requirement": "REQUIRED",
+          "priority": 10,
           "userSetupAllowed": false
         }
       ]
