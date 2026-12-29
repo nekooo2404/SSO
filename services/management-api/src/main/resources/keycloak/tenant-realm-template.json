@@ -486,7 +486,8 @@
       ],
       "attributes": {
         "pkce.code.challenge.method": "S256",
-        "post.logout.redirect.uris": "{{PORTAL_BASE_URL}}/?logged_out=1##{{PORTAL_BASE_URL}}/"
+        "post.logout.redirect.uris": "{{PORTAL_BASE_URL}}/?logged_out=1##{{PORTAL_BASE_URL}}/",
+        "default.acr.values": "urn:qts:loa:1"
       },
       "defaultClientScopes": ["basic", "profile", "email", "acr"],
       "optionalClientScopes": [],

@@ -93,11 +93,14 @@ def acquire_master_token(kc_base: str, username: str, password: str) -> str:
 
 def find_execution(kc: KeycloakClient, realm: str, flow_alias: str, *, provider_id: str | None = None, display_name: str | None = None) -> dict[str, Any]:
     execs = kc.get(f"/admin/realms/{realm}/authentication/flows/{urllib.parse.quote(flow_alias)}/executions")
-    for ex in execs:
-        if provider_id and ex.get("providerId") == provider_id:
-            return ex
-        if display_name and ex.get("displayName") == display_name:
-            return ex
+    # Prefer direct children of flow_alias (level == 0) so nested subflows with the same provider_id are never shadowed
+    direct = [ex for ex in execs if ex.get("level", 0) == 0]
+    for pool in (direct, execs):
+        for ex in pool:
+            if provider_id and ex.get("providerId") == provider_id:
+                return ex
+            if display_name and ex.get("displayName") == display_name:
+                return ex
     raise RuntimeError(f"Execution not found in {realm}/{flow_alias}: provider={provider_id}, displayName={display_name}")
 
 
@@ -594,12 +597,27 @@ def main() -> int:
             kc.put(f"/admin/realms/{realm}", rep)
 
             # Platform realm admins ALWAYS authenticate at minimum LoA 2 (urn:qts:loa:2)
+            # Tenant realm clients default to LoA 1 (urn:qts:loa:1) unless explicitly overridden,
+            # so password-only stays LoA 1 and Step-Up MFA explicitly elevates to LoA 2.
             if realm == "platform" and ap_client is not None:
                 updated_ap = json.loads(json.dumps(ap_client))
                 c_attrs = dict(updated_ap.get("attributes") or {})
                 c_attrs["default.acr.values"] = "urn:qts:loa:2"
                 updated_ap["attributes"] = c_attrs
                 kc.put(f"/admin/realms/{realm}/clients/{ap_client['id']}", updated_ap)
+            elif realm != "platform":
+                for cl in kc.get(f"/admin/realms/{realm}/clients"):
+                    if cl.get("protocol") != "openid-connect":
+                        continue
+                    cid = cl.get("clientId") or ""
+                    if cid in ("account", "account-console", "admin-cli", "broker", "realm-management", "security-admin-console"):
+                        continue
+                    c_attrs = dict(cl.get("attributes") or {})
+                    if not c_attrs.get("default.acr.values"):
+                        updated_cl = json.loads(json.dumps(cl))
+                        c_attrs["default.acr.values"] = "urn:qts:loa:1"
+                        updated_cl["attributes"] = c_attrs
+                        kc.put(f"/admin/realms/{realm}/clients/{cl['id']}", updated_cl)
 
         report["realms"].append(
             {
