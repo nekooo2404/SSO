@@ -71,6 +71,11 @@ export function GovernancePage({ locale, currentUser }: GovernancePageProps) {
   const [ownerEmail, setOwnerEmail] = useState("");
   const [ownerFirstName, setOwnerFirstName] = useState("");
   const [ownerLastName, setOwnerLastName] = useState("");
+  const [ownerTempPassword, setOwnerTempPassword] = useState("");
+
+  // In-memory map of temporary passwords just created in this admin tab (keyed by lowercased email).
+  // Automatically hidden once the account's tempPasswordPending becomes false after first sign-in.
+  const [sessionTempPasswords, setSessionTempPasswords] = useState<Record<string, string>>({});
 
   // Global Admin: Configure Product Entitlement modal
   const [configProduct, setConfigProduct] = useState<ProductCatalogResponse | null>(null);
@@ -88,6 +93,7 @@ export function GovernancePage({ locale, currentUser }: GovernancePageProps) {
   const [empEmail, setEmpEmail] = useState("");
   const [empFirstName, setEmpFirstName] = useState("");
   const [empLastName, setEmpLastName] = useState("");
+  const [empTempPassword, setEmpTempPassword] = useState("");
 
   // Core HRM: Manage Employee App Grants modal
   const [grantEmployee, setGrantEmployee] = useState<EmployeeGovernanceView | null>(null);
@@ -246,25 +252,64 @@ export function GovernancePage({ locale, currentUser }: GovernancePageProps) {
     }
   }
 
+  function generateTempPassword(): string {
+    const upper = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+    const lower = "abcdefghijkmnopqrstuvwxyz";
+    const digits = "23456789";
+    const symbols = "@#$%^&*!";
+    const all = upper + lower + digits + symbols;
+    const pick = (chars: string, seed: number) => chars[seed % chars.length];
+    const buf = new Uint32Array(14);
+    if (typeof crypto !== "undefined" && crypto.getRandomValues) {
+      crypto.getRandomValues(buf);
+    } else {
+      for (let i = 0; i < buf.length; i++) buf[i] = Math.floor(Math.random() * 100000);
+    }
+    const chars = [
+      pick(upper, buf[0]),
+      pick(lower, buf[1]),
+      pick(digits, buf[2]),
+      pick(symbols, buf[3]),
+      ...Array.from(buf.slice(4), (v) => pick(all, v))
+    ];
+    return chars.join("");
+  }
+
   async function handleProvisionOwner(e: FormEvent) {
     e.preventDefault();
     if (!selectedTenantId) return;
     setBusy(true);
     setError(null);
     setNotice(null);
+    const trimmedEmail = ownerEmail.trim();
+    const trimmedTempPwd = ownerTempPassword.trim();
     try {
       const updated = await apiClient.provisionCompanyOwner(selectedTenantId, {
         employeeCode: ownerCode.trim(),
-        email: ownerEmail.trim(),
+        email: trimmedEmail,
         firstName: ownerFirstName.trim(),
-        lastName: ownerLastName.trim()
+        lastName: ownerLastName.trim(),
+        temporaryPassword: trimmedTempPwd || undefined
       });
       setOverview(updated);
+      if (trimmedTempPwd) {
+        setSessionTempPasswords((prev) => ({
+          ...prev,
+          [trimmedEmail.toLowerCase()]: trimmedTempPwd
+        }));
+      }
       setOwnerModalOpen(false);
       setOwnerEmail("");
       setOwnerFirstName("");
       setOwnerLastName("");
-      setNotice(m.governance.ownerProvisionedSuccess);
+      setOwnerTempPassword("");
+      setNotice(
+        trimmedTempPwd
+          ? locale === "vi"
+            ? `${m.governance.ownerProvisionedSuccess} Mật khẩu tạm: ${trimmedTempPwd} (sẽ tự ẩn sau khi tài khoản đăng nhập lần đầu).`
+            : `${m.governance.ownerProvisionedSuccess} Temporary password: ${trimmedTempPwd} (hides after first login).`
+          : m.governance.ownerProvisionedSuccess
+      );
     } catch (err) {
       if (!(err instanceof StepUpRequiredError)) {
         setError(err instanceof ApiError ? err.message : String(err));
@@ -316,20 +361,36 @@ export function GovernancePage({ locale, currentUser }: GovernancePageProps) {
     setBusy(true);
     setError(null);
     setNotice(null);
+    const trimmedEmail = empEmail.trim();
+    const trimmedTempPwd = empTempPassword.trim();
     try {
       await apiClient.createCoreHrmEmployee(selectedTenantId, {
         employeeCode: empCode.trim(),
-        email: empEmail.trim(),
+        email: trimmedEmail,
         firstName: empFirstName.trim(),
-        lastName: empLastName.trim()
+        lastName: empLastName.trim(),
+        temporaryPassword: trimmedTempPwd || undefined
       });
+      if (trimmedTempPwd) {
+        setSessionTempPasswords((prev) => ({
+          ...prev,
+          [trimmedEmail.toLowerCase()]: trimmedTempPwd
+        }));
+      }
       setAddEmpOpen(false);
       setEmpCode("");
       setEmpEmail("");
       setEmpFirstName("");
       setEmpLastName("");
+      setEmpTempPassword("");
       await reloadOverview(selectedTenantId);
-      setNotice(m.governance.employeeCreatedSuccess);
+      setNotice(
+        trimmedTempPwd
+          ? locale === "vi"
+            ? `${m.governance.employeeCreatedSuccess} Mật khẩu tạm: ${trimmedTempPwd} (sẽ tự ẩn sau khi tài khoản đăng nhập lần đầu).`
+            : `${m.governance.employeeCreatedSuccess} Temporary password: ${trimmedTempPwd} (hides after first login).`
+          : m.governance.employeeCreatedSuccess
+      );
     } catch (err) {
       if (!(err instanceof StepUpRequiredError)) {
         setError(err instanceof ApiError ? err.message : String(err));
@@ -813,6 +874,23 @@ export function GovernancePage({ locale, currentUser }: GovernancePageProps) {
                         {overview.companyOwner.employeeCode}
                       </div>
                     )}
+                    {overview.companyOwner.tempPasswordPending && (
+                      <div
+                        data-testid="owner-temp-password-line"
+                        className="mt-1.5 rounded-md border border-[var(--sem-amber-border)] bg-[var(--sem-amber-bg)] px-2 py-1 text-[11px] text-[var(--sem-amber-text)]"
+                      >
+                        {(() => {
+                          const tmpPwd = sessionTempPasswords[overview.companyOwner.email.toLowerCase()];
+                          return tmpPwd
+                            ? locale === "vi"
+                              ? `Mật khẩu tạm: ${tmpPwd} (tự ẩn sau khi đăng nhập)`
+                              : `Temp password: ${tmpPwd} (clears after sign-in)`
+                            : locale === "vi"
+                              ? "Mật khẩu tạm: đang chờ đăng nhập lần đầu"
+                              : "Temp password: awaiting first sign-in";
+                        })()}
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <p className="mt-2 mb-0 text-xs text-[var(--text-secondary)]">
@@ -994,6 +1072,20 @@ export function GovernancePage({ locale, currentUser }: GovernancePageProps) {
                           <div className="truncate text-xs text-[var(--text-secondary)]">
                             {emp.email}
                           </div>
+                          {emp.tempPasswordPending && (
+                            <div
+                              data-testid={`mobile-temp-password-${emp.employeeCode}`}
+                              className="mt-1 inline-block rounded border border-[var(--sem-amber-border)] bg-[var(--sem-amber-bg)] px-2 py-0.5 text-[11px] text-[var(--sem-amber-text)]"
+                            >
+                              {sessionTempPasswords[emp.email.toLowerCase()]
+                                ? locale === "vi"
+                                  ? `Mật khẩu tạm: ${sessionTempPasswords[emp.email.toLowerCase()]}`
+                                  : `Temp password: ${sessionTempPasswords[emp.email.toLowerCase()]}`
+                                : locale === "vi"
+                                  ? "Mật khẩu tạm (chờ đăng nhập)"
+                                  : "Temp password (pending sign-in)"}
+                            </div>
+                          )}
                         </div>
                         <span className="shrink-0 font-mono text-xs text-[var(--text-muted)]">
                           {emp.employeeCode}
@@ -1090,6 +1182,20 @@ export function GovernancePage({ locale, currentUser }: GovernancePageProps) {
                                 Admin: {code}
                               </span>
                             ))}
+                            {emp.tempPasswordPending && (
+                              <span
+                                data-testid={`temp-password-line-${emp.employeeCode}`}
+                                className="wm-pill wm-pill-amber text-[11px]"
+                              >
+                                {sessionTempPasswords[emp.email.toLowerCase()]
+                                  ? locale === "vi"
+                                    ? `Mật khẩu tạm: ${sessionTempPasswords[emp.email.toLowerCase()]}`
+                                    : `Temp password: ${sessionTempPasswords[emp.email.toLowerCase()]}`
+                                  : locale === "vi"
+                                    ? "Mật khẩu tạm (chờ đăng nhập)"
+                                    : "Temp password (pending sign-in)"}
+                              </span>
+                            )}
                           </div>
                         </td>
                         <td className="text-xs text-[var(--text-secondary)]">{emp.email}</td>
@@ -1198,6 +1304,40 @@ export function GovernancePage({ locale, currentUser }: GovernancePageProps) {
                 className="wm-input h-10 w-full px-3 text-sm"
               />
             </div>
+          </div>
+          <div>
+            <div className="mb-1 flex items-center justify-between gap-2">
+              <label htmlFor="owner-temp-password" className="block text-xs font-medium text-[var(--text-primary)]">
+                {locale === "vi" ? "Mật khẩu tạm (tùy chọn)" : "Temporary password (optional)"}
+              </label>
+              <button
+                type="button"
+                data-testid="generate-owner-temp-password-btn"
+                onClick={() => setOwnerTempPassword(generateTempPassword())}
+                className="border-0 bg-transparent p-0 text-xs font-medium text-[var(--accent-primary)] hover:underline cursor-pointer"
+              >
+                {locale === "vi" ? "Tạo tự động" : "Auto-generate"}
+              </button>
+            </div>
+            <input
+              id="owner-temp-password"
+              data-testid="owner-temp-password-input"
+              type="text"
+              autoComplete="new-password"
+              value={ownerTempPassword}
+              onChange={(e) => setOwnerTempPassword(e.target.value)}
+              placeholder={
+                locale === "vi"
+                  ? "Để trống để gửi email kích hoạt (tối thiểu 12 ký tự nếu nhập)"
+                  : "Leave blank to email activation link (min 12 chars if set)"
+              }
+              className="wm-input h-10 w-full px-3 text-sm font-mono"
+            />
+            <p className="mt-1 mb-0 text-[11px] text-[var(--text-muted)]">
+              {locale === "vi"
+                ? "Gồm chữ hoa, chữ thường, số và ký tự đặc biệt. Dòng mật khẩu tạm sẽ tự ẩn sau khi tài khoản đăng nhập."
+                : "Include upper, lower, digit, and symbol. Automatically clears after the user signs in."}
+            </p>
           </div>
           <div className="flex justify-end gap-2 pt-2">
             <button
@@ -1432,6 +1572,40 @@ export function GovernancePage({ locale, currentUser }: GovernancePageProps) {
                 className="wm-input h-10 w-full px-3 text-sm"
               />
             </div>
+          </div>
+          <div>
+            <div className="mb-1 flex items-center justify-between gap-2">
+              <label htmlFor="emp-temp-password" className="block text-xs font-medium text-[var(--text-primary)]">
+                {locale === "vi" ? "Mật khẩu tạm (tùy chọn)" : "Temporary password (optional)"}
+              </label>
+              <button
+                type="button"
+                data-testid="generate-emp-temp-password-btn"
+                onClick={() => setEmpTempPassword(generateTempPassword())}
+                className="border-0 bg-transparent p-0 text-xs font-medium text-[var(--accent-primary)] hover:underline cursor-pointer"
+              >
+                {locale === "vi" ? "Tạo tự động" : "Auto-generate"}
+              </button>
+            </div>
+            <input
+              id="emp-temp-password"
+              data-testid="emp-temp-password-input"
+              type="text"
+              autoComplete="new-password"
+              value={empTempPassword}
+              onChange={(e) => setEmpTempPassword(e.target.value)}
+              placeholder={
+                locale === "vi"
+                  ? "Để trống để gửi email kích hoạt (tối thiểu 12 ký tự nếu nhập)"
+                  : "Leave blank to email activation link (min 12 chars if set)"
+              }
+              className="wm-input h-10 w-full px-3 text-sm font-mono"
+            />
+            <p className="mt-1 mb-0 text-[11px] text-[var(--text-muted)]">
+              {locale === "vi"
+                ? "Gồm chữ hoa, chữ thường, số và ký tự đặc biệt. Dòng mật khẩu tạm sẽ tự ẩn sau khi tài khoản đăng nhập."
+                : "Include upper, lower, digit, and symbol. Automatically clears after the user signs in."}
+            </p>
           </div>
           <div className="flex justify-end gap-2 pt-2">
             <button

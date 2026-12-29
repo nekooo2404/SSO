@@ -211,7 +211,8 @@ public class TenantEntitlementService {
                         IdentitySource.LOCAL,
                         true,
                         "COMPANY_OWNER_PROVISION",
-                        "company_owner_provisioned"
+                        "company_owner_provisioned",
+                        req.temporaryPassword()
                 )
         ));
 
@@ -486,7 +487,8 @@ public class TenantEntitlementService {
                 IdentitySource.LOCAL,
                 false,
                 "CORE_HRM_EMPLOYEE_CREATE",
-                "core_hrm_employee_created"
+                "core_hrm_employee_created",
+                req.temporaryPassword()
         ));
 
         if (req.initialGrants() != null) {
@@ -771,7 +773,8 @@ public class TenantEntitlementService {
                     id.getStatus(),
                     isOwner,
                     adminOf,
-                    new ArrayList<>(grantViewByProduct.values())
+                    new ArrayList<>(grantViewByProduct.values()),
+                    id.isTempPasswordPending()
             ));
         }
 
@@ -1234,7 +1237,8 @@ public class TenantEntitlementService {
                 chosen.getSubject(),
                 chosen.getEmail(),
                 matched != null ? matched.getFullName() : chosen.getEmail(),
-                chosen.isCompanyOwner()
+                chosen.isCompanyOwner(),
+                matched != null && matched.isTempPasswordPending()
         );
     }
 

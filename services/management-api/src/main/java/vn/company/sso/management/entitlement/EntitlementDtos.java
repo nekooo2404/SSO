@@ -55,8 +55,21 @@ public final class EntitlementDtos {
             String subject,
             String email,
             String fullName,
-            boolean primaryOwner
+            boolean primaryOwner,
+            boolean tempPasswordPending
     ) {
+        public CompanyOwnerSummary(
+                UUID bindingId,
+                UUID identityId,
+                String employeeCode,
+                String issuer,
+                String subject,
+                String email,
+                String fullName,
+                boolean primaryOwner
+        ) {
+            this(bindingId, identityId, employeeCode, issuer, subject, email, fullName, primaryOwner, false);
+        }
     }
 
     public record AppAdminAssignment(
@@ -106,8 +119,23 @@ public final class EntitlementDtos {
             IdentityStatus status,
             boolean companyOwner,
             List<String> adminOfProducts,
-            List<UserEffectiveGrantView> grants
+            List<UserEffectiveGrantView> grants,
+            boolean tempPasswordPending
     ) {
+        public EmployeeGovernanceView(
+                UUID identityId,
+                String employeeCode,
+                String issuer,
+                String subject,
+                String email,
+                String fullName,
+                IdentityStatus status,
+                boolean companyOwner,
+                List<String> adminOfProducts,
+                List<UserEffectiveGrantView> grants
+        ) {
+            this(identityId, employeeCode, issuer, subject, email, fullName, status, companyOwner, adminOfProducts, grants, false);
+        }
     }
 
     public record CommercialProfileSummary(
@@ -190,8 +218,18 @@ public final class EntitlementDtos {
             @NotBlank @Email String email,
             @NotBlank String firstName,
             @NotBlank String lastName,
-            List<UpsertTenantEntitlementRequest> initialEntitlements
+            List<UpsertTenantEntitlementRequest> initialEntitlements,
+            String temporaryPassword
     ) {
+        public ProvisionCompanyOwnerRequest(
+                String employeeCode,
+                String email,
+                String firstName,
+                String lastName,
+                List<UpsertTenantEntitlementRequest> initialEntitlements
+        ) {
+            this(employeeCode, email, firstName, lastName, initialEntitlements, null);
+        }
     }
 
     public record UpsertTenantEntitlementRequest(
@@ -212,8 +250,18 @@ public final class EntitlementDtos {
             @NotBlank @Email String email,
             @NotBlank String firstName,
             @NotBlank String lastName,
-            List<UpsertUserGrantRequest> initialGrants
+            List<UpsertUserGrantRequest> initialGrants,
+            String temporaryPassword
     ) {
+        public CreateCoreHrmEmployeeRequest(
+                String employeeCode,
+                String email,
+                String firstName,
+                String lastName,
+                List<UpsertUserGrantRequest> initialGrants
+        ) {
+            this(employeeCode, email, firstName, lastName, initialGrants, null);
+        }
     }
 
     public record UpdateCoreHrmEmployeeRequest(

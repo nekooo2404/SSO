@@ -44,6 +44,9 @@ public interface KeycloakAdminGateway {
 
     void sendExecuteActionsEmail(String realmSlug, String userId, List<String> actions);
 
+    default void setTemporaryPassword(String realmSlug, String userId, String temporaryPassword) {
+    }
+
     void deleteUser(String realmSlug, String userId);
 
     boolean clientExists(String realmSlug, String clientId);

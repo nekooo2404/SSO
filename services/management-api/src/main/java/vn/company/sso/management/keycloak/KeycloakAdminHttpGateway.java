@@ -520,6 +520,25 @@ public class KeycloakAdminHttpGateway implements KeycloakAdminGateway {
     }
 
     @Override
+    public void setTemporaryPassword(String realmSlug, String userId, String temporaryPassword) {
+        if (!StringUtils.hasText(temporaryPassword)) {
+            return;
+        }
+        Map<String, Object> body = Map.of(
+                "type", "password",
+                "value", temporaryPassword,
+                "temporary", true
+        );
+        executeVoidWithClassification("setTemporaryPassword(" + realmSlug + "," + userId + ")", () -> restClient.put()
+                .uri("/admin/realms/{realm}/users/{userId}/reset-password", realmSlug, userId)
+                .header(HttpHeaders.AUTHORIZATION, bearerToken())
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(body)
+                .retrieve()
+                .toBodilessEntity());
+    }
+
+    @Override
     public void deleteUser(String realmSlug, String userId) {
         executeVoidWithClassification("deleteUser(" + realmSlug + "," + userId + ")", () -> {
             try {

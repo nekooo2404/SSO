@@ -567,6 +567,7 @@ export interface CompanyOwnerSummary {
   email: string;
   fullName: string;
   primaryOwner: boolean;
+  tempPasswordPending?: boolean;
 }
 
 export interface AppAdminAssignment {
@@ -614,6 +615,7 @@ export interface EmployeeGovernanceView {
   companyOwner: boolean;
   adminOfProducts: string[];
   grants: UserEffectiveGrantView[];
+  tempPasswordPending?: boolean;
 }
 
 export interface CommercialProfileSummary {
@@ -684,6 +686,7 @@ export interface ProvisionCompanyOwnerRequest {
   firstName: string;
   lastName: string;
   initialEntitlements?: UpsertTenantEntitlementRequest[];
+  temporaryPassword?: string;
 }
 
 export interface CreateCoreHrmEmployeeRequest {
@@ -692,6 +695,7 @@ export interface CreateCoreHrmEmployeeRequest {
   firstName: string;
   lastName: string;
   initialGrants?: UpsertUserGrantRequest[];
+  temporaryPassword?: string;
 }
 
 export interface UpsertUserGrantRequest {

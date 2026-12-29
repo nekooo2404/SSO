@@ -125,22 +125,36 @@ public class IdentityLifecycle {
         );
 
         String correlationId = CorrelationIdFilter.currentCorrelationId();
-        try {
-            keycloakAdminGateway.sendExecuteActionsEmail(
-                    tenant.getSlug(),
-                    subject,
-                    HrmSyncService.ONBOARDING_REQUIRED_ACTIONS
-            );
-        } catch (RuntimeException ex) {
-            log.warn("Failed to send onboarding email for tenant={} employeeCode={} sub={}: {}",
-                    tenant.getSlug(), employeeCode, subject, ex.getMessage());
-            recordAudit(correlationId, cmd.actor(), tenant.getId(), cmd.auditAction() + "_EMAIL", subject, "WARNING",
-                    Map.of(
-                            "employeeCode", employeeCode,
-                            "subject", subject,
-                            "warning", "execute_actions_email_failed",
-                            "error", ex.getMessage() != null ? ex.getMessage() : ex.getClass().getSimpleName()
-                    ));
+        boolean hasTempPassword = StringUtils.hasText(cmd.temporaryPassword());
+        if (hasTempPassword) {
+            try {
+                keycloakAdminGateway.setTemporaryPassword(tenant.getSlug(), subject, cmd.temporaryPassword().trim());
+            } catch (RuntimeException ex) {
+                try {
+                    keycloakAdminGateway.deleteUser(tenant.getSlug(), subject);
+                } catch (RuntimeException cleanupEx) {
+                    log.warn("Failed to rollback Keycloak user after setTemporaryPassword failure: {}", cleanupEx.getMessage());
+                }
+                throw ex;
+            }
+        } else {
+            try {
+                keycloakAdminGateway.sendExecuteActionsEmail(
+                        tenant.getSlug(),
+                        subject,
+                        HrmSyncService.ONBOARDING_REQUIRED_ACTIONS
+                );
+            } catch (RuntimeException ex) {
+                log.warn("Failed to send onboarding email for tenant={} employeeCode={} sub={}: {}",
+                        tenant.getSlug(), employeeCode, subject, ex.getMessage());
+                recordAudit(correlationId, cmd.actor(), tenant.getId(), cmd.auditAction() + "_EMAIL", subject, "WARNING",
+                        Map.of(
+                                "employeeCode", employeeCode,
+                                "subject", subject,
+                                "warning", "execute_actions_email_failed",
+                                "error", ex.getMessage() != null ? ex.getMessage() : ex.getClass().getSimpleName()
+                        ));
+            }
         }
 
         IdentityRecordEntity saved;
@@ -162,6 +176,7 @@ public class IdentityLifecycle {
                         now,
                         now
                 );
+                created.setTempPasswordPending(hasTempPassword);
                 created = identityRecordRepository.saveAndFlush(created);
 
                 Map<String, Object> payload = new LinkedHashMap<>();
@@ -369,8 +384,23 @@ public class IdentityLifecycle {
             IdentitySource identitySource,
             boolean companyOwner,
             String auditAction,
-            String outboxReason
+            String outboxReason,
+            String temporaryPassword
     ) {
+        public ProvisionCmd(
+                AdminPrincipal actor,
+                TenantEntity tenant,
+                String employeeCode,
+                String email,
+                String firstName,
+                String lastName,
+                IdentitySource identitySource,
+                boolean companyOwner,
+                String auditAction,
+                String outboxReason
+        ) {
+            this(actor, tenant, employeeCode, email, firstName, lastName, identitySource, companyOwner, auditAction, outboxReason, null);
+        }
     }
 
     public record UpdateProfileCmd(

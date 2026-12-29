@@ -101,7 +101,7 @@ public class SessionContextService {
         );
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public SessionContextResponse resolveSession(Authentication authentication) {
         if (authentication == null) {
             throw new ForbiddenException("Missing authentication principal");
@@ -112,6 +112,15 @@ public class SessionContextService {
             adminPrincipalResolver.resolve(authentication);
             throw new ForbiddenException("Principal missing issuer or subject claim");
         }
+
+        // Automatically clear the temporary-password pending flag once the user logs in successfully
+        identityRecordRepository.findByIssuerAndSubject(claims.issuer(), claims.subject())
+                .filter(IdentityRecordEntity::isTempPasswordPending)
+                .ifPresent(id -> {
+                    id.setTempPasswordPending(false);
+                    id.setUpdatedAt(Instant.now());
+                    identityRecordRepository.save(id);
+                });
 
         Optional<AdminBindingEntity> bindingOpt =
                 adminBindingRepository.findByIssuerAndSubjectAndActiveTrue(claims.issuer(), claims.subject());

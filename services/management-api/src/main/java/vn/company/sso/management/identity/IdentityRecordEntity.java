@@ -51,6 +51,9 @@ public class IdentityRecordEntity {
     @Column(name = "legal_hold", nullable = false)
     private boolean legalHold;
 
+    @Column(name = "temp_password_pending", nullable = false)
+    private boolean tempPasswordPending;
+
     @Version
     @Column(name = "version", nullable = false)
     private Long version;
@@ -160,6 +163,14 @@ public class IdentityRecordEntity {
 
     public void setLegalHold(boolean legalHold) {
         this.legalHold = legalHold;
+    }
+
+    public boolean isTempPasswordPending() {
+        return tempPasswordPending;
+    }
+
+    public void setTempPasswordPending(boolean tempPasswordPending) {
+        this.tempPasswordPending = tempPasswordPending;
     }
 
     public Long getVersion() {
