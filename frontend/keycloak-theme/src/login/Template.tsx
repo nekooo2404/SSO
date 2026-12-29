@@ -127,7 +127,21 @@ export function Template({
   useEffect(() => {
     if (typeof document !== "undefined") {
       document.documentElement.lang = lang;
-      document.documentElement.dataset.theme = theme;
+      if (document.documentElement.dataset.theme && document.documentElement.dataset.theme !== theme) {
+        document.documentElement.classList.add("theme-switching");
+        document.documentElement.dataset.theme = theme;
+        if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
+          window.requestAnimationFrame(() => {
+            window.requestAnimationFrame(() => {
+              document.documentElement.classList.remove("theme-switching");
+            });
+          });
+        } else {
+          document.documentElement.classList.remove("theme-switching");
+        }
+      } else {
+        document.documentElement.dataset.theme = theme;
+      }
       const accent = tenantBranding?.primaryColor;
       if (accent && hexContrastOnWhite(accent) >= 4.5 && theme === "light") {
         document.documentElement.style.setProperty("--accent-primary", accent);

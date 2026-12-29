@@ -653,30 +653,18 @@ export function App() {
                       htmlFor="login-company-id"
                       className="block text-sm font-medium text-[var(--text-primary)]"
                     >
-                      {isVi ? "Nhập email công việc hoặc mã đơn vị" : "Work email or Unit ID"}
+                      {isVi ? "Email công việc hoặc mã đơn vị" : "Work email or Unit ID"}
                     </label>
-                    <div className="flex items-center gap-3">
-                      {hasInput && (
-                        <button
-                          type="button"
-                          data-testid="clear-company-id-btn"
-                          onClick={handleClearInputOnly}
-                          className="border-0 bg-transparent p-0 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--accent-primary)] cursor-pointer"
-                        >
-                          {isVi ? "Xóa nội dung" : "Clear input"}
-                        </button>
-                      )}
-                      {rememberedSlug && (
-                        <button
-                          type="button"
-                          data-testid="forget-company-id-btn"
-                          onClick={handleForgetRememberedUnit}
-                          className="border-0 bg-transparent p-0 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--sem-red-text)] cursor-pointer"
-                        >
-                          {isVi ? "Quên đơn vị này" : "Forget unit"}
-                        </button>
-                      )}
-                    </div>
+                    {hasInput && (
+                      <button
+                        type="button"
+                        data-testid="clear-company-id-btn"
+                        onClick={handleClearInputOnly}
+                        className="shrink-0 whitespace-nowrap border-0 bg-transparent p-0 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--accent-primary)] cursor-pointer"
+                      >
+                        {isVi ? "Xóa nội dung" : "Clear input"}
+                      </button>
+                    )}
                   </div>
                   <input
                     id="login-company-id"
@@ -705,12 +693,26 @@ export function App() {
                       {discoveryNotice}
                     </p>
                   )}
-                  {isRememberedActive && !discoveryNotice && (
-                    <p className="mt-2 mb-0 text-xs leading-relaxed text-[var(--text-muted)]">
-                      {isVi
-                        ? `Đang dùng mã đơn vị đã nhớ (${verifiedUnitName ?? rememberedSlug}).`
-                        : `Using remembered unit (${verifiedUnitName ?? rememberedSlug}).`}
-                    </p>
+                  {rememberedSlug && !discoveryNotice && (
+                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs leading-relaxed text-[var(--text-muted)]">
+                      <span>
+                        {isRememberedActive
+                          ? isVi
+                            ? `Đang dùng đơn vị đã nhớ (${verifiedUnitName ?? rememberedSlug}).`
+                            : `Using remembered unit (${verifiedUnitName ?? rememberedSlug}).`
+                          : isVi
+                            ? `Đơn vị đã nhớ: ${verifiedUnitName ?? rememberedSlug}`
+                            : `Remembered unit: ${verifiedUnitName ?? rememberedSlug}`}
+                      </span>
+                      <button
+                        type="button"
+                        data-testid="forget-company-id-btn"
+                        onClick={handleForgetRememberedUnit}
+                        className="shrink-0 whitespace-nowrap border-0 bg-transparent p-0 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--sem-red-text)] cursor-pointer"
+                      >
+                        {isVi ? "Quên đơn vị này" : "Forget unit"}
+                      </button>
+                    </div>
                   )}
                 </div>
 

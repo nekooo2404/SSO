@@ -5,12 +5,15 @@
   color-scheme: light;
   --surface-canvas: #f5f7fa;
   --surface-card: #ffffff;
+  --surface-control: #ffffff;
+  --surface-control-hover: #f1f5f9;
   --surface-inset: #f0f4f9;
   --surface-hover: #e8eef6;
   --border-subtle: #e2e8f0;
   --border-strong: #cbd5e1;
 
   --text-primary: #0f172a;
+  --text-control: #0f172a;
   --text-body: #334155;
   --text-secondary: #475569;
   --text-muted: #64748b;
@@ -41,12 +44,15 @@
   color-scheme: dark;
   --surface-canvas: #0b111c;
   --surface-card: #131c2b;
+  --surface-control: #1e293b;
+  --surface-control-hover: #273549;
   --surface-inset: #192437;
   --surface-hover: #1e2c42;
   --border-subtle: #1f2e45;
   --border-strong: #314563;
 
   --text-primary: #f1f5f9;
+  --text-control: #e2e8f0;
   --text-body: #cbd5e1;
   --text-secondary: #94a3b8;
   --text-muted: #7b8ca3;
@@ -202,6 +208,13 @@ h2 {
   cursor: not-allowed;
 }
 
+/* Suppress transitions for 1 frame while switching theme to prevent white-on-white flashes */
+.theme-switching *,
+.theme-switching *::before,
+.theme-switching *::after {
+  transition: none !important;
+}
+
 .sso-btn-secondary {
   display: inline-flex;
   align-items: center;
@@ -209,20 +222,21 @@ h2 {
   gap: 0.45rem;
   border-radius: 8px;
   border: 1px solid var(--border-strong);
-  background-color: var(--surface-card);
+  background-color: var(--surface-control);
   padding: 0.5rem 0.875rem;
   font-size: 0.8125rem;
   font-weight: 500;
-  color: var(--text-primary);
+  color: var(--text-control);
   cursor: pointer;
   text-decoration: none;
   transition: background-color 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 150ms cubic-bezier(0.22, 1, 0.36, 1),
     border-color 150ms cubic-bezier(0.22, 1, 0.36, 1),
     transform 120ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .sso-btn-secondary:hover:not(:disabled) {
-  background-color: var(--surface-hover);
+  background-color: var(--surface-control-hover);
   border-color: var(--text-muted);
 }
 
