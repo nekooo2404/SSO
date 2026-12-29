@@ -291,7 +291,7 @@ def ensure_loa_browser_flow(
         find_execution(kc, realm, enrolled_alias, provider_id="conditional-user-configured"),
         "REQUIRED",
     )
-    for prov in ("auth-otp-form", "webauthn-authenticator"):
+    for prov in ("auth-otp-form", "webauthn-authenticator", "webauthn-authenticator-passwordless"):
         kc.post(
             f"/admin/realms/{realm}/authentication/flows/{enrolled_alias}/executions/execution",
             {"provider": prov},
@@ -328,6 +328,112 @@ def ensure_loa_browser_flow(
         "REQUIRED",
     )
 
+    # 7. Direct Passwordless Passkey Sign-In (ALTERNATIVE sibling -> Windows Hello / macOS Touch ID grants LoA 2)
+    passkey_alias = f"{LOA_FLOW_ALIAS}-passkey"
+    kc.post(
+        f"/admin/realms/{realm}/authentication/flows/{LOA_FLOW_ALIAS}/executions/flow",
+        {
+            "alias": passkey_alias,
+            "type": "basic-flow",
+            "provider": "registration-page-form",
+            "description": "Direct Passwordless Passkey Sign-In (Windows Hello / macOS Touch ID -> LoA 2)",
+        },
+    )
+    set_execution_requirement(
+        kc, realm, LOA_FLOW_ALIAS,
+        find_execution(kc, realm, LOA_FLOW_ALIAS, display_name=passkey_alias),
+        "ALTERNATIVE",
+    )
+    kc.post(
+        f"/admin/realms/{realm}/authentication/flows/{passkey_alias}/executions/execution",
+        {"provider": "conditional-level-of-authentication"},
+    )
+    pk_loa_cond = find_execution(kc, realm, passkey_alias, provider_id="conditional-level-of-authentication")
+    set_execution_requirement(kc, realm, passkey_alias, pk_loa_cond, "REQUIRED")
+    kc.post(
+        f"/admin/realms/{realm}/authentication/executions/{pk_loa_cond['id']}/config",
+        {
+            "alias": f"{realm}-passkey-loa2-config",
+            "config": {"loa-condition-level": "2", "loa-max-age": str(loa2_max_age)},
+        },
+    )
+    kc.post(
+        f"/admin/realms/{realm}/authentication/flows/{passkey_alias}/executions/execution",
+        {"provider": "webauthn-authenticator-passwordless"},
+    )
+    set_execution_requirement(
+        kc, realm, passkey_alias,
+        find_execution(kc, realm, passkey_alias, provider_id="webauthn-authenticator-passwordless"),
+        "REQUIRED",
+    )
+
+
+WEBAUTHN_POLICY_KEYS = (
+    "webAuthnPolicyRpEntityName",
+    "webAuthnPolicyRpId",
+    "webAuthnPolicySignatureAlgorithms",
+    "webAuthnPolicyAttestationConveyancePreference",
+    "webAuthnPolicyAuthenticatorAttachment",
+    "webAuthnPolicyRequireResidentKey",
+    "webAuthnPolicyUserVerificationRequirement",
+    "webAuthnPolicyCreateTimeout",
+    "webAuthnPolicyAvoidSameAuthenticatorRegister",
+    "webAuthnPolicyPasswordlessRpEntityName",
+    "webAuthnPolicyPasswordlessRpId",
+    "webAuthnPolicyPasswordlessSignatureAlgorithms",
+    "webAuthnPolicyPasswordlessAttestationConveyancePreference",
+    "webAuthnPolicyPasswordlessAuthenticatorAttachment",
+    "webAuthnPolicyPasswordlessRequireResidentKey",
+    "webAuthnPolicyPasswordlessUserVerificationRequirement",
+    "webAuthnPolicyPasswordlessCreateTimeout",
+    "webAuthnPolicyPasswordlessAvoidSameAuthenticatorRegister",
+)
+
+
+def apply_passkey_policy(rep: dict[str, Any], rp_id: str | None, rp_name: str) -> None:
+    effective_rp_id = rp_id or rep.get("webAuthnPolicyRpId") or rep.get("webAuthnPolicyPasswordlessRpId") or ""
+    policy = {
+        "webAuthnPolicyRpEntityName": rp_name,
+        "webAuthnPolicyRpId": effective_rp_id,
+        "webAuthnPolicySignatureAlgorithms": ["ES256", "RS256"],
+        "webAuthnPolicyAttestationConveyancePreference": "none",
+        "webAuthnPolicyAuthenticatorAttachment": "not specified",
+        "webAuthnPolicyRequireResidentKey": "Yes",
+        "webAuthnPolicyUserVerificationRequirement": "required",
+        "webAuthnPolicyCreateTimeout": 120,
+        "webAuthnPolicyAvoidSameAuthenticatorRegister": False,
+        "webAuthnPolicyPasswordlessRpEntityName": rp_name,
+        "webAuthnPolicyPasswordlessRpId": effective_rp_id,
+        "webAuthnPolicyPasswordlessSignatureAlgorithms": ["ES256", "RS256"],
+        "webAuthnPolicyPasswordlessAttestationConveyancePreference": "none",
+        "webAuthnPolicyPasswordlessAuthenticatorAttachment": "not specified",
+        "webAuthnPolicyPasswordlessRequireResidentKey": "Yes",
+        "webAuthnPolicyPasswordlessUserVerificationRequirement": "required",
+        "webAuthnPolicyPasswordlessCreateTimeout": 120,
+        "webAuthnPolicyPasswordlessAvoidSameAuthenticatorRegister": False,
+    }
+    rep.update(policy)
+
+
+def ensure_passkey_required_actions(kc: KeycloakClient, realm: str) -> None:
+    existing = {a.get("alias"): a for a in kc.get(f"/admin/realms/{realm}/authentication/required-actions")}
+    for alias, name, priority in (
+        ("webauthn-register", "Webauthn Register", 20),
+        ("webauthn-register-passwordless", "Webauthn Register Passwordless", 25),
+    ):
+        if alias not in existing:
+            kc.post(
+                f"/admin/realms/{realm}/authentication/register-required-action",
+                {"providerId": alias, "name": name},
+            )
+            action = kc.get(f"/admin/realms/{realm}/authentication/required-actions/{urllib.parse.quote(alias)}")
+        else:
+            action = dict(existing[alias])
+        action["enabled"] = True
+        action["defaultAction"] = False
+        action["priority"] = priority
+        kc.put(f"/admin/realms/{realm}/authentication/required-actions/{urllib.parse.quote(alias)}", action)
+
 
 def rollback(kc: KeycloakClient, rollback_file: Path) -> None:
     snap = json.loads(rollback_file.read_text(encoding="utf-8"))
@@ -341,6 +447,8 @@ def rollback(kc: KeycloakClient, rollback_file: Path) -> None:
         else:
             attrs["acr.loa.map"] = r_item["acrLoaMap"]
         current["attributes"] = attrs
+        for k, v in (r_item.get("webauthnPolicy") or {}).items():
+            current[k] = v
         kc.put(f"/admin/realms/{realm}", current)
         print(f"[ROLLBACK] Restored realm '{realm}' browserFlow={r_item['browserFlow']}")
 
@@ -350,11 +458,13 @@ def rollback(kc: KeycloakClient, rollback_file: Path) -> None:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Sync Keycloak 26 native ACR <-> LoA step-up policy")
+    parser = argparse.ArgumentParser(description="Sync Keycloak 26 native ACR <-> LoA & Passkey policy")
     parser.add_argument("--kc-url", default="http://127.0.0.1:8080")
     parser.add_argument("--kc-user", required=True)
     parser.add_argument("--kc-pass", required=True)
     parser.add_argument("--loa2-max-age", type=int, default=900)
+    parser.add_argument("--rp-id", default=None, help="WebAuthn RP ID (e.g. sso.qtsgroup.vn)")
+    parser.add_argument("--rp-name", default="QTS SSO", help="WebAuthn RP display name")
     parser.add_argument("--recreate-flow", action="store_true", help="Recreate browser-loa-step-up flow cleanly")
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--backup-file", type=Path)
@@ -380,6 +490,7 @@ def main() -> int:
                 "realm": realm,
                 "browserFlow": rep.get("browserFlow"),
                 "acrLoaMap": attrs.get("acr.loa.map"),
+                "webauthnPolicy": {k: rep.get(k) for k in WEBAUTHN_POLICY_KEYS if k in rep},
             }
         )
 
@@ -398,9 +509,11 @@ def main() -> int:
                 loa2_max_age=args.loa2_max_age,
                 recreate=args.recreate_flow,
             )
+            ensure_passkey_required_actions(kc, realm)
             attrs["acr.loa.map"] = ACR_LOA_MAP_JSON
             rep["attributes"] = attrs
             rep["browserFlow"] = LOA_FLOW_ALIAS
+            apply_passkey_policy(rep, args.rp_id, args.rp_name)
             kc.put(f"/admin/realms/{realm}", rep)
 
             # Platform realm admins ALWAYS authenticate at minimum LoA 2 (urn:qts:loa:2)
@@ -417,6 +530,8 @@ def main() -> int:
                 "previousBrowserFlow": backup["realms"][-1]["browserFlow"],
                 "targetBrowserFlow": LOA_FLOW_ALIAS,
                 "acrLoaMap": ACR_LOA_MAP_JSON,
+                "webAuthnRpId": args.rp_id or rep.get("webAuthnPolicyRpId"),
+                "passkeyStandardApplied": True,
                 "platformDefaultAcrEnforced": realm == "platform",
             }
         )

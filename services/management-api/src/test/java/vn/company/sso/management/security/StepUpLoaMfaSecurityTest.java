@@ -326,6 +326,22 @@ class StepUpLoaMfaSecurityTest {
                 .andReturn();
         assertThat(injectedAcrRes.getResponse().getHeader("Location"))
                 .doesNotContain("urn:attacker:evil");
+
+        // 4. Allowlisted kc_action=webauthn-register-passwordless (Passkey AIA) is forwarded, arbitrary kc_action is dropped
+        var passkeyAiaRes = mockMvc.perform(get("/oauth2/authorization/platform")
+                        .param("kc_action", "webauthn-register-passwordless"))
+                .andExpect(status().is3xxRedirection())
+                .andReturn();
+        assertThat(passkeyAiaRes.getResponse().getHeader("Location"))
+                .contains("kc_action=webauthn-register-passwordless")
+                .contains("code_challenge_method=S256");
+
+        var evilActionRes = mockMvc.perform(get("/oauth2/authorization/platform")
+                        .param("kc_action", "delete_account"))
+                .andExpect(status().is3xxRedirection())
+                .andReturn();
+        assertThat(evilActionRes.getResponse().getHeader("Location"))
+                .doesNotContain("delete_account");
     }
 
     @Test

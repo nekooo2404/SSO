@@ -197,18 +197,42 @@ describe("Enterprise SSO Keycloakify Login Pages (Proposal v2.3 H02, H11, H12)",
       challenge: "AAAA",
       userid: "BBBB",
       username: "lan",
-      rpEntityName: "Enterprise SSO",
-      rpId: "login.sso.local",
-      signatureAlgorithms: ["-7", "-8", "-257"],
+      rpEntityName: "QTS SSO",
+      rpId: "sso.qtsgroup.vn",
+      signatureAlgorithms: ["-7", "-257"],
       excludeCredentialIds: "CCCC,DDDD",
-      authenticatorAttachment: "platform",
-      userVerificationRequirement: "required",
-      attestationConveyancePreference: "none"
+      authenticatorAttachment: "not specified",
+      requireResidentKey: "Yes",
+      userVerificationRequirement: "not specified",
+      attestationConveyancePreference: "not specified",
+      createTimeout: 120
     });
-    expect(opts.pubKeyCredParams.map((p) => p.alg)).toEqual([-7, -8, -257]);
+    expect(opts.pubKeyCredParams.map((p) => p.alg)).toEqual([-7, -257]);
     expect(opts.excludeCredentials?.length).toBe(2);
-    expect(opts.authenticatorSelection?.authenticatorAttachment).toBe("platform");
+    // "not specified" MUST NEVER leak into W3C WebAuthn enums (crashes Windows Chrome/Edge & macOS Safari)
+    expect(opts.authenticatorSelection?.authenticatorAttachment).toBeUndefined();
     expect(opts.authenticatorSelection?.userVerification).toBe("required");
+    expect(opts.authenticatorSelection?.residentKey).toBe("required");
+    expect(opts.authenticatorSelection?.requireResidentKey).toBe(true);
+    expect(opts.attestation).toBe("none");
+    expect(opts.timeout).toBe(120000);
+
+    const { buildWebauthnRequestOptions } = await import("../pages/WebauthnAuthenticate");
+    const reqOpts = buildWebauthnRequestOptions({
+      challenge: "AAAA",
+      rpId: "sso.qtsgroup.vn",
+      userVerification: "not specified",
+      authenticators: {
+        authenticators: [
+          {
+            credentialId: "CCCC",
+            transports: { displayNameProperties: ["internal", "hybrid", "invalid"] }
+          }
+        ]
+      }
+    });
+    expect(reqOpts.userVerification).toBe("required");
+    expect(reqOpts.allowCredentials?.[0]?.transports).toEqual(["internal", "hybrid"]);
   });
 
   it("Error page renders friendly message and hides raw technical stack traces", () => {

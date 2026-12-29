@@ -383,8 +383,10 @@ public class PublicTrustAndSecurityController {
         ));
         String redirectUrl = stripTrailingSlashes(keycloakProperties.getPublicBaseUrl())
                 + "/realms/" + realmSlug + "/account/#/security/signingin";
+        String aiaUrl = "/oauth2/authorization/" + realmSlug + "?kc_action=" + kcAction;
         return ResponseEntity.ok(Map.of(
                 "emailSent", emailSent,
+                "aiaUrl", aiaUrl,
                 "redirectUrl", redirectUrl,
                 "action", kcAction
         ));

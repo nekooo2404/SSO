@@ -200,12 +200,26 @@ export function SecurityCenterPage({ locale }: SecurityCenterPageProps) {
     setError(null);
     setNotice(null);
     try {
+      // Trigger direct 1-click OIDC Application-Initiated Action (AIA) for native Windows Hello / macOS Touch ID Passkey or TOTP enrollment
+      if (data?.realmSlug) {
+        const kcAction = method === "PASSKEY" ? "webauthn-register-passwordless" : "CONFIGURE_TOTP";
+        try {
+          window.sessionStorage.setItem("qts_post_auth_nav", "security");
+        } catch {
+          // Ignore storage restrictions
+        }
+        window.location.assign(
+          `/oauth2/authorization/${encodeURIComponent(data.realmSlug)}?kc_action=${encodeURIComponent(kcAction)}`
+        );
+        return;
+      }
+
       const res = await apiClient.requestMfaSetup(method);
       if (res.emailSent) {
         setNotice(
           isVi
-            ? `Đã gửi hướng dẫn thiết lập ${method === "PASSKEY" ? "Passkey (FaceID/Vân tay)" : "mã OTP"} vào email của bạn. Bạn cũng có thể mở trực tiếp trang cấu hình.`
-            : `Setup link for ${method} was sent to your email. You can also open the setup page directly.`
+            ? `Đã gửi hướng dẫn thiết lập ${method === "PASSKEY" ? "Passkey (Windows Hello / Touch ID)" : "mã OTP"} vào email của bạn.`
+            : `Setup link for ${method} was sent to your email.`
         );
       } else if (isSafeHttpUrl(res.redirectUrl)) {
         window.open(res.redirectUrl.trim(), "_blank", "noopener,noreferrer");
@@ -391,7 +405,7 @@ export function SecurityCenterPage({ locale }: SecurityCenterPageProps) {
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <h2 className="m-0 text-sm font-semibold text-[var(--text-primary)]">
-                    {isVi ? "Passkey (FaceID / Vân tay)" : "Passkey (Biometrics / Hardware Key)"}
+                    {isVi ? "Passkey (Windows Hello / Touch ID)" : "Passkey (Windows Hello / Touch ID)"}
                   </h2>
                   <span className={data.hasPasskey ? "wm-pill wm-pill-green" : "wm-pill wm-pill-neutral"}>
                     {data.hasPasskey
@@ -405,8 +419,8 @@ export function SecurityCenterPage({ locale }: SecurityCenterPageProps) {
                 </div>
                 <p className="m-0 text-xs leading-relaxed text-[var(--text-secondary)]">
                   {isVi
-                    ? "Đăng nhập tức thì, chống lừa đảo (phishing-resistant) bằng FaceID, TouchID hoặc Windows Hello."
-                    : "Instant phishing-resistant sign-in using FaceID, TouchID, Android Biometrics, or security keys."}
+                    ? "Chuẩn FIDO2/Passkey cho Windows Hello (PIN/Vân tay/Khuôn mặt) và macOS Touch ID / Face ID / iCloud Keychain."
+                    : "Standard FIDO2 Passkey for Windows Hello (PIN/Biometrics) and macOS Touch ID / Face ID / iCloud Keychain."}
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">

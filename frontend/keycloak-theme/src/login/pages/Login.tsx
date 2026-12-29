@@ -82,7 +82,7 @@ export function Login({ kcContext }: { kcContext: any }) {
               type="text"
               defaultValue={kcContext.login?.username ?? ""}
               autoFocus
-              autoComplete="username"
+              autoComplete="username webauthn"
               autoCorrect="off"
               autoCapitalize="none"
               spellCheck={false}
@@ -150,6 +150,38 @@ export function Login({ kcContext }: { kcContext: any }) {
           </button>
         </div>
       </form>
+
+      {kcContext.auth?.showTryAnotherWayLink && (
+        <form
+          id="kc-select-try-another-way-form"
+          action={kcContext.url.loginAction}
+          method="post"
+          className="mt-4"
+        >
+          <input type="hidden" name="tryAnotherWay" value="on" />
+          <button
+            id="try-another-way"
+            type="submit"
+            className="sso-btn-secondary h-11 w-full text-sm"
+          >
+            <svg
+              width="15"
+              height="15"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="8" cy="14.5" r="3.5" />
+              <path d="m10.7 12 8.3-8.3M16.5 6.2l2 2M14 8.7l2 2" />
+            </svg>
+            <span>{t.signInWithPasskeyOrOther}</span>
+          </button>
+        </form>
+      )}
 
       {Array.isArray(kcContext.social?.providers) && kcContext.social.providers.length > 0 && (
         <div id="kc-social-providers" className="mt-5">

@@ -16,6 +16,11 @@ public class StepUpOAuth2AuthorizationRequestResolver implements OAuth2Authoriza
 
     public static final int MAX_ALLOWED_MAX_AGE_SECONDS = 3600;
     private static final Pattern DIGITS_ONLY = Pattern.compile("^\\d+$");
+    private static final Set<String> ALLOWED_KC_ACTIONS = Set.of(
+            "webauthn-register-passwordless",
+            "webauthn-register",
+            "CONFIGURE_TOTP"
+    );
 
     private final DefaultOAuth2AuthorizationRequestResolver delegate;
     private final String defaultStepUpAcr;
@@ -79,18 +84,20 @@ public class StepUpOAuth2AuthorizationRequestResolver implements OAuth2Authoriza
         String rawMaxAge = request.getParameter("max_age");
         String rawPrompt = request.getParameter("prompt");
         String rawAcrValues = request.getParameter("acr_values");
+        String rawKcAction = request.getParameter("kc_action");
 
         boolean hasValidMaxAge = rawMaxAge != null && !rawMaxAge.isBlank()
                 && DIGITS_ONLY.matcher(rawMaxAge.trim()).matches();
         boolean forceLoginPrompt = rawPrompt != null && "login".equals(rawPrompt.trim());
         String validatedAcr = validateAcrValues(rawAcrValues);
+        String validatedKcAction = validateKcAction(rawKcAction);
 
         // When step-up max_age is explicitly requested without acr_values, enforce the configured step-up ACR (LoA 2)
         if (validatedAcr == null && hasValidMaxAge && defaultStepUpAcr != null && !defaultStepUpAcr.isBlank()) {
             validatedAcr = defaultStepUpAcr;
         }
 
-        if (!hasValidMaxAge && !forceLoginPrompt && validatedAcr == null) {
+        if (!hasValidMaxAge && !forceLoginPrompt && validatedAcr == null && validatedKcAction == null) {
             return authRequest;
         }
 
@@ -106,6 +113,7 @@ public class StepUpOAuth2AuthorizationRequestResolver implements OAuth2Authoriza
         }
         final long finalMaxAge = capped;
         final String finalAcrValues = validatedAcr;
+        final String finalKcAction = validatedKcAction;
         return OAuth2AuthorizationRequest.from(authRequest)
                 .additionalParameters(params -> {
                     if (finalMaxAge >= 0) {
@@ -117,8 +125,19 @@ public class StepUpOAuth2AuthorizationRequestResolver implements OAuth2Authoriza
                     if (forceLoginPrompt) {
                         params.put("prompt", "login");
                     }
+                    if (finalKcAction != null) {
+                        params.put("kc_action", finalKcAction);
+                    }
                 })
                 .build();
+    }
+
+    private String validateKcAction(String rawKcAction) {
+        if (rawKcAction == null || rawKcAction.isBlank()) {
+            return null;
+        }
+        String trimmed = rawKcAction.trim();
+        return ALLOWED_KC_ACTIONS.contains(trimmed) ? trimmed : null;
     }
 
     private String validateAcrValues(String rawAcrValues) {

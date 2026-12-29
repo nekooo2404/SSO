@@ -267,7 +267,21 @@ export function App() {
             setCompanyId(authenticatedRealm);
             setWasRemembered(true);
           }
-          setActiveNav(resolveNavForUser(readNavFromHash(), me));
+          let postAuthNav: NavKey | null = null;
+          try {
+            const storedNav = window.sessionStorage.getItem("qts_post_auth_nav");
+            if (storedNav && (VALID_NAV_KEYS as readonly string[]).includes(storedNav)) {
+              postAuthNav = storedNav as NavKey;
+            }
+            window.sessionStorage.removeItem("qts_post_auth_nav");
+          } catch {
+            // Ignore storage restrictions
+          }
+          const resolvedNav = resolveNavForUser(postAuthNav ?? readNavFromHash(), me);
+          setActiveNav(resolvedNav);
+          if (postAuthNav && typeof window !== "undefined") {
+            window.history.replaceState(null, "", `#/${resolvedNav}`);
+          }
         }
       })
       .catch((err) => {

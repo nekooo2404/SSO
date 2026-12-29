@@ -27,10 +27,22 @@
   "adminEventsDetailsEnabled": true,
   "webAuthnPolicyRpEntityName": "{{WEBAUTHN_RP_ENTITY_NAME}}",
   "webAuthnPolicyRpId": "{{WEBAUTHN_RP_ID}}",
-  "webAuthnPolicyUserVerificationRequirement": "preferred",
+  "webAuthnPolicySignatureAlgorithms": ["ES256", "RS256"],
+  "webAuthnPolicyAttestationConveyancePreference": "none",
+  "webAuthnPolicyAuthenticatorAttachment": "not specified",
+  "webAuthnPolicyRequireResidentKey": "Yes",
+  "webAuthnPolicyUserVerificationRequirement": "required",
+  "webAuthnPolicyCreateTimeout": 120,
+  "webAuthnPolicyAvoidSameAuthenticatorRegister": false,
   "webAuthnPolicyPasswordlessRpEntityName": "{{WEBAUTHN_RP_ENTITY_NAME}}",
   "webAuthnPolicyPasswordlessRpId": "{{WEBAUTHN_RP_ID}}",
-  "webAuthnPolicyPasswordlessUserVerificationRequirement": "preferred",
+  "webAuthnPolicyPasswordlessSignatureAlgorithms": ["ES256", "RS256"],
+  "webAuthnPolicyPasswordlessAttestationConveyancePreference": "none",
+  "webAuthnPolicyPasswordlessAuthenticatorAttachment": "not specified",
+  "webAuthnPolicyPasswordlessRequireResidentKey": "Yes",
+  "webAuthnPolicyPasswordlessUserVerificationRequirement": "required",
+  "webAuthnPolicyPasswordlessCreateTimeout": 120,
+  "webAuthnPolicyPasswordlessAvoidSameAuthenticatorRegister": false,
   "bruteForceProtected": true,
   "permanentLockout": false,
   "maxFailureWaitSeconds": 900,
@@ -92,6 +104,13 @@
           "flowAlias": "browser-mandatory-mfa-forms",
           "requirement": "ALTERNATIVE",
           "priority": 20,
+          "userSetupAllowed": false
+        },
+        {
+          "authenticatorFlow": true,
+          "flowAlias": "browser-mandatory-mfa-passkey",
+          "requirement": "ALTERNATIVE",
+          "priority": 30,
           "userSetupAllowed": false
         }
       ]
@@ -254,6 +273,34 @@
           "requirement": "ALTERNATIVE",
           "priority": 20,
           "userSetupAllowed": true
+        },
+        {
+          "authenticator": "webauthn-authenticator-passwordless",
+          "requirement": "ALTERNATIVE",
+          "priority": 30,
+          "userSetupAllowed": true
+        }
+      ]
+    },
+    {
+      "alias": "browser-mandatory-mfa-passkey",
+      "description": "Direct Passwordless Passkey Sign-In (Windows Hello / macOS Touch ID -> LoA 2)",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "conditional-level-of-authentication",
+          "authenticatorConfig": "loa2-mfa-config",
+          "requirement": "REQUIRED",
+          "priority": 10,
+          "userSetupAllowed": false
+        },
+        {
+          "authenticator": "webauthn-authenticator-passwordless",
+          "requirement": "REQUIRED",
+          "priority": 20,
+          "userSetupAllowed": false
         }
       ]
     },
@@ -289,6 +336,14 @@
       "enabled": true,
       "defaultAction": false,
       "priority": 20
+    },
+    {
+      "alias": "webauthn-register-passwordless",
+      "name": "Webauthn Register Passwordless",
+      "providerId": "webauthn-register-passwordless",
+      "enabled": true,
+      "defaultAction": false,
+      "priority": 25
     },
     {
       "alias": "UPDATE_PASSWORD",
