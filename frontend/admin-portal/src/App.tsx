@@ -702,7 +702,7 @@ export function App() {
                     autoCapitalize="none"
                     spellCheck={false}
                     enterKeyHint="go"
-                    placeholder={locale === "vi" ? "ID doanh nghiệp" : "Company ID"}
+                    placeholder={locale === "vi" ? "Email hoặc ID doanh nghiệp" : "Work email or Company ID"}
                     className="wm-input h-12 px-4 text-base font-mono"
                   />
                   {discoveryNotice && (
