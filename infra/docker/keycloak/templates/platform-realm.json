@@ -160,11 +160,40 @@
     },
     {
       "alias": "browser-mandatory-mfa-2fa-factors",
-      "description": "2FA factor alternatives (TOTP or WebAuthn Passkey)",
+      "description": "2FA verification (enrolled OTP/WebAuthn) or first-time TOTP enrollment",
       "providerId": "basic-flow",
       "topLevel": false,
       "builtIn": false,
       "authenticationExecutions": [
+        {
+          "authenticatorFlow": true,
+          "flowAlias": "browser-mandatory-mfa-2fa-enrolled",
+          "requirement": "ALTERNATIVE",
+          "priority": 10,
+          "userSetupAllowed": false
+        },
+        {
+          "authenticatorFlow": true,
+          "flowAlias": "browser-mandatory-mfa-2fa-enroll-totp",
+          "requirement": "ALTERNATIVE",
+          "priority": 20,
+          "userSetupAllowed": false
+        }
+      ]
+    },
+    {
+      "alias": "browser-mandatory-mfa-2fa-enrolled",
+      "description": "Enrolled 2FA factors (TOTP or WebAuthn Passkey)",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "conditional-user-configured",
+          "requirement": "REQUIRED",
+          "priority": 5,
+          "userSetupAllowed": false
+        },
         {
           "authenticator": "auth-otp-form",
           "requirement": "ALTERNATIVE",
@@ -175,6 +204,21 @@
           "authenticator": "webauthn-authenticator",
           "requirement": "ALTERNATIVE",
           "priority": 20,
+          "userSetupAllowed": true
+        }
+      ]
+    },
+    {
+      "alias": "browser-mandatory-mfa-2fa-enroll-totp",
+      "description": "First-time TOTP enrollment when no 2FA factor is configured yet",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "auth-otp-form",
+          "requirement": "REQUIRED",
+          "priority": 10,
           "userSetupAllowed": true
         }
       ]

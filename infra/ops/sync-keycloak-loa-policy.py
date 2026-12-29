@@ -110,12 +110,24 @@ def set_execution_requirement(kc: KeycloakClient, realm: str, parent_flow: str, 
     )
 
 
-def ensure_loa_browser_flow(kc: KeycloakClient, realm: str, include_idp_redirector: bool, loa2_max_age: int) -> None:
+def ensure_loa_browser_flow(
+    kc: KeycloakClient,
+    realm: str,
+    include_idp_redirector: bool,
+    loa2_max_age: int,
+    recreate: bool = False,
+) -> None:
     flows = kc.get(f"/admin/realms/{realm}/authentication/flows")
     existing = next((f for f in flows if f.get("alias") == LOA_FLOW_ALIAS), None)
     if existing is not None:
-        # Already created — verify it is intact
-        return
+        if not recreate:
+            return
+        # Temporarily point browserFlow back to built-in 'browser' if currently bound before deleting
+        rep = kc.get(f"/admin/realms/{realm}")
+        if rep.get("browserFlow") == LOA_FLOW_ALIAS:
+            rep["browserFlow"] = "browser-mandatory-mfa" if any(f.get("alias") == "browser-mandatory-mfa" for f in flows) else "browser"
+            kc.put(f"/admin/realms/{realm}", rep)
+        kc.delete(f"/admin/realms/{realm}/authentication/flows/{existing['id']}")
 
     # 1. Create top-level flow
     kc.post(
@@ -245,7 +257,7 @@ def ensure_loa_browser_flow(kc: KeycloakClient, realm: str, include_idp_redirect
             "alias": factors_alias,
             "type": "basic-flow",
             "provider": "registration-page-form",
-            "description": "2FA factor alternatives (TOTP or WebAuthn)",
+            "description": "2FA verification (enrolled OTP/WebAuthn) or first-time TOTP enrollment",
         },
     )
     set_execution_requirement(
@@ -253,16 +265,68 @@ def ensure_loa_browser_flow(kc: KeycloakClient, realm: str, include_idp_redirect
         find_execution(kc, realm, loa2_alias, display_name=factors_alias),
         "REQUIRED",
     )
+
+    # Branch A (ALTERNATIVE): Enrolled users verify OTP or WebAuthn Passkey
+    enrolled_alias = f"{LOA_FLOW_ALIAS}-loa2-enrolled"
+    kc.post(
+        f"/admin/realms/{realm}/authentication/flows/{factors_alias}/executions/flow",
+        {
+            "alias": enrolled_alias,
+            "type": "basic-flow",
+            "provider": "registration-page-form",
+            "description": "Enrolled 2FA factors (TOTP or WebAuthn)",
+        },
+    )
+    set_execution_requirement(
+        kc, realm, factors_alias,
+        find_execution(kc, realm, factors_alias, display_name=enrolled_alias),
+        "ALTERNATIVE",
+    )
+    kc.post(
+        f"/admin/realms/{realm}/authentication/flows/{enrolled_alias}/executions/execution",
+        {"provider": "conditional-user-configured"},
+    )
+    set_execution_requirement(
+        kc, realm, enrolled_alias,
+        find_execution(kc, realm, enrolled_alias, provider_id="conditional-user-configured"),
+        "REQUIRED",
+    )
     for prov in ("auth-otp-form", "webauthn-authenticator"):
         kc.post(
-            f"/admin/realms/{realm}/authentication/flows/{factors_alias}/executions/execution",
+            f"/admin/realms/{realm}/authentication/flows/{enrolled_alias}/executions/execution",
             {"provider": prov},
         )
         set_execution_requirement(
-            kc, realm, factors_alias,
-            find_execution(kc, realm, factors_alias, provider_id=prov),
+            kc, realm, enrolled_alias,
+            find_execution(kc, realm, enrolled_alias, provider_id=prov),
             "ALTERNATIVE",
         )
+
+    # Branch B (ALTERNATIVE): Unenrolled users trigger automatic CONFIGURE_TOTP via REQUIRED auth-otp-form
+    enroll_alias = f"{LOA_FLOW_ALIAS}-loa2-enroll-totp"
+    kc.post(
+        f"/admin/realms/{realm}/authentication/flows/{factors_alias}/executions/flow",
+        {
+            "alias": enroll_alias,
+            "type": "basic-flow",
+            "provider": "registration-page-form",
+            "description": "First-time TOTP enrollment when no 2FA factor is configured yet",
+        },
+    )
+    set_execution_requirement(
+        kc, realm, factors_alias,
+        find_execution(kc, realm, factors_alias, display_name=enroll_alias),
+        "ALTERNATIVE",
+    )
+    kc.post(
+        f"/admin/realms/{realm}/authentication/flows/{enroll_alias}/executions/execution",
+        {"provider": "auth-otp-form"},
+    )
+    set_execution_requirement(
+        kc, realm, enroll_alias,
+        find_execution(kc, realm, enroll_alias, provider_id="auth-otp-form"),
+        "REQUIRED",
+    )
 
 
 def rollback(kc: KeycloakClient, rollback_file: Path) -> None:
@@ -291,6 +355,7 @@ def main() -> int:
     parser.add_argument("--kc-user", required=True)
     parser.add_argument("--kc-pass", required=True)
     parser.add_argument("--loa2-max-age", type=int, default=900)
+    parser.add_argument("--recreate-flow", action="store_true", help="Recreate browser-loa-step-up flow cleanly")
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--backup-file", type=Path)
     parser.add_argument("--rollback-file", type=Path)
@@ -326,7 +391,13 @@ def main() -> int:
             )
 
         if args.apply:
-            ensure_loa_browser_flow(kc, realm, include_idp_redirector=(realm != "platform"), loa2_max_age=args.loa2_max_age)
+            ensure_loa_browser_flow(
+                kc,
+                realm,
+                include_idp_redirector=(realm != "platform"),
+                loa2_max_age=args.loa2_max_age,
+                recreate=args.recreate_flow,
+            )
             attrs["acr.loa.map"] = ACR_LOA_MAP_JSON
             rep["attributes"] = attrs
             rep["browserFlow"] = LOA_FLOW_ALIAS
