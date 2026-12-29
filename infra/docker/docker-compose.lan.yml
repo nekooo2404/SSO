@@ -82,7 +82,7 @@ services:
       SSO_HRM_AUTHORITATIVE_ONLY: "true"
       SSO_HRM_QSYSTEM_ENABLED: "true"
       SSO_HRM_QSYSTEM_BASE_URL: http://infra-api-1:3001
-      SSO_HRM_QSYSTEM_TENANT_SLUG: cty-b
+      SSO_HRM_QSYSTEM_TENANT_SLUG: qts
       SSO_HRM_QSYSTEM_RECONCILE_DELAY_MS: "300000"
       SSO_HRM_QSYSTEM_RECONCILE_INITIAL_DELAY_MS: "15000"
       QTS_VAPID_PUBLIC_KEY: ${QTS_VAPID_PUBLIC_KEY:-}
@@ -102,7 +102,7 @@ services:
   demo-crm:
     restart: unless-stopped
     environment:
-      CRM_SSO_TRUSTED_ISSUERS: https://${SSO_PUBLIC_DOMAIN:-sso.qtsgroup.vn}/realms/cty-b
+      CRM_SSO_TRUSTED_ISSUERS: https://${SSO_PUBLIC_DOMAIN:-sso.qtsgroup.vn}/realms/qts
 
 networks:
   infra_default:
