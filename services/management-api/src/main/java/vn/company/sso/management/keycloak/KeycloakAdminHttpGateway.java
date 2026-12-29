@@ -524,6 +524,14 @@ public class KeycloakAdminHttpGateway implements KeycloakAdminGateway {
         if (!StringUtils.hasText(temporaryPassword)) {
             return;
         }
+        // Guarantee the account is enabled and email-verified so the temporary password works immediately on first sign-in
+        executeVoidWithClassification("enableUserForTempPassword(" + realmSlug + "," + userId + ")", () -> restClient.put()
+                .uri("/admin/realms/{realm}/users/{userId}", realmSlug, userId)
+                .header(HttpHeaders.AUTHORIZATION, bearerToken())
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(Map.of("enabled", true, "emailVerified", true))
+                .retrieve()
+                .toBodilessEntity());
         Map<String, Object> body = Map.of(
                 "type", "password",
                 "value", temporaryPassword,
@@ -733,6 +741,8 @@ public class KeycloakAdminHttpGateway implements KeycloakAdminGateway {
         Map<String, Object> body = new LinkedHashMap<>();
         if (includeUsername && StringUtils.hasText(req.username())) {
             body.put("username", req.username());
+            // Admin-provisioned enterprise accounts should never be blocked by unverified-email checks
+            body.put("emailVerified", true);
         }
         body.put("email", req.email());
         if (req.firstName() != null) {

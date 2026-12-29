@@ -16,6 +16,7 @@ import { ActionMenu } from "../../components/ui/ActionMenu";
 import { StatusBadge } from "../../components/ui/StatusBadge";
 import { statusDotClass, statusLabel, statusPillClass } from "../../components/statusStyles";
 import { formatGrantSummary, type PermissionDraftState } from "../../domain/permissions";
+import { generateStrongTempPassword } from "../../domain/security";
 import { messages, type Locale } from "../../i18n/messages";
 import { PermissionInspectorSheet } from "../permissions/PermissionInspectorSheet";
 
@@ -53,14 +54,23 @@ export function PeoplePage({ locale, currentUser }: PeoplePageProps) {
   const [addFirstName, setAddFirstName] = useState("");
   const [addCode, setAddCode] = useState("");
   const [addEmail, setAddEmail] = useState("");
-  const [addActivationMode, setAddActivationMode] = useState<"email" | "temp">("email");
-  const [addTempPassword, setAddTempPassword] = useState("");
+  const [addActivationMode, setAddActivationMode] = useState<"email" | "temp">("temp");
+  const [addTempPassword, setAddTempPassword] = useState(() => generateStrongTempPassword());
   const [adding, setAdding] = useState(false);
 
   // Set Temporary Password modal
   const [tempPwdUser, setTempPwdUser] = useState<UserResponse | null>(null);
   const [tempPwdValue, setTempPwdValue] = useState("");
   const [settingTempPwd, setSettingTempPwd] = useState(false);
+
+  // One-time copyable temporary credentials banner (cleared on dismiss or reload)
+  const [issuedCredentials, setIssuedCredentials] = useState<{
+    fullName: string;
+    email: string;
+    unitSlug: string;
+    tempPassword: string;
+  } | null>(null);
+  const [copiedIssued, setCopiedIssued] = useState(false);
 
   // Confirm dangerous action (lock/unlock/revoke/delete-request)
   const [pendingAction, setPendingAction] = useState<{
@@ -199,20 +209,36 @@ export function PeoplePage({ locale, currentUser }: PeoplePageProps) {
     setError(null);
     setFeedback(null);
     try {
+      const chosenTempPwd =
+        addActivationMode === "temp" && addTempPassword.trim() ? addTempPassword.trim() : undefined;
       await apiClient.createCoreHrmEmployee(targetTenantId, {
         employeeCode: addCode.trim(),
         email: addEmail.trim(),
         firstName: addFirstName.trim(),
         lastName: addLastName.trim(),
-        temporaryPassword:
-          addActivationMode === "temp" && addTempPassword.trim() ? addTempPassword.trim() : undefined
+        temporaryPassword: chosenTempPwd
       });
+      const createdEmail = addEmail.trim().toLowerCase();
+      const createdFullName = `${addLastName.trim()} ${addFirstName.trim()}`.trim();
+      const unitSlug =
+        tenants.find((t) => t.id === targetTenantId)?.slug ??
+        currentUser?.tenantSlug ??
+        targetTenantId;
       setShowAddModal(false);
       setAddLastName("");
       setAddFirstName("");
       setAddCode("");
       setAddEmail("");
-      setAddTempPassword("");
+      setAddTempPassword(generateStrongTempPassword());
+      if (chosenTempPwd) {
+        setIssuedCredentials({
+          fullName: createdFullName,
+          email: createdEmail,
+          unitSlug,
+          tempPassword: chosenTempPwd
+        });
+        setCopiedIssued(false);
+      }
       setFeedback(
         isVi
           ? "Đã tạo tài khoản nội bộ tại SSO thành công."
@@ -233,11 +259,23 @@ export function PeoplePage({ locale, currentUser }: PeoplePageProps) {
     setError(null);
     setFeedback(null);
     try {
+      const cleanPwd = tempPwdValue.trim();
       await apiClient.setEmployeeTemporaryPassword(
         tempPwdUser.tenantId,
         tempPwdUser.id,
-        tempPwdValue.trim()
+        cleanPwd
       );
+      const unitSlug =
+        tenants.find((t) => t.id === tempPwdUser.tenantId)?.slug ??
+        currentUser?.tenantSlug ??
+        tempPwdUser.tenantId;
+      setIssuedCredentials({
+        fullName: tempPwdUser.fullName,
+        email: tempPwdUser.email,
+        unitSlug,
+        tempPassword: cleanPwd
+      });
+      setCopiedIssued(false);
       setFeedback(
         isVi
           ? `Đã đặt mật khẩu tạm cho ${tempPwdUser.fullName}. Người dùng sẽ bắt buộc đổi mật khẩu ở lần đăng nhập kế tiếp.`
@@ -341,6 +379,78 @@ export function PeoplePage({ locale, currentUser }: PeoplePageProps) {
           </button>
         </div>
       </div>
+
+      {/* One-time copyable credentials handoff card */}
+      {issuedCredentials && (
+        <div
+          role="status"
+          data-testid="issued-temp-credentials-card"
+          className="wm-card border-[var(--accent-soft-border)] bg-[var(--accent-soft-bg)] p-4 space-y-2.5"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <div className="text-sm font-semibold text-[var(--text-primary)]">
+                {isVi
+                  ? `Thông tin đăng nhập tạm cho ${issuedCredentials.fullName}`
+                  : `Temporary credentials for ${issuedCredentials.fullName}`}
+              </div>
+              <p className="m-0 text-xs text-[var(--text-secondary)]">
+                {isVi
+                  ? "Chỉ hiển thị một lần tại đây. Tài khoản đã được bật sẵn, xác minh email và mở khóa đăng nhập."
+                  : "Shown once here. Account is enabled, email-verified, and ready for immediate first sign-in."}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setIssuedCredentials(null)}
+              className="wm-btn-secondary h-7 px-2.5 text-xs"
+            >
+              {isVi ? "Đóng" : "Dismiss"}
+            </button>
+          </div>
+          <div className="grid gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-3 text-xs sm:grid-cols-3">
+            <div>
+              <div className="text-[var(--text-muted)]">{isVi ? "ID đơn vị" : "Unit ID"}</div>
+              <div className="mt-0.5 font-mono font-semibold text-[var(--text-primary)]">
+                {issuedCredentials.unitSlug}
+              </div>
+            </div>
+            <div>
+              <div className="text-[var(--text-muted)]">{isVi ? "Email đăng nhập" : "Sign-in email"}</div>
+              <div className="mt-0.5 font-mono font-semibold text-[var(--text-primary)] break-all">
+                {issuedCredentials.email}
+              </div>
+            </div>
+            <div>
+              <div className="text-[var(--text-muted)]">{isVi ? "Mật khẩu tạm" : "Temporary password"}</div>
+              <div className="mt-0.5 font-mono font-semibold text-[var(--text-primary)] select-all">
+                {issuedCredentials.tempPassword}
+              </div>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                const text = isVi
+                  ? `ID đơn vị: ${issuedCredentials.unitSlug}\nEmail: ${issuedCredentials.email}\nMật khẩu tạm: ${issuedCredentials.tempPassword}`
+                  : `Unit ID: ${issuedCredentials.unitSlug}\nEmail: ${issuedCredentials.email}\nTemporary password: ${issuedCredentials.tempPassword}`;
+                void navigator.clipboard?.writeText(text);
+                setCopiedIssued(true);
+              }}
+              className="wm-btn-primary h-8 px-3 text-xs"
+            >
+              {copiedIssued
+                ? isVi
+                  ? "Đã sao chép thông tin đăng nhập"
+                  : "Copied credentials"
+                : isVi
+                  ? "Sao chép thông tin đăng nhập"
+                  : "Copy credentials"}
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Filter Bar */}
       <div className="wm-card p-3.5 flex flex-wrap items-center gap-2.5">
@@ -798,15 +908,24 @@ export function PeoplePage({ locale, currentUser }: PeoplePageProps) {
               <span>{isVi ? "Đặt mật khẩu tạm ngay (bắt buộc đổi khi đăng nhập lần đầu)" : "Set temporary password now"}</span>
             </label>
             {addActivationMode === "temp" && (
-              <input
-                type="text"
-                required
-                minLength={12}
-                value={addTempPassword}
-                onChange={(e) => setAddTempPassword(e.target.value)}
-                placeholder={isVi ? "Tối thiểu 12 ký tự gồm chữ hoa, thường, số, ký tự đặc biệt" : "Min 12 chars with upper/lower/digit/symbol"}
-                className="wm-input mt-2 font-mono"
-              />
+              <div className="mt-2 flex items-center gap-2">
+                <input
+                  type="text"
+                  required
+                  minLength={12}
+                  value={addTempPassword}
+                  onChange={(e) => setAddTempPassword(e.target.value)}
+                  placeholder={isVi ? "Tối thiểu 12 ký tự gồm chữ hoa, thường, số, ký tự đặc biệt" : "Min 12 chars with upper/lower/digit/symbol"}
+                  className="wm-input flex-1 font-mono"
+                />
+                <button
+                  type="button"
+                  onClick={() => setAddTempPassword(generateStrongTempPassword())}
+                  className="wm-btn-secondary h-9 shrink-0 px-3 text-xs"
+                >
+                  {isVi ? "Tạo ngẫu nhiên" : "Generate"}
+                </button>
+              </div>
             )}
           </fieldset>
 
@@ -837,15 +956,24 @@ export function PeoplePage({ locale, currentUser }: PeoplePageProps) {
             <span className="font-medium text-[var(--text-secondary)]">
               {isVi ? "Mật khẩu tạm mới *" : "New temporary password *"}
             </span>
-            <input
-              type="text"
-              required
-              minLength={12}
-              value={tempPwdValue}
-              onChange={(e) => setTempPwdValue(e.target.value)}
-              placeholder="QtsTemp@2026!"
-              className="wm-input font-mono"
-            />
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                required
+                minLength={12}
+                value={tempPwdValue}
+                onChange={(e) => setTempPwdValue(e.target.value)}
+                placeholder="QtsTemp@2026!"
+                className="wm-input flex-1 font-mono"
+              />
+              <button
+                type="button"
+                onClick={() => setTempPwdValue(generateStrongTempPassword())}
+                className="wm-btn-secondary h-9 shrink-0 px-3 text-xs"
+              >
+                {isVi ? "Tạo ngẫu nhiên" : "Generate"}
+              </button>
+            </div>
             <span className="block text-[11px] text-[var(--text-muted)]">
               {isVi
                 ? "Tối thiểu 12 ký tự (chữ hoa, chữ thường, số, ký tự đặc biệt). Tự động mở khóa đếm sai mật khẩu và biến mất sau lần đăng nhập đầu."

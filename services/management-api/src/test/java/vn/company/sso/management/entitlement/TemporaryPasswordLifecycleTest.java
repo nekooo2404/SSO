@@ -5,15 +5,19 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import vn.company.sso.management.entitlement.EntitlementDtos.CreateCoreHrmEmployeeRequest;
 import vn.company.sso.management.entitlement.EntitlementDtos.ProvisionCompanyOwnerRequest;
 import vn.company.sso.management.entitlement.EntitlementDtos.SetTemporaryPasswordRequest;
 import vn.company.sso.management.entitlement.EntitlementDtos.TenantGovernanceOverview;
+import vn.company.sso.management.exception.ConflictException;
 import vn.company.sso.management.exception.ForbiddenException;
 import vn.company.sso.management.identity.IdentityRecordEntity;
 import vn.company.sso.management.identity.IdentityRecordRepository;
 import vn.company.sso.management.identity.IdentitySource;
 import vn.company.sso.management.identity.IdentityStatus;
 import vn.company.sso.management.keycloak.KeycloakAdminGateway;
+import vn.company.sso.management.keycloak.KeycloakOperationException;
+import vn.company.sso.management.keycloak.KeycloakUserRequest;
 import vn.company.sso.management.security.AdminPrincipal;
 import vn.company.sso.management.security.AdminRole;
 import vn.company.sso.management.tenant.IsolationMode;
@@ -208,5 +212,103 @@ class TemporaryPasswordLifecycleTest {
             assertThat(emp.employeeCode()).isEqualTo("NV-002");
             assertThat(emp.tempPasswordPending()).isTrue();
         });
+    }
+
+    @Test
+    void provisionGuardsDuplicateEmailOrCodeHonorsMfaPolicyAndTranslatesKeycloak409() {
+        String slug = "guard-" + UUID.randomUUID().toString().substring(0, 8);
+        Instant now = Instant.now();
+        TenantEntity tenant = tenantRepository.saveAndFlush(new TenantEntity(
+                UUID.randomUUID(),
+                slug,
+                "Guard Corp",
+                IsolationMode.LOGICAL_REALM,
+                "https://sso.qtsgroup.vn/realms/" + slug,
+                "https://sso.qtsgroup.vn",
+                "sso/tenants/" + slug,
+                TenantStatus.ACTIVE,
+                false,
+                now,
+                now
+        ));
+
+        // 1. Regular employee in RISK_BASED tenant gets ONLY UPDATE_PASSWORD (no forced TOTP wall)
+        when(keycloakAdminGateway.createUser(eq(slug), org.mockito.ArgumentMatchers.any(KeycloakUserRequest.class)))
+                .thenReturn("kc-sub-new-1");
+        when(keycloakAdminGateway.getUserRequiredActions(slug, "kc-sub-new-1"))
+                .thenReturn(Optional.of(List.of("UPDATE_PASSWORD")));
+
+        entitlementService.createCoreHrmEmployee(
+                globalAdmin,
+                tenant.getId(),
+                new CreateCoreHrmEmployeeRequest(
+                        "NV-100",
+                        "linh@" + slug + ".vn",
+                        "Linh",
+                        "Nguyen",
+                        null,
+                        "StrongTemp@2026!"
+                )
+        );
+
+        org.mockito.ArgumentCaptor<KeycloakUserRequest> reqCaptor =
+                org.mockito.ArgumentCaptor.forClass(KeycloakUserRequest.class);
+        verify(keycloakAdminGateway).createUser(eq(slug), reqCaptor.capture());
+        assertThat(reqCaptor.getValue().requiredActions()).containsExactly("UPDATE_PASSWORD");
+        verify(keycloakAdminGateway).setTemporaryPassword(eq(slug), eq("kc-sub-new-1"), eq("StrongTemp@2026!"));
+
+        // 2. Duplicate employeeCode (case-insensitive) rejected cleanly BEFORE Keycloak
+        assertThatThrownBy(() -> entitlementService.createCoreHrmEmployee(
+                globalAdmin,
+                tenant.getId(),
+                new CreateCoreHrmEmployeeRequest("nv-100", "other@" + slug + ".vn", "Khac", "Tran", null, "StrongTemp@2026!")
+        )).isInstanceOf(ConflictException.class)
+                .hasMessageContaining("Mã nhân sự");
+
+        // 3. Duplicate email (case-insensitive) rejected cleanly BEFORE Keycloak
+        assertThatThrownBy(() -> entitlementService.createCoreHrmEmployee(
+                globalAdmin,
+                tenant.getId(),
+                new CreateCoreHrmEmployeeRequest("NV-101", "LINH@" + slug + ".vn", "Khac", "Tran", null, "StrongTemp@2026!")
+        )).isInstanceOf(ConflictException.class)
+                .hasMessageContaining("Email");
+
+        // 4. Orphaned Keycloak HTTP 409 translates cleanly into Vietnamese ConflictException
+        when(keycloakAdminGateway.createUser(eq(slug), org.mockito.ArgumentMatchers.any(KeycloakUserRequest.class)))
+                .thenThrow(new KeycloakOperationException("Keycloak operation createUser failed with HTTP 409", 409, false));
+        assertThatThrownBy(() -> entitlementService.createCoreHrmEmployee(
+                globalAdmin,
+                tenant.getId(),
+                new CreateCoreHrmEmployeeRequest("NV-102", "orphan@" + slug + ".vn", "An", "Le", null, "StrongTemp@2026!")
+        )).isInstanceOf(ConflictException.class)
+                .hasMessageContaining("hệ thống xác thực");
+
+        // 5. Assigning temporary password to a DISABLED employee reactivates DB status to ACTIVE
+        IdentityRecordEntity disabledEmp = identityRecordRepository.saveAndFlush(new IdentityRecordEntity(
+                UUID.randomUUID(),
+                tenant.getId(),
+                "NV-103",
+                tenant.getIssuerUrl(),
+                "kc-sub-disabled",
+                "disabled@" + slug + ".vn",
+                "Disabled User",
+                IdentitySource.LOCAL,
+                1L,
+                IdentityStatus.DISABLED,
+                false,
+                now,
+                now
+        ));
+        when(keycloakAdminGateway.getUserRequiredActions(slug, "kc-sub-disabled"))
+                .thenReturn(Optional.of(List.of("UPDATE_PASSWORD")));
+        entitlementService.setEmployeeTemporaryPassword(
+                globalAdmin,
+                tenant.getId(),
+                disabledEmp.getId(),
+                new SetTemporaryPasswordRequest("Reactivate@2026!")
+        );
+        IdentityRecordEntity reloaded = identityRecordRepository.findById(disabledEmp.getId()).orElseThrow();
+        assertThat(reloaded.getStatus()).isEqualTo(IdentityStatus.ACTIVE);
+        assertThat(reloaded.isTempPasswordPending()).isTrue();
     }
 }

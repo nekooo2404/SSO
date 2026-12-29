@@ -4,6 +4,7 @@ import type { TenantGovernanceOverview } from "../../api/types";
 import { ModalDialog } from "../../components/ModalDialog";
 import { StatusBadge } from "../../components/ui/StatusBadge";
 import type { UnitDetailTab } from "../../domain/navigation";
+import { generateStrongTempPassword } from "../../domain/security";
 import type { Locale } from "../../i18n/messages";
 
 interface UnitOverviewTabProps {
@@ -297,15 +298,24 @@ export function UnitOverviewTab({
               <span>{isVi ? "Đặt mật khẩu tạm ngay (bắt buộc đổi ở lần đăng nhập đầu)" : "Set temporary password now"}</span>
             </label>
             {ownerTempMode === "temp" && (
-              <input
-                type="text"
-                required
-                minLength={12}
-                value={ownerTempPassword}
-                onChange={(e) => setOwnerTempPassword(e.target.value)}
-                placeholder={isVi ? "Tối thiểu 12 ký tự (chữ hoa, thường, số, ký tự đặc biệt)" : "Min 12 chars with upper, lower, digit, symbol"}
-                className="wm-input mt-2 font-mono"
-              />
+              <div className="mt-2 flex items-center gap-2">
+                <input
+                  type="text"
+                  required
+                  minLength={12}
+                  value={ownerTempPassword}
+                  onChange={(e) => setOwnerTempPassword(e.target.value)}
+                  placeholder={isVi ? "Tối thiểu 12 ký tự (chữ hoa, thường, số, ký tự đặc biệt)" : "Min 12 chars with upper, lower, digit, symbol"}
+                  className="wm-input flex-1 font-mono"
+                />
+                <button
+                  type="button"
+                  onClick={() => setOwnerTempPassword(generateStrongTempPassword())}
+                  className="wm-btn-secondary h-9 shrink-0 px-3 text-xs"
+                >
+                  {isVi ? "Tạo ngẫu nhiên" : "Generate"}
+                </button>
+              </div>
             )}
           </fieldset>
 

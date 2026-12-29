@@ -9,7 +9,7 @@ import { partitionApprovals, summarizeApproval } from "../approvals";
 import { computePermissionDiff, computeModuleProgress } from "../permissions";
 import { buildNavigationGroups, parseHashRoute } from "../navigation";
 import { collapseAuditEntries, formatVietnamDate, formatVietnamDateTime } from "../audit";
-import { resolveSecuritySessions, resolveWebPushState } from "../security";
+import { resolveSecuritySessions, resolveWebPushState, generateStrongTempPassword } from "../security";
 import type {
   AdminMeResponse,
   ApprovalRequestResponse,
@@ -336,5 +336,16 @@ describe("security domain", () => {
     const blocked = resolveWebPushState("denied", 0, true);
     expect(blocked.permissionState).toBe("denied");
     expect(blocked.canRegisterDevice).toBe(false);
+  });
+
+  it("generateStrongTempPassword satisfies Keycloak enterprise complexity rules (>=12, upper, lower, digit, symbol)", () => {
+    for (let i = 0; i < 10; i++) {
+      const pwd = generateStrongTempPassword();
+      expect(pwd.length).toBeGreaterThanOrEqual(12);
+      expect(/[A-Z]/.test(pwd)).toBe(true);
+      expect(/[a-z]/.test(pwd)).toBe(true);
+      expect(/[0-9]/.test(pwd)).toBe(true);
+      expect(/[^A-Za-z0-9]/.test(pwd)).toBe(true);
+    }
   });
 });

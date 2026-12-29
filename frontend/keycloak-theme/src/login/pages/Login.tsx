@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Template } from "../Template";
 import { classifySafeErrorReason, getMessages } from "../i18n";
 
@@ -42,6 +42,27 @@ export function Login({ kcContext }: { kcContext: any }) {
   const t = getMessages(kcContext.locale?.currentLanguageTag);
   const [submitting, setSubmitting] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [tabMayBeStale, setTabMayBeStale] = useState(false);
+  const mountedAtRef = useRef<number>(Date.now());
+
+  // Proactively warn if this login tab sat idle for >= 20 minutes before Keycloak's 30-minute code expires
+  useEffect(() => {
+    const STALE_MS = 20 * 60 * 1000;
+    const checkStale = () => {
+      if (Date.now() - mountedAtRef.current >= STALE_MS) {
+        setTabMayBeStale(true);
+      }
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") checkStale();
+    };
+    window.addEventListener("focus", checkStale);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("focus", checkStale);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, []);
 
   const realmName = typeof kcContext.realm?.name === "string" ? kcContext.realm.name.trim() : "";
   const isPlatformRealm = realmName.toLowerCase() === "platform";
@@ -83,6 +104,15 @@ export function Login({ kcContext }: { kcContext: any }) {
           </span>
           <a href="/" className="font-medium sso-link">
             {t.switchUnitShort}
+          </a>
+        </div>
+      )}
+
+      {tabMayBeStale && !isSessionRefreshed && (
+        <div role="status" className="mb-5 sso-alert-warning flex flex-wrap items-center justify-between gap-2">
+          <span>{t.sessionRefreshedNotice}</span>
+          <a href="/" className="font-semibold underline">
+            {t.backToUnitLoginLink}
           </a>
         </div>
       )}

@@ -30,6 +30,10 @@ public interface IdentityRecordRepository extends JpaRepository<IdentityRecordEn
 
     boolean existsByTenantIdAndEmployeeCode(UUID tenantId, String employeeCode);
 
+    boolean existsByTenantIdAndEmployeeCodeIgnoreCase(UUID tenantId, String employeeCode);
+
+    boolean existsByTenantIdAndEmailIgnoreCase(UUID tenantId, String email);
+
     Optional<IdentityRecordEntity> findByIssuerAndSubject(String issuer, String subject);
 
     List<IdentityRecordEntity> findByTenantIdOrderByCreatedAtDesc(UUID tenantId);

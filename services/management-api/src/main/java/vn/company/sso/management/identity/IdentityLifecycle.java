@@ -15,6 +15,7 @@ import vn.company.sso.management.exception.ConflictException;
 import vn.company.sso.management.exception.ForbiddenException;
 import vn.company.sso.management.exception.NotFoundException;
 import vn.company.sso.management.keycloak.KeycloakAdminGateway;
+import vn.company.sso.management.keycloak.KeycloakOperationException;
 import vn.company.sso.management.keycloak.KeycloakUserRequest;
 import vn.company.sso.management.outbox.OutboxService;
 import vn.company.sso.management.security.AdminPrincipal;
@@ -108,8 +109,15 @@ public class IdentityLifecycle {
 
         assertCommercialQuotas(tenant, email, true);
 
-        if (identityRecordRepository.existsByTenantIdAndEmployeeCode(tenant.getId(), employeeCode)) {
-            throw new ConflictException("Employee already exists with employeeCode=" + employeeCode);
+        if (identityRecordRepository.existsByTenantIdAndEmployeeCodeIgnoreCase(tenant.getId(), employeeCode)) {
+            throw new ConflictException(
+                    "Mã nhân sự '" + employeeCode + "' đã tồn tại trong đơn vị này. Hãy dùng mã khác hoặc cập nhật tài khoản hiện có."
+            );
+        }
+        if (identityRecordRepository.existsByTenantIdAndEmailIgnoreCase(tenant.getId(), email)) {
+            throw new ConflictException(
+                    "Email '" + email + "' đã được dùng cho một tài khoản khác trong đơn vị này."
+            );
         }
 
         boolean hasTempPassword = StringUtils.hasText(cmd.temporaryPassword());
@@ -117,17 +125,34 @@ public class IdentityLifecycle {
             validateTemporaryPassword(cmd.temporaryPassword());
         }
 
-        String subject = keycloakAdminGateway.createUser(
-                tenant.getSlug(),
-                new KeycloakUserRequest(
-                        employeeCode,
-                        email,
-                        firstName,
-                        lastName,
-                        true,
-                        HrmSyncService.ONBOARDING_REQUIRED_ACTIONS
-                )
-        );
+        boolean requireMfaOnFirstLogin = cmd.companyOwner()
+                || "REQUIRED_ALL".equalsIgnoreCase(tenant.getMfaPolicy());
+        List<String> requiredActions = requireMfaOnFirstLogin
+                ? HrmSyncService.ONBOARDING_REQUIRED_ACTIONS
+                : List.of("UPDATE_PASSWORD");
+
+        String subject;
+        try {
+            subject = keycloakAdminGateway.createUser(
+                    tenant.getSlug(),
+                    new KeycloakUserRequest(
+                            employeeCode,
+                            email,
+                            firstName,
+                            lastName,
+                            true,
+                            requiredActions
+                    )
+            );
+        } catch (KeycloakOperationException ex) {
+            if (ex.getHttpStatus() == 409) {
+                throw new ConflictException(
+                        "Tài khoản với mã nhân sự '" + employeeCode + "' hoặc email '" + email
+                                + "' đã tồn tại trên hệ thống xác thực của đơn vị này."
+                );
+            }
+            throw ex;
+        }
 
         String correlationId = CorrelationIdFilter.currentCorrelationId();
         if (hasTempPassword) {
@@ -146,7 +171,7 @@ public class IdentityLifecycle {
                 keycloakAdminGateway.sendExecuteActionsEmail(
                         tenant.getSlug(),
                         subject,
-                        HrmSyncService.ONBOARDING_REQUIRED_ACTIONS
+                        requiredActions
                 );
             } catch (RuntimeException ex) {
                 log.warn("Failed to send onboarding email for tenant={} employeeCode={} sub={}: {}",
@@ -271,6 +296,9 @@ public class IdentityLifecycle {
         IdentityRecordEntity saved = Objects.requireNonNull(transactionTemplate.execute(tx -> {
             IdentityRecordEntity managed = identityRecordRepository.findById(user.getId())
                     .orElseThrow(() -> new NotFoundException("Identity not found: " + user.getId()));
+            if (managed.getStatus() == IdentityStatus.DISABLED) {
+                managed.setStatus(IdentityStatus.ACTIVE);
+            }
             managed.setTempPasswordPending(true);
             managed.setUpdatedAt(Instant.now());
             return identityRecordRepository.saveAndFlush(managed);

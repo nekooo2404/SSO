@@ -51,3 +51,39 @@ export function resolveWebPushState(
     canSendTest: browserSupported && normalizedPerm === "granted" && hasDevices
   };
 }
+
+const UPPER = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+const LOWER = "abcdefghjkmnpqrstuvwxyz";
+const DIGITS = "23456789";
+const SYMBOLS = "@#$!%&*";
+const ALL_CHARS = UPPER + LOWER + DIGITS + SYMBOLS;
+
+/**
+ * Generates a policy-compliant 14-character temporary password (guaranteed uppercase,
+ * lowercase, digit, symbol, avoiding ambiguous 0/O/1/l/I characters).
+ */
+export function generateStrongTempPassword(length = 14): string {
+  const targetLen = Math.max(12, length);
+  const pick = (pool: string): string => {
+    if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+      const buf = new Uint32Array(1);
+      crypto.getRandomValues(buf);
+      return pool[buf[0] % pool.length];
+    }
+    return pool[Math.floor(Math.random() * pool.length)];
+  };
+
+  const chars = [pick(UPPER), pick(LOWER), pick(DIGITS), pick(SYMBOLS)];
+  while (chars.length < targetLen) {
+    chars.push(pick(ALL_CHARS));
+  }
+  for (let i = chars.length - 1; i > 0; i--) {
+    const buf = new Uint32Array(1);
+    const j =
+      typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function"
+        ? (crypto.getRandomValues(buf), buf[0] % (i + 1))
+        : Math.floor(Math.random() * (i + 1));
+    [chars[i], chars[j]] = [chars[j], chars[i]];
+  }
+  return chars.join("");
+}
