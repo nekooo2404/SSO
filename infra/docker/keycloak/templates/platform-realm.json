@@ -104,7 +104,7 @@
     },
     {
       "alias": "browser-mandatory-mfa-forms",
-      "description": "LoA 2 (Direct Passkey or Password+2FA) and LoA 1 (Password or Direct Passkey)",
+      "description": "Platform LoA 2: Direct 1-touch Passkey (no OTP) or Password + 2FA",
       "providerId": "basic-flow",
       "topLevel": false,
       "builtIn": false,
@@ -115,19 +115,12 @@
           "requirement": "CONDITIONAL",
           "priority": 10,
           "userSetupAllowed": false
-        },
-        {
-          "authenticatorFlow": true,
-          "flowAlias": "browser-mandatory-mfa-loa1",
-          "requirement": "CONDITIONAL",
-          "priority": 20,
-          "userSetupAllowed": false
         }
       ]
     },
     {
       "alias": "browser-mandatory-mfa-2fa",
-      "description": "LoA 2: Direct Passkey (UV=required) or Password + 2FA",
+      "description": "LoA 2: Direct Passkey (UV=required, no OTP) or Password + 2FA",
       "providerId": "basic-flow",
       "topLevel": false,
       "builtIn": false,
@@ -150,18 +143,11 @@
     },
     {
       "alias": "browser-mandatory-mfa-loa2-methods",
-      "description": "LoA 2 methods: Step-Up 2FA, Password + 2FA, or Direct 1-touch Passkey",
+      "description": "LoA 2 methods: Password + 2FA or Direct 1-touch Passkey",
       "providerId": "basic-flow",
       "topLevel": false,
       "builtIn": false,
       "authenticationExecutions": [
-        {
-          "authenticatorFlow": true,
-          "flowAlias": "browser-mandatory-mfa-stepup-enrolled",
-          "requirement": "ALTERNATIVE",
-          "priority": 5,
-          "userSetupAllowed": false
-        },
         {
           "authenticatorFlow": true,
           "flowAlias": "browser-mandatory-mfa-pw-2fa",
@@ -174,39 +160,6 @@
           "requirement": "ALTERNATIVE",
           "priority": 20,
           "userSetupAllowed": false
-        }
-      ]
-    },
-    {
-      "alias": "browser-mandatory-mfa-stepup-enrolled",
-      "description": "Step-Up 2FA for already-authenticated session (Passkey or OTP)",
-      "providerId": "basic-flow",
-      "topLevel": false,
-      "builtIn": false,
-      "authenticationExecutions": [
-        {
-          "authenticator": "conditional-user-configured",
-          "requirement": "REQUIRED",
-          "priority": 5,
-          "userSetupAllowed": false
-        },
-        {
-          "authenticator": "webauthn-authenticator-passwordless",
-          "requirement": "ALTERNATIVE",
-          "priority": 10,
-          "userSetupAllowed": true
-        },
-        {
-          "authenticator": "webauthn-authenticator",
-          "requirement": "ALTERNATIVE",
-          "priority": 20,
-          "userSetupAllowed": true
-        },
-        {
-          "authenticator": "auth-otp-form",
-          "requirement": "ALTERNATIVE",
-          "priority": 30,
-          "userSetupAllowed": true
         }
       ]
     },
@@ -227,50 +180,6 @@
           "authenticatorFlow": true,
           "flowAlias": "browser-mandatory-mfa-2fa-factors",
           "requirement": "REQUIRED",
-          "priority": 20,
-          "userSetupAllowed": false
-        }
-      ]
-    },
-    {
-      "alias": "browser-mandatory-mfa-loa1",
-      "description": "LoA 1: Username/Password or Direct Passkey",
-      "providerId": "basic-flow",
-      "topLevel": false,
-      "builtIn": false,
-      "authenticationExecutions": [
-        {
-          "authenticator": "conditional-level-of-authentication",
-          "authenticatorConfig": "loa1-password-config",
-          "requirement": "REQUIRED",
-          "priority": 10,
-          "userSetupAllowed": false
-        },
-        {
-          "authenticatorFlow": true,
-          "flowAlias": "browser-mandatory-mfa-loa1-methods",
-          "requirement": "REQUIRED",
-          "priority": 20,
-          "userSetupAllowed": false
-        }
-      ]
-    },
-    {
-      "alias": "browser-mandatory-mfa-loa1-methods",
-      "description": "Primary sign-in methods: Password or Passkey (Windows Hello / Touch ID)",
-      "providerId": "basic-flow",
-      "topLevel": false,
-      "builtIn": false,
-      "authenticationExecutions": [
-        {
-          "authenticator": "auth-username-password-form",
-          "requirement": "ALTERNATIVE",
-          "priority": 10,
-          "userSetupAllowed": false
-        },
-        {
-          "authenticator": "webauthn-authenticator-passwordless",
-          "requirement": "ALTERNATIVE",
           "priority": 20,
           "userSetupAllowed": false
         }

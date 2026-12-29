@@ -153,129 +153,22 @@
     },
     {
       "alias": "browser-mandatory-mfa-forms",
-      "description": "LoA 2 (Direct Passkey or Password+2FA) and LoA 1 (Password or Direct Passkey)",
+      "description": "LoA 1 (Password or Passkey) followed by LoA 2 Step-Up MFA (Passkey or OTP)",
       "providerId": "basic-flow",
       "topLevel": false,
       "builtIn": false,
       "authenticationExecutions": [
-        {
-          "authenticatorFlow": true,
-          "flowAlias": "browser-mandatory-mfa-2fa",
-          "requirement": "CONDITIONAL",
-          "priority": 10,
-          "userSetupAllowed": false
-        },
         {
           "authenticatorFlow": true,
           "flowAlias": "browser-mandatory-mfa-loa1",
           "requirement": "CONDITIONAL",
-          "priority": 20,
-          "userSetupAllowed": false
-        }
-      ]
-    },
-    {
-      "alias": "browser-mandatory-mfa-2fa",
-      "description": "LoA 2: Direct Passkey (UV=required) or Password + 2FA",
-      "providerId": "basic-flow",
-      "topLevel": false,
-      "builtIn": false,
-      "authenticationExecutions": [
-        {
-          "authenticator": "conditional-level-of-authentication",
-          "authenticatorConfig": "loa2-mfa-config",
-          "requirement": "REQUIRED",
-          "priority": 5,
-          "userSetupAllowed": false
-        },
-        {
-          "authenticatorFlow": true,
-          "flowAlias": "browser-mandatory-mfa-loa2-methods",
-          "requirement": "REQUIRED",
-          "priority": 10,
-          "userSetupAllowed": false
-        }
-      ]
-    },
-    {
-      "alias": "browser-mandatory-mfa-loa2-methods",
-      "description": "LoA 2 methods: Step-Up 2FA, Password + 2FA, or Direct 1-touch Passkey",
-      "providerId": "basic-flow",
-      "topLevel": false,
-      "builtIn": false,
-      "authenticationExecutions": [
-        {
-          "authenticatorFlow": true,
-          "flowAlias": "browser-mandatory-mfa-stepup-enrolled",
-          "requirement": "ALTERNATIVE",
-          "priority": 5,
-          "userSetupAllowed": false
-        },
-        {
-          "authenticatorFlow": true,
-          "flowAlias": "browser-mandatory-mfa-pw-2fa",
-          "requirement": "ALTERNATIVE",
-          "priority": 10,
-          "userSetupAllowed": false
-        },
-        {
-          "authenticator": "webauthn-authenticator-passwordless",
-          "requirement": "ALTERNATIVE",
-          "priority": 20,
-          "userSetupAllowed": false
-        }
-      ]
-    },
-    {
-      "alias": "browser-mandatory-mfa-stepup-enrolled",
-      "description": "Step-Up 2FA for already-authenticated session (Passkey or OTP)",
-      "providerId": "basic-flow",
-      "topLevel": false,
-      "builtIn": false,
-      "authenticationExecutions": [
-        {
-          "authenticator": "conditional-user-configured",
-          "requirement": "REQUIRED",
-          "priority": 5,
-          "userSetupAllowed": false
-        },
-        {
-          "authenticator": "webauthn-authenticator-passwordless",
-          "requirement": "ALTERNATIVE",
-          "priority": 10,
-          "userSetupAllowed": true
-        },
-        {
-          "authenticator": "webauthn-authenticator",
-          "requirement": "ALTERNATIVE",
-          "priority": 20,
-          "userSetupAllowed": true
-        },
-        {
-          "authenticator": "auth-otp-form",
-          "requirement": "ALTERNATIVE",
-          "priority": 30,
-          "userSetupAllowed": true
-        }
-      ]
-    },
-    {
-      "alias": "browser-mandatory-mfa-pw-2fa",
-      "description": "Username & Password followed by 2nd Factor (Passkey or OTP)",
-      "providerId": "basic-flow",
-      "topLevel": false,
-      "builtIn": false,
-      "authenticationExecutions": [
-        {
-          "authenticator": "auth-username-password-form",
-          "requirement": "REQUIRED",
           "priority": 10,
           "userSetupAllowed": false
         },
         {
           "authenticatorFlow": true,
-          "flowAlias": "browser-mandatory-mfa-2fa-factors",
-          "requirement": "REQUIRED",
+          "flowAlias": "browser-mandatory-mfa-2fa",
+          "requirement": "CONDITIONAL",
           "priority": 20,
           "userSetupAllowed": false
         }
@@ -321,6 +214,29 @@
           "authenticator": "webauthn-authenticator-passwordless",
           "requirement": "ALTERNATIVE",
           "priority": 20,
+          "userSetupAllowed": false
+        }
+      ]
+    },
+    {
+      "alias": "browser-mandatory-mfa-2fa",
+      "description": "LoA 2: Step-Up MFA (Passkey or OTP)",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "conditional-level-of-authentication",
+          "authenticatorConfig": "loa2-mfa-config",
+          "requirement": "REQUIRED",
+          "priority": 5,
+          "userSetupAllowed": false
+        },
+        {
+          "authenticatorFlow": true,
+          "flowAlias": "browser-mandatory-mfa-2fa-factors",
+          "requirement": "REQUIRED",
+          "priority": 10,
           "userSetupAllowed": false
         }
       ]
