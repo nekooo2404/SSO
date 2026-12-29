@@ -234,57 +234,14 @@ def ensure_loa_browser_flow(
         find_execution(kc, realm, loa1_methods_alias, provider_id="auth-username-password-form"),
         "ALTERNATIVE",
     )
-    passkey_alias = f"{LOA_FLOW_ALIAS}-passkey"
     kc.post(
-        f"/admin/realms/{realm}/authentication/flows/{loa1_methods_alias}/executions/flow",
-        {
-            "alias": passkey_alias,
-            "type": "basic-flow",
-            "provider": "registration-page-form",
-            "description": "Direct Passwordless Passkey Sign-In (Windows Hello / macOS Touch ID -> LoA 2)",
-        },
-    )
-    set_execution_requirement(
-        kc, realm, loa1_methods_alias,
-        find_execution(kc, realm, loa1_methods_alias, display_name=passkey_alias),
-        "ALTERNATIVE",
-    )
-    kc.post(
-        f"/admin/realms/{realm}/authentication/flows/{passkey_alias}/executions/execution",
+        f"/admin/realms/{realm}/authentication/flows/{loa1_methods_alias}/executions/execution",
         {"provider": "webauthn-authenticator-passwordless"},
     )
     set_execution_requirement(
-        kc, realm, passkey_alias,
-        find_execution(kc, realm, passkey_alias, provider_id="webauthn-authenticator-passwordless"),
-        "REQUIRED",
-    )
-    passkey_loa2_alias = f"{LOA_FLOW_ALIAS}-passkey-loa2"
-    kc.post(
-        f"/admin/realms/{realm}/authentication/flows/{passkey_alias}/executions/flow",
-        {
-            "alias": passkey_loa2_alias,
-            "type": "basic-flow",
-            "provider": "registration-page-form",
-            "description": "Stamp LoA 2 after verified Passkey authentication",
-        },
-    )
-    set_execution_requirement(
-        kc, realm, passkey_alias,
-        find_execution(kc, realm, passkey_alias, display_name=passkey_loa2_alias),
-        "CONDITIONAL",
-    )
-    kc.post(
-        f"/admin/realms/{realm}/authentication/flows/{passkey_loa2_alias}/executions/execution",
-        {"provider": "conditional-level-of-authentication"},
-    )
-    pk_loa_cond = find_execution(kc, realm, passkey_loa2_alias, provider_id="conditional-level-of-authentication")
-    set_execution_requirement(kc, realm, passkey_loa2_alias, pk_loa_cond, "REQUIRED")
-    kc.post(
-        f"/admin/realms/{realm}/authentication/executions/{pk_loa_cond['id']}/config",
-        {
-            "alias": f"{realm}-passkey-loa2-config",
-            "config": {"loa-condition-level": "2", "loa-max-age": str(loa2_max_age)},
-        },
+        kc, realm, loa1_methods_alias,
+        find_execution(kc, realm, loa1_methods_alias, provider_id="webauthn-authenticator-passwordless"),
+        "ALTERNATIVE",
     )
 
     # 6. LoA 2 (MFA: OTP or WebAuthn) CONDITIONAL subflow

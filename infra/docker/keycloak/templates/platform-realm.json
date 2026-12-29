@@ -150,7 +150,7 @@
     },
     {
       "alias": "browser-mandatory-mfa-loa1-methods",
-      "description": "Primary sign-in methods: Password (LoA 1) or Direct Passkey (LoA 2)",
+      "description": "Primary sign-in methods: Password or Passkey (Windows Hello / Touch ID)",
       "providerId": "basic-flow",
       "topLevel": false,
       "builtIn": false,
@@ -162,8 +162,7 @@
           "userSetupAllowed": false
         },
         {
-          "authenticatorFlow": true,
-          "flowAlias": "browser-mandatory-mfa-passkey",
+          "authenticator": "webauthn-authenticator-passwordless",
           "requirement": "ALTERNATIVE",
           "priority": 20,
           "userSetupAllowed": false
@@ -246,44 +245,6 @@
           "requirement": "ALTERNATIVE",
           "priority": 30,
           "userSetupAllowed": true
-        }
-      ]
-    },
-    {
-      "alias": "browser-mandatory-mfa-passkey",
-      "description": "Direct Passwordless Passkey Sign-In (Windows Hello / macOS Touch ID -> LoA 2)",
-      "providerId": "basic-flow",
-      "topLevel": false,
-      "builtIn": false,
-      "authenticationExecutions": [
-        {
-          "authenticator": "webauthn-authenticator-passwordless",
-          "requirement": "REQUIRED",
-          "priority": 10,
-          "userSetupAllowed": false
-        },
-        {
-          "authenticatorFlow": true,
-          "flowAlias": "browser-mandatory-mfa-passkey-loa2",
-          "requirement": "CONDITIONAL",
-          "priority": 20,
-          "userSetupAllowed": false
-        }
-      ]
-    },
-    {
-      "alias": "browser-mandatory-mfa-passkey-loa2",
-      "description": "Stamp LoA 2 after verified Passkey authentication",
-      "providerId": "basic-flow",
-      "topLevel": false,
-      "builtIn": false,
-      "authenticationExecutions": [
-        {
-          "authenticator": "conditional-level-of-authentication",
-          "authenticatorConfig": "loa2-mfa-config",
-          "requirement": "REQUIRED",
-          "priority": 10,
-          "userSetupAllowed": false
         }
       ]
     },
