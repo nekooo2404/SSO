@@ -181,7 +181,207 @@ def ensure_loa_browser_flow(
         "ALTERNATIVE",
     )
 
-    # 5. LoA 1 (Password OR Direct 1-touch Passkey -> LoA 2) CONDITIONAL subflow
+    # 5. LoA 2 (Direct 1-touch Passkey OR Password + 2FA) CONDITIONAL subflow (unique loa=2!)
+    # Placed BEFORE LoA 1 so when LoA 2 is requested (platform realm or Step-Up MFA):
+    #   - Branch 1 (step-up-2fa-enrolled): already-authenticated LoA 1 user with Passkey/OTP verifies 2nd factor directly
+    #   - Branch 2 (pw-plus-2fa): Password + 2FA (enrolled Passkey/OTP or first-time TOTP enrollment)
+    #   - Branch 3 (webauthn-authenticator-passwordless): Direct 1-touch Windows Hello / macOS Touch ID -> grants LoA 2 with ZERO OTP!
+    loa2_alias = f"{LOA_FLOW_ALIAS}-loa2-mfa"
+    kc.post(
+        f"/admin/realms/{realm}/authentication/flows/{forms_alias}/executions/flow",
+        {
+            "alias": loa2_alias,
+            "type": "basic-flow",
+            "provider": "registration-page-form",
+            "description": "LoA 2: Direct Passkey (UV=required) or Password + 2FA",
+        },
+    )
+    set_execution_requirement(
+        kc, realm, forms_alias,
+        find_execution(kc, realm, forms_alias, display_name=loa2_alias),
+        "CONDITIONAL",
+    )
+    kc.post(
+        f"/admin/realms/{realm}/authentication/flows/{loa2_alias}/executions/execution",
+        {"provider": "conditional-level-of-authentication"},
+    )
+    loa2_cond = find_execution(kc, realm, loa2_alias, provider_id="conditional-level-of-authentication")
+    set_execution_requirement(kc, realm, loa2_alias, loa2_cond, "REQUIRED")
+    kc.post(
+        f"/admin/realms/{realm}/authentication/executions/{loa2_cond['id']}/config",
+        {
+            "alias": f"{realm}-loa2-config",
+            "config": {"loa-condition-level": "2", "loa-max-age": str(loa2_max_age)},
+        },
+    )
+
+    loa2_methods_alias = f"{LOA_FLOW_ALIAS}-loa2-methods"
+    kc.post(
+        f"/admin/realms/{realm}/authentication/flows/{loa2_alias}/executions/flow",
+        {
+            "alias": loa2_methods_alias,
+            "type": "basic-flow",
+            "provider": "registration-page-form",
+            "description": "LoA 2 methods: Step-Up 2FA, Password + 2FA, or Direct 1-touch Passkey",
+        },
+    )
+    set_execution_requirement(
+        kc, realm, loa2_alias,
+        find_execution(kc, realm, loa2_alias, display_name=loa2_methods_alias),
+        "REQUIRED",
+    )
+
+    # Branch 1 (ALTERNATIVE): Already-identified LoA 1 user stepping up to LoA 2 (skips password!)
+    stepup_enrolled_alias = f"{LOA_FLOW_ALIAS}-loa2-stepup-enrolled"
+    kc.post(
+        f"/admin/realms/{realm}/authentication/flows/{loa2_methods_alias}/executions/flow",
+        {
+            "alias": stepup_enrolled_alias,
+            "type": "basic-flow",
+            "provider": "registration-page-form",
+            "description": "Step-Up 2FA for already-authenticated session (Passkey or OTP)",
+        },
+    )
+    set_execution_requirement(
+        kc, realm, loa2_methods_alias,
+        find_execution(kc, realm, loa2_methods_alias, display_name=stepup_enrolled_alias),
+        "ALTERNATIVE",
+    )
+    kc.post(
+        f"/admin/realms/{realm}/authentication/flows/{stepup_enrolled_alias}/executions/execution",
+        {"provider": "conditional-user-configured"},
+    )
+    set_execution_requirement(
+        kc, realm, stepup_enrolled_alias,
+        find_execution(kc, realm, stepup_enrolled_alias, provider_id="conditional-user-configured"),
+        "REQUIRED",
+    )
+    for prov in ("webauthn-authenticator-passwordless", "webauthn-authenticator", "auth-otp-form"):
+        kc.post(
+            f"/admin/realms/{realm}/authentication/flows/{stepup_enrolled_alias}/executions/execution",
+            {"provider": prov},
+        )
+        set_execution_requirement(
+            kc, realm, stepup_enrolled_alias,
+            find_execution(kc, realm, stepup_enrolled_alias, provider_id=prov),
+            "ALTERNATIVE",
+        )
+
+    # Branch 2 (ALTERNATIVE): Fresh login with Password + 2nd Factor (Passkey, OTP, or first-time TOTP enrollment)
+    pw_2fa_alias = f"{LOA_FLOW_ALIAS}-loa2-pw-2fa"
+    kc.post(
+        f"/admin/realms/{realm}/authentication/flows/{loa2_methods_alias}/executions/flow",
+        {
+            "alias": pw_2fa_alias,
+            "type": "basic-flow",
+            "provider": "registration-page-form",
+            "description": "Username & Password followed by 2nd Factor (Passkey or OTP)",
+        },
+    )
+    set_execution_requirement(
+        kc, realm, loa2_methods_alias,
+        find_execution(kc, realm, loa2_methods_alias, display_name=pw_2fa_alias),
+        "ALTERNATIVE",
+    )
+    kc.post(
+        f"/admin/realms/{realm}/authentication/flows/{pw_2fa_alias}/executions/execution",
+        {"provider": "auth-username-password-form"},
+    )
+    set_execution_requirement(
+        kc, realm, pw_2fa_alias,
+        find_execution(kc, realm, pw_2fa_alias, provider_id="auth-username-password-form"),
+        "REQUIRED",
+    )
+
+    factors_alias = f"{LOA_FLOW_ALIAS}-loa2-factors"
+    kc.post(
+        f"/admin/realms/{realm}/authentication/flows/{pw_2fa_alias}/executions/flow",
+        {
+            "alias": factors_alias,
+            "type": "basic-flow",
+            "provider": "registration-page-form",
+            "description": "2FA verification (enrolled Passkey/OTP) or first-time TOTP enrollment",
+        },
+    )
+    set_execution_requirement(
+        kc, realm, pw_2fa_alias,
+        find_execution(kc, realm, pw_2fa_alias, display_name=factors_alias),
+        "REQUIRED",
+    )
+
+    enrolled_alias = f"{LOA_FLOW_ALIAS}-loa2-enrolled"
+    kc.post(
+        f"/admin/realms/{realm}/authentication/flows/{factors_alias}/executions/flow",
+        {
+            "alias": enrolled_alias,
+            "type": "basic-flow",
+            "provider": "registration-page-form",
+            "description": "Enrolled 2FA factors (Passkey or TOTP)",
+        },
+    )
+    set_execution_requirement(
+        kc, realm, factors_alias,
+        find_execution(kc, realm, factors_alias, display_name=enrolled_alias),
+        "ALTERNATIVE",
+    )
+    kc.post(
+        f"/admin/realms/{realm}/authentication/flows/{enrolled_alias}/executions/execution",
+        {"provider": "conditional-user-configured"},
+    )
+    set_execution_requirement(
+        kc, realm, enrolled_alias,
+        find_execution(kc, realm, enrolled_alias, provider_id="conditional-user-configured"),
+        "REQUIRED",
+    )
+    for prov in ("webauthn-authenticator-passwordless", "webauthn-authenticator", "auth-otp-form"):
+        kc.post(
+            f"/admin/realms/{realm}/authentication/flows/{enrolled_alias}/executions/execution",
+            {"provider": prov},
+        )
+        set_execution_requirement(
+            kc, realm, enrolled_alias,
+            find_execution(kc, realm, enrolled_alias, provider_id=prov),
+            "ALTERNATIVE",
+        )
+
+    enroll_alias = f"{LOA_FLOW_ALIAS}-loa2-enroll-totp"
+    kc.post(
+        f"/admin/realms/{realm}/authentication/flows/{factors_alias}/executions/flow",
+        {
+            "alias": enroll_alias,
+            "type": "basic-flow",
+            "provider": "registration-page-form",
+            "description": "First-time TOTP enrollment when no 2FA factor is configured yet",
+        },
+    )
+    set_execution_requirement(
+        kc, realm, factors_alias,
+        find_execution(kc, realm, factors_alias, display_name=enroll_alias),
+        "ALTERNATIVE",
+    )
+    kc.post(
+        f"/admin/realms/{realm}/authentication/flows/{enroll_alias}/executions/execution",
+        {"provider": "auth-otp-form"},
+    )
+    set_execution_requirement(
+        kc, realm, enroll_alias,
+        find_execution(kc, realm, enroll_alias, provider_id="auth-otp-form"),
+        "REQUIRED",
+    )
+
+    # Branch 3 (ALTERNATIVE): Direct 1-touch Passwordless Passkey (Windows Hello / macOS Touch ID) -> satisfies LoA 2 with NO OTP!
+    kc.post(
+        f"/admin/realms/{realm}/authentication/flows/{loa2_methods_alias}/executions/execution",
+        {"provider": "webauthn-authenticator-passwordless"},
+    )
+    set_execution_requirement(
+        kc, realm, loa2_methods_alias,
+        find_execution(kc, realm, loa2_methods_alias, provider_id="webauthn-authenticator-passwordless"),
+        "ALTERNATIVE",
+    )
+
+    # 6. LoA 1 (Password OR Direct Passkey) CONDITIONAL subflow (unique loa=1!)
+    # Runs only when LoA 1 is requested (standard tenant sign-in) and LoA 2 did not already authenticate the user.
     loa1_alias = f"{LOA_FLOW_ALIAS}-loa1-password"
     kc.post(
         f"/admin/realms/{realm}/authentication/flows/{forms_alias}/executions/flow",
@@ -217,7 +417,7 @@ def ensure_loa_browser_flow(
             "alias": loa1_methods_alias,
             "type": "basic-flow",
             "provider": "registration-page-form",
-            "description": "Primary sign-in methods: Password (LoA 1) or Direct Passkey (LoA 2)",
+            "description": "Primary sign-in methods: Password or Direct Passkey",
         },
     )
     set_execution_requirement(
@@ -242,114 +442,6 @@ def ensure_loa_browser_flow(
         kc, realm, loa1_methods_alias,
         find_execution(kc, realm, loa1_methods_alias, provider_id="webauthn-authenticator-passwordless"),
         "ALTERNATIVE",
-    )
-
-    # 6. LoA 2 (MFA: OTP or WebAuthn) CONDITIONAL subflow
-    loa2_alias = f"{LOA_FLOW_ALIAS}-loa2-mfa"
-    kc.post(
-        f"/admin/realms/{realm}/authentication/flows/{forms_alias}/executions/flow",
-        {
-            "alias": loa2_alias,
-            "type": "basic-flow",
-            "provider": "registration-page-form",
-            "description": "LoA 2: Mandatory 2nd Factor (TOTP or WebAuthn Passkey)",
-        },
-    )
-    set_execution_requirement(
-        kc, realm, forms_alias,
-        find_execution(kc, realm, forms_alias, display_name=loa2_alias),
-        "CONDITIONAL",
-    )
-    kc.post(
-        f"/admin/realms/{realm}/authentication/flows/{loa2_alias}/executions/execution",
-        {"provider": "conditional-level-of-authentication"},
-    )
-    loa2_cond = find_execution(kc, realm, loa2_alias, provider_id="conditional-level-of-authentication")
-    set_execution_requirement(kc, realm, loa2_alias, loa2_cond, "REQUIRED")
-    kc.post(
-        f"/admin/realms/{realm}/authentication/executions/{loa2_cond['id']}/config",
-        {
-            "alias": f"{realm}-loa2-config",
-            "config": {"loa-condition-level": "2", "loa-max-age": str(loa2_max_age)},
-        },
-    )
-
-    factors_alias = f"{LOA_FLOW_ALIAS}-loa2-factors"
-    kc.post(
-        f"/admin/realms/{realm}/authentication/flows/{loa2_alias}/executions/flow",
-        {
-            "alias": factors_alias,
-            "type": "basic-flow",
-            "provider": "registration-page-form",
-            "description": "2FA verification (enrolled OTP/WebAuthn) or first-time TOTP enrollment",
-        },
-    )
-    set_execution_requirement(
-        kc, realm, loa2_alias,
-        find_execution(kc, realm, loa2_alias, display_name=factors_alias),
-        "REQUIRED",
-    )
-
-    # Branch A (ALTERNATIVE): Enrolled users verify OTP or WebAuthn Passkey
-    enrolled_alias = f"{LOA_FLOW_ALIAS}-loa2-enrolled"
-    kc.post(
-        f"/admin/realms/{realm}/authentication/flows/{factors_alias}/executions/flow",
-        {
-            "alias": enrolled_alias,
-            "type": "basic-flow",
-            "provider": "registration-page-form",
-            "description": "Enrolled 2FA factors (TOTP or WebAuthn)",
-        },
-    )
-    set_execution_requirement(
-        kc, realm, factors_alias,
-        find_execution(kc, realm, factors_alias, display_name=enrolled_alias),
-        "ALTERNATIVE",
-    )
-    kc.post(
-        f"/admin/realms/{realm}/authentication/flows/{enrolled_alias}/executions/execution",
-        {"provider": "conditional-user-configured"},
-    )
-    set_execution_requirement(
-        kc, realm, enrolled_alias,
-        find_execution(kc, realm, enrolled_alias, provider_id="conditional-user-configured"),
-        "REQUIRED",
-    )
-    for prov in ("auth-otp-form", "webauthn-authenticator", "webauthn-authenticator-passwordless"):
-        kc.post(
-            f"/admin/realms/{realm}/authentication/flows/{enrolled_alias}/executions/execution",
-            {"provider": prov},
-        )
-        set_execution_requirement(
-            kc, realm, enrolled_alias,
-            find_execution(kc, realm, enrolled_alias, provider_id=prov),
-            "ALTERNATIVE",
-        )
-
-    # Branch B (ALTERNATIVE): Unenrolled users trigger automatic CONFIGURE_TOTP via REQUIRED auth-otp-form
-    enroll_alias = f"{LOA_FLOW_ALIAS}-loa2-enroll-totp"
-    kc.post(
-        f"/admin/realms/{realm}/authentication/flows/{factors_alias}/executions/flow",
-        {
-            "alias": enroll_alias,
-            "type": "basic-flow",
-            "provider": "registration-page-form",
-            "description": "First-time TOTP enrollment when no 2FA factor is configured yet",
-        },
-    )
-    set_execution_requirement(
-        kc, realm, factors_alias,
-        find_execution(kc, realm, factors_alias, display_name=enroll_alias),
-        "ALTERNATIVE",
-    )
-    kc.post(
-        f"/admin/realms/{realm}/authentication/flows/{enroll_alias}/executions/execution",
-        {"provider": "auth-otp-form"},
-    )
-    set_execution_requirement(
-        kc, realm, enroll_alias,
-        find_execution(kc, realm, enroll_alias, provider_id="auth-otp-form"),
-        "REQUIRED",
     )
 
 
