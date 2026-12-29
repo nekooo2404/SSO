@@ -616,6 +616,7 @@ export interface EmployeeGovernanceView {
   adminOfProducts: string[];
   grants: UserEffectiveGrantView[];
   tempPasswordPending?: boolean;
+  globalAdmin?: boolean;
 }
 
 export interface CommercialProfileSummary {

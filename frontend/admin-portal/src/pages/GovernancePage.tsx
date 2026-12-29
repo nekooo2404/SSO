@@ -1092,11 +1092,16 @@ export function GovernancePage({ locale, currentUser }: GovernancePageProps) {
                         </span>
                       </div>
 
-                      {(emp.companyOwner || empAdminProducts.length > 0) && (
+                      {(emp.globalAdmin || emp.companyOwner || empAdminProducts.length > 0) && (
                         <div className="flex flex-wrap gap-1.5">
+                          {emp.globalAdmin && (
+                            <span className="wm-pill wm-pill-blue text-[11px]">
+                              {locale === "vi" ? "Quản trị toàn hệ thống" : "System Superadmin"}
+                            </span>
+                          )}
                           {emp.companyOwner && (
                             <span className="wm-pill wm-pill-blue text-[11px]">
-                              Chủ doanh nghiệp
+                              {locale === "vi" ? "Chủ doanh nghiệp" : "Company Owner"}
                             </span>
                           )}
                           {empAdminProducts.map((code) => (
@@ -1172,9 +1177,14 @@ export function GovernancePage({ locale, currentUser }: GovernancePageProps) {
                         <td>
                           <div className="font-medium text-[var(--text-primary)]">{emp.fullName}</div>
                           <div className="mt-0.5 flex flex-wrap gap-1">
+                            {emp.globalAdmin && (
+                              <span className="wm-pill wm-pill-blue text-[11px]">
+                                {locale === "vi" ? "Quản trị toàn hệ thống" : "System Superadmin"}
+                              </span>
+                            )}
                             {emp.companyOwner && (
                               <span className="wm-pill wm-pill-blue text-[11px]">
-                                Chủ doanh nghiệp
+                                {locale === "vi" ? "Chủ doanh nghiệp" : "Company Owner"}
                               </span>
                             )}
                             {empAdminProducts.map((code) => (

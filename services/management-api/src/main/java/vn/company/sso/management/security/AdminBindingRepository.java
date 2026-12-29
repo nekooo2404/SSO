@@ -41,6 +41,8 @@ public interface AdminBindingRepository extends JpaRepository<AdminBindingEntity
 
     List<AdminBindingEntity> findByTenantIdAndActiveTrue(UUID tenantId);
 
+    List<AdminBindingEntity> findByRoleAndActiveTrue(AdminRole role);
+
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("UPDATE AdminBindingEntity b SET b.issuer = :newIssuer WHERE b.tenantId = :tenantId AND b.issuer = :oldIssuer")
     int updateIssuerByTenantId(

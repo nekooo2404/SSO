@@ -321,4 +321,80 @@ describe("Frontend security & bug fixes", () => {
       expect(screen.getByTestId("login-auth-error")).toHaveTextContent(/hết thời gian chờ/i);
     });
   });
+
+  it("renders role and app-admin pills for Superadmin in GovernancePage and sidebar session-badge", async () => {
+    const overview: TenantGovernanceOverview = {
+      tenantId: "t-1",
+      tenantSlug: "qts",
+      tenantDisplayName: "QTS",
+      governanceMode: "SINGLE_APP_OWNER",
+      activeProductCount: 1,
+      canDelegateAppAdmins: false,
+      companyOwner: null,
+      entitlements: [],
+      employees: [
+        {
+          identityId: "id-super",
+          employeeCode: "NV-DIR-001",
+          issuer: "https://sso.qtsgroup.vn/realms/qts",
+          subject: "sub-super",
+          email: "superadmin@qtsgroup.vn",
+          fullName: "Super Admin",
+          status: "ACTIVE",
+          companyOwner: false,
+          globalAdmin: true,
+          adminOfProducts: ["qsystem"],
+          grants: []
+        }
+      ]
+    };
+    const superUser: AdminMeResponse = {
+      issuer: "https://sso.qtsgroup.vn/realms/platform",
+      subject: "sub-platform-super",
+      email: "superadmin",
+      role: "GLOBAL_ADMIN",
+      persona: "GLOBAL_ADMIN",
+      tenantId: null,
+      authTime: null,
+      global: true
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes("/api/v1/admin/tenants")) {
+          return Promise.resolve(jsonResponse([{ id: "t-1", slug: "qts", displayName: "QTS", status: "ACTIVE" }]));
+        }
+        if (url.includes("/api/v1/admin/entitlements/catalog")) {
+          return Promise.resolve(jsonResponse([]));
+        }
+        if (url.includes("/api/v1/admin/entitlements/tenants/t-1")) {
+          return Promise.resolve(jsonResponse(overview));
+        }
+        if (url.includes("/api/v1/admin/entitlements/access-requests")) {
+          return Promise.resolve(jsonResponse([]));
+        }
+        if (url.includes("/api/v1/auth/me")) {
+          return Promise.resolve(jsonResponse(superUser));
+        }
+        return Promise.resolve(jsonResponse([]));
+      })
+    );
+
+    const { unmount } = render(<GovernancePage locale="vi" currentUser={superUser} />);
+    await waitFor(() => {
+      const row = screen.getByTestId("core-hrm-row-NV-DIR-001");
+      expect(row).toHaveTextContent("Quản trị toàn hệ thống");
+      expect(row).toHaveTextContent("Admin: qsystem");
+    });
+    unmount();
+
+    render(<App />);
+    await waitFor(() => {
+      const badge = screen.getByTestId("session-badge");
+      expect(badge).toHaveTextContent("superadmin");
+      expect(badge).toHaveTextContent("Quản trị toàn hệ thống");
+      expect(badge).toHaveTextContent("Admin: Toàn hệ thống");
+    });
+  });
 });

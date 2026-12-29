@@ -120,7 +120,8 @@ public final class EntitlementDtos {
             boolean companyOwner,
             List<String> adminOfProducts,
             List<UserEffectiveGrantView> grants,
-            boolean tempPasswordPending
+            boolean tempPasswordPending,
+            boolean globalAdmin
     ) {
         public EmployeeGovernanceView(
                 UUID identityId,
@@ -134,7 +135,23 @@ public final class EntitlementDtos {
                 List<String> adminOfProducts,
                 List<UserEffectiveGrantView> grants
         ) {
-            this(identityId, employeeCode, issuer, subject, email, fullName, status, companyOwner, adminOfProducts, grants, false);
+            this(identityId, employeeCode, issuer, subject, email, fullName, status, companyOwner, adminOfProducts, grants, false, false);
+        }
+
+        public EmployeeGovernanceView(
+                UUID identityId,
+                String employeeCode,
+                String issuer,
+                String subject,
+                String email,
+                String fullName,
+                IdentityStatus status,
+                boolean companyOwner,
+                List<String> adminOfProducts,
+                List<UserEffectiveGrantView> grants,
+                boolean tempPasswordPending
+        ) {
+            this(identityId, employeeCode, issuer, subject, email, fullName, status, companyOwner, adminOfProducts, grants, tempPasswordPending, false);
         }
     }
 

@@ -706,10 +706,18 @@ public class TenantEntitlementService {
             grantsByIdentity.computeIfAbsent(g.getIdentityId(), k -> new ArrayList<>()).add(g);
         }
 
+        List<AdminBindingEntity> activeGlobalAdmins =
+                adminBindingRepository.findByRoleAndActiveTrue(AdminRole.GLOBAL_ADMIN);
+
         List<EmployeeGovernanceView> employeeViews = new ArrayList<>();
         for (IdentityRecordEntity id : identities) {
             boolean isOwner = ownerIdentityId != null && ownerIdentityId.equals(id.getId());
-            List<String> adminOf = adminProductsByIdentity.getOrDefault(id.getId(), List.of());
+            boolean isGlobalAdmin = isGlobalAdminIdentity(id, activeGlobalAdmins);
+            Set<String> adminProductSet = new LinkedHashSet<>(adminProductsByIdentity.getOrDefault(id.getId(), List.of()));
+            if (isGlobalAdmin && id.getStatus() == IdentityStatus.ACTIVE) {
+                adminProductSet.addAll(enabledCodes);
+            }
+            List<String> adminOf = new ArrayList<>(adminProductSet);
             List<UserAppGrantEntity> rawGrants = grantsByIdentity.getOrDefault(id.getId(), List.of());
 
             Map<String, UserEffectiveGrantView> grantViewByProduct = new LinkedHashMap<>();
@@ -774,7 +782,8 @@ public class TenantEntitlementService {
                     isOwner,
                     adminOf,
                     new ArrayList<>(grantViewByProduct.values()),
-                    id.isTempPasswordPending()
+                    id.isTempPasswordPending(),
+                    isGlobalAdmin
             ));
         }
 
@@ -790,6 +799,40 @@ public class TenantEntitlementService {
                 entitlementViews,
                 employeeViews
         );
+    }
+
+    private boolean isGlobalAdminIdentity(IdentityRecordEntity id, List<AdminBindingEntity> globalAdmins) {
+        if (id == null) {
+            return false;
+        }
+        String identityEmail = id.getEmail() != null ? id.getEmail().trim().toLowerCase(Locale.ROOT) : "";
+        String identityLocalPart = identityEmail.contains("@")
+                ? identityEmail.substring(0, identityEmail.indexOf('@'))
+                : identityEmail;
+        if (globalAdmins != null) {
+            for (AdminBindingEntity binding : globalAdmins) {
+                if (Objects.equals(binding.getIssuer(), id.getIssuer())
+                        && Objects.equals(binding.getSubject(), id.getSubject())) {
+                    return true;
+                }
+                String bindingEmail = binding.getEmail() != null
+                        ? binding.getEmail().trim().toLowerCase(Locale.ROOT)
+                        : "";
+                if (!bindingEmail.isEmpty()) {
+                    String bindingLocalPart = bindingEmail.contains("@")
+                            ? bindingEmail.substring(0, bindingEmail.indexOf('@'))
+                            : bindingEmail;
+                    if (!identityEmail.isEmpty()
+                            && (identityEmail.equals(bindingEmail) || identityLocalPart.equals(bindingLocalPart))) {
+                        return true;
+                    }
+                }
+            }
+        }
+        String compactName = id.getFullName() != null
+                ? id.getFullName().replaceAll("\\s+", "").toLowerCase(Locale.ROOT)
+                : "";
+        return "superadmin".equals(compactName);
     }
 
     // -------------------------------------------------------------------------

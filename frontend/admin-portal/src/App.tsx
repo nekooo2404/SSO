@@ -919,12 +919,24 @@ export function App() {
               data-testid="session-badge"
               className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-2.5 py-2 text-xs"
             >
-              <div className="flex items-center gap-2 font-medium text-[var(--text-primary)]">
-                <span className="wm-dot wm-dot-blue" aria-hidden="true" />
-                <span className="truncate">{roleLabel(currentUser.persona ?? currentUser.role, locale)}</span>
-              </div>
-              <div className="mt-0.5 truncate text-[var(--text-secondary)]">
+              <div className="truncate font-semibold text-[var(--text-primary)]">
                 {currentUser.email ?? currentUser.subject}
+              </div>
+              <div className="mt-1.5 flex flex-wrap gap-1">
+                <span className="wm-pill wm-pill-blue text-[11px]">
+                  {roleLabel(currentUser.persona ?? currentUser.role, locale)}
+                </span>
+                {currentUser.global ? (
+                  <span className="wm-pill wm-pill-green text-[11px]">
+                    {locale === "vi" ? "Admin: Toàn hệ thống" : "Admin: All apps"}
+                  </span>
+                ) : (
+                  (currentUser.appAdminProducts ?? []).map((code) => (
+                    <span key={code} className="wm-pill wm-pill-green text-[11px]">
+                      Admin: {code}
+                    </span>
+                  ))
+                )}
               </div>
             </div>
           )}
