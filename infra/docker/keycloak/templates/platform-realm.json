@@ -14,6 +14,7 @@
   "supportedLocales": ["vi", "en"],
   "defaultLocale": "vi",
   "accessTokenLifespan": 300,
+  "accessCodeLifespanUserAction": 900,
   "ssoSessionIdleTimeout": 3600,
   "ssoSessionMaxLifespan": 86400,
   "clientSessionIdleTimeout": 2700,

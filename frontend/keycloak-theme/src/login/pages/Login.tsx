@@ -195,11 +195,19 @@ export function Login({ kcContext }: { kcContext: any }) {
               (p: { alias: string; displayName: string; loginUrl: string }) => {
                 const label =
                   p.alias === "platform-sso" ? t.platformAdminSsoLabel : p.displayName;
+                // When logging into admin-portal on a tenant realm, jump directly to the platform
+                // realm OIDC login so Global Admins land in the central admin portal cleanly.
+                // For external tenant apps (e.g. QSystem), preserve Keycloak's broker loginUrl so
+                // Global Admins can SSO seamlessly into every tenant application.
+                const href =
+                  p.alias === "platform-sso" && kcContext.client?.clientId === "admin-portal"
+                    ? "/oauth2/authorization/platform"
+                    : p.loginUrl;
                 return (
                   <a
                     key={p.alias}
                     id={`social-${p.alias}`}
-                    href={p.loginUrl}
+                    href={href}
                     className="sso-btn-secondary w-full py-2.5 text-sm"
                   >
                     <svg
@@ -222,6 +230,14 @@ export function Login({ kcContext }: { kcContext: any }) {
               }
             )}
           </div>
+        </div>
+      )}
+
+      {kcContext.client?.clientId === "admin-portal" && (
+        <div className="mt-5 pt-4 border-t border-[var(--border-subtle)] text-center">
+          <a id="switchCompanyHome" href="/" className="text-xs font-medium sso-link">
+            {t.backToHomeLink}
+          </a>
         </div>
       )}
     </Template>

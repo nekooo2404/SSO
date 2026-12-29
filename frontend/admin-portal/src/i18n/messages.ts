@@ -30,6 +30,7 @@ export interface Messages {
     loginAdminFallbackHint: string;
     loginLoggedOutNotice: string;
     loginAuthError: string;
+    loginSessionExpiredError: string;
     loginFooterHint: string;
     navCoreGroup: string;
     navDirectoryGroup: string;
@@ -343,6 +344,8 @@ export const messages: Record<Locale, Messages> = {
       loginAdminFallbackHint: "Quản trị viên trung tâm QTS có thể để trống ID công ty và tiếp tục ngay.",
       loginLoggedOutNotice: "Bạn đã đăng xuất hoàn toàn khỏi QTS SSO.",
       loginAuthError: "Không thể đăng nhập. Hãy kiểm tra lại ID công ty hoặc liên hệ bộ phận hỗ trợ.",
+      loginSessionExpiredError:
+        "Phiên đăng nhập trước đó đã hết thời gian chờ. Vui lòng bấm tiếp tục để bắt đầu đăng nhập mới.",
       loginFooterHint: "QTS Group",
       navCoreGroup: "Vận hành",
       navDirectoryGroup: "Quản lý",
@@ -677,6 +680,8 @@ export const messages: Record<Locale, Messages> = {
       loginAdminFallbackHint: "QTS Central Administrators can leave Company ID blank and continue directly.",
       loginLoggedOutNotice: "You have signed out completely from QTS SSO.",
       loginAuthError: "Sign-in failed. Check your company ID or contact support.",
+      loginSessionExpiredError:
+        "Your previous sign-in session expired after being idle. Click continue to start a fresh sign-in.",
       loginFooterHint: "QTS Group",
       navCoreGroup: "Operations",
       navDirectoryGroup: "Management",

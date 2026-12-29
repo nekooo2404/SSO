@@ -235,7 +235,7 @@ describe("Enterprise SSO Keycloakify Login Pages (Proposal v2.3 H02, H11, H12)",
     expect(reqOpts.allowCredentials?.[0]?.transports).toEqual(["internal", "hybrid"]);
   });
 
-  it("Error page renders friendly message, hides raw traces, and restarts a fresh OIDC login instead of stale loginUrl", () => {
+  it("Error page renders accurate localized messages, hides raw traces, and restarts fresh OIDC login with portal home escape", () => {
     const errorCtx: any = {
       pageId: "error.ftl",
       themeType: "login",
@@ -250,12 +250,111 @@ describe("Enterprise SSO Keycloakify Login Pages (Proposal v2.3 H02, H11, H12)",
       skipLink: false
     };
 
-    const { container } = render(<KcPage kcContext={errorCtx} />);
+    const { container, unmount } = render(<KcPage kcContext={errorCtx} />);
     expect(screen.getByRole("alert")).toBeInTheDocument();
     expect(screen.getByText(/Không thể hoàn tất yêu cầu xác thực/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Unexpected error when handling/i)).not.toBeInTheDocument();
     const backLink = container.querySelector("a#backToApplication");
     expect(backLink).not.toBeNull();
     expect(backLink?.getAttribute("href")).toBe("/oauth2/authorization/cty-b");
     expect(backLink?.getAttribute("href")).not.toContain("login-actions/authenticate");
+    const homeLink = container.querySelector("a#backToPortalHome");
+    expect(homeLink?.getAttribute("href")).toBe("/");
+    unmount();
+
+    // Account disabled must NOT be mislabeled as session expired, and button renders even when skipLink=true
+    const disabledCtx: any = {
+      ...errorCtx,
+      skipLink: true,
+      message: { type: "error", summary: "Account is disabled, contact your administrator." }
+    };
+    const { container: disContainer, unmount: unmountDis } = render(<KcPage kcContext={disabledCtx} />);
+    expect(screen.getByRole("alert")).toHaveTextContent(/đang bị tạm khóa hoặc vô hiệu hóa/i);
+    expect(disContainer.querySelector("a#backToApplication")?.getAttribute("href")).toBe(
+      "/oauth2/authorization/cty-b"
+    );
+    unmountDis();
+
+    // External business app (e.g. QSystem) restarts via its client baseUrl; tenant-broker escapes to "/"
+    const externalCtx: any = {
+      ...errorCtx,
+      client: { clientId: "qsystem-pilot", baseUrl: "https://qsystem.is-local.org" },
+      message: { type: "error", summary: "Cookie not found. Please make sure cookies are enabled in your browser." }
+    };
+    const { container: extContainer, unmount: unmountExt } = render(<KcPage kcContext={externalCtx} />);
+    expect(screen.getByRole("alert")).toHaveTextContent(/cookie/i);
+    expect(extContainer.querySelector("a#backToApplication")?.getAttribute("href")).toBe(
+      "https://qsystem.is-local.org"
+    );
+    unmountExt();
+
+    const brokerCtx: any = {
+      ...errorCtx,
+      realm: { ...baseRealm, name: "platform" },
+      client: { clientId: "tenant-broker", baseUrl: "" }
+    };
+    const { container: brokerContainer } = render(<KcPage kcContext={brokerCtx} />);
+    expect(brokerContainer.querySelector("a#backToApplication")?.getAttribute("href")).toBe("/");
+    expect(brokerContainer.querySelector("a#backToPortalHome")).toBeNull();
+  });
+
+  it("LoginPageExpired renders branded expired page and restarts fresh OIDC login instead of stale loginRestartFlowUrl", () => {
+    const expiredCtx: any = {
+      pageId: "login-page-expired.ftl",
+      themeType: "login",
+      realm: baseRealm,
+      client: { clientId: "admin-portal", baseUrl: "https://sso.qtsgroup.vn" },
+      locale: baseLocale,
+      url: {
+        loginRestartFlowUrl: "/realms/cty-b/login-actions/restart?client_id=admin-portal&tab_id=stale",
+        loginAction: "/realms/cty-b/login-actions/authenticate?session_code=stale"
+      }
+    };
+
+    const { container } = render(<KcPage kcContext={expiredCtx} />);
+    expect(screen.getByText(/Trang đăng nhập đã hết hạn/i)).toBeInTheDocument();
+    const restartLink = container.querySelector("a#loginRestartLink");
+    expect(restartLink?.getAttribute("href")).toBe("/oauth2/authorization/cty-b");
+    expect(restartLink?.getAttribute("href")).not.toContain("login-actions");
+    expect(container.querySelector("a#backToPortalHome")?.getAttribute("href")).toBe("/");
+  });
+
+  it("Login routes platform-sso directly to /oauth2/authorization/platform on admin-portal, while preserving broker URL for external apps", () => {
+    const baseLoginCtx: any = {
+      pageId: "login.ftl",
+      themeType: "login",
+      realm: baseRealm,
+      locale: baseLocale,
+      url: { loginAction: "https://sso.qtsgroup.vn/realms/cty-b/login-actions/authenticate?session_code=ok" },
+      login: { username: "" },
+      auth: {},
+      usernameHidden: false,
+      social: {
+        providers: [
+          {
+            alias: "platform-sso",
+            displayName: "Platform Superadmin SSO",
+            loginUrl: "https://sso.qtsgroup.vn/realms/cty-b/broker/platform-sso/login"
+          }
+        ]
+      }
+    };
+
+    const { container: portalContainer, unmount } = render(
+      <KcPage kcContext={{ ...baseLoginCtx, client: { clientId: "admin-portal" } }} />
+    );
+    expect(portalContainer.querySelector("a#social-platform-sso")?.getAttribute("href")).toBe(
+      "/oauth2/authorization/platform"
+    );
+    expect(portalContainer.querySelector("a#switchCompanyHome")?.getAttribute("href")).toBe("/");
+    unmount();
+
+    const { container: appContainer } = render(
+      <KcPage kcContext={{ ...baseLoginCtx, client: { clientId: "qsystem-pilot" } }} />
+    );
+    expect(appContainer.querySelector("a#social-platform-sso")?.getAttribute("href")).toBe(
+      "https://sso.qtsgroup.vn/realms/cty-b/broker/platform-sso/login"
+    );
+    expect(appContainer.querySelector("a#switchCompanyHome")).toBeNull();
   });
 });

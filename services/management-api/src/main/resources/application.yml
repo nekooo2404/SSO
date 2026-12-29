@@ -3,6 +3,7 @@ server:
   forward-headers-strategy: framework
   servlet:
     session:
+      timeout: 60m
       cookie:
         http-only: true
         secure: true

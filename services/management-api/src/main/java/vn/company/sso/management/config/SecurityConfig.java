@@ -5,6 +5,7 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpSession;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
@@ -18,10 +19,12 @@ import org.springframework.security.config.annotation.web.configuration.EnableWe
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.oauth2.core.oidc.user.OidcUser;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
@@ -35,6 +38,7 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtAut
 import org.springframework.security.oauth2.server.resource.authentication.JwtIssuerAuthenticationManagerResolver;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.intercept.AuthorizationFilter;
+import org.springframework.security.web.authentication.AuthenticationFailureHandler;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.authentication.logout.LogoutSuccessHandler;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
@@ -241,7 +245,7 @@ public class SecurityConfig {
                 .oauth2Login(oauth2 -> oauth2
                         .authorizationEndpoint(ae -> ae.authorizationRequestResolver(authorizationRequestResolver))
                         .defaultSuccessUrl("/", true)
-                        .failureUrl("/?auth_error=1")
+                        .failureHandler(oauth2FailureHandler(clientRegistrationRepository))
                 )
                 .logout(logout -> logout
                         .logoutUrl("/api/v1/auth/logout")
@@ -252,6 +256,68 @@ public class SecurityConfig {
                 );
 
         return http.build();
+    }
+
+    static final String OAUTH2_STALE_RETRY_ATTR = "qts.oauth2.stale_retry_at";
+    private static final long OAUTH2_STALE_RETRY_WINDOW_MS = 60_000L;
+    private static final java.util.regex.Pattern SAFE_REGISTRATION_ID_PATTERN =
+            java.util.regex.Pattern.compile("^[a-z0-9][a-z0-9-]{0,62}$");
+    private static final String OAUTH2_CALLBACK_PREFIX = "/login/oauth2/code/";
+
+    public AuthenticationFailureHandler oauth2FailureHandler(ClientRegistrationRepository clientRegistrationRepository) {
+        return (request, response, exception) -> {
+            if (isStaleOAuth2StateFailure(exception)) {
+                String registrationId = extractCallbackRegistrationId(request.getRequestURI());
+                if (registrationId != null
+                        && SAFE_REGISTRATION_ID_PATTERN.matcher(registrationId).matches()
+                        && hasClientRegistration(clientRegistrationRepository, registrationId)) {
+                    HttpSession session = request.getSession(true);
+                    long now = System.currentTimeMillis();
+                    Object lastRetryObj = session.getAttribute(OAUTH2_STALE_RETRY_ATTR);
+                    boolean recentlyRetried = lastRetryObj instanceof Long lastRetry
+                            && (now - lastRetry) < OAUTH2_STALE_RETRY_WINDOW_MS;
+                    if (!recentlyRetried) {
+                        session.setAttribute(OAUTH2_STALE_RETRY_ATTR, now);
+                        response.sendRedirect("/oauth2/authorization/" + registrationId);
+                        return;
+                    }
+                }
+                response.sendRedirect("/?auth_error=expired");
+                return;
+            }
+            response.sendRedirect("/?auth_error=1");
+        };
+    }
+
+    private static boolean isStaleOAuth2StateFailure(AuthenticationException exception) {
+        if (!(exception instanceof OAuth2AuthenticationException oauth2Ex) || oauth2Ex.getError() == null) {
+            return false;
+        }
+        String code = oauth2Ex.getError().getErrorCode();
+        return "authorization_request_not_found".equals(code)
+                || "invalid_state_parameter".equals(code);
+    }
+
+    private static String extractCallbackRegistrationId(String requestUri) {
+        if (requestUri == null || !requestUri.startsWith(OAUTH2_CALLBACK_PREFIX)) {
+            return null;
+        }
+        String remainder = requestUri.substring(OAUTH2_CALLBACK_PREFIX.length());
+        if (remainder.isBlank() || remainder.contains("/")) {
+            return null;
+        }
+        return remainder.trim();
+    }
+
+    private static boolean hasClientRegistration(
+            ClientRegistrationRepository repository,
+            String registrationId
+    ) {
+        try {
+            return repository != null && repository.findByRegistrationId(registrationId) != null;
+        } catch (RuntimeException ignored) {
+            return false;
+        }
     }
 
     private LogoutSuccessHandler oidcRpInitiatedLogoutSuccessHandler(ObjectMapper objectMapper) {

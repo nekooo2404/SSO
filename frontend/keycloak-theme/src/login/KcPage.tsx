@@ -7,6 +7,7 @@ import { WebauthnAuthenticate } from "./pages/WebauthnAuthenticate";
 import { WebauthnRegister } from "./pages/WebauthnRegister";
 import { LoginResetPassword } from "./pages/LoginResetPassword";
 import { LoginUpdatePassword } from "./pages/LoginUpdatePassword";
+import { LoginPageExpired } from "./pages/LoginPageExpired";
 import { ErrorPage } from "./pages/Error";
 
 const DefaultPage = lazy(() => import("keycloakify/login/DefaultPage"));
@@ -46,6 +47,8 @@ export function KcPage({ kcContext }: { kcContext: any }) {
       return <LoginResetPassword kcContext={kcContext} />;
     case "login-update-password.ftl":
       return <LoginUpdatePassword kcContext={kcContext} />;
+    case "login-page-expired.ftl":
+      return <LoginPageExpired kcContext={kcContext} />;
     case "error.ftl":
       return <ErrorPage kcContext={kcContext} />;
     default:

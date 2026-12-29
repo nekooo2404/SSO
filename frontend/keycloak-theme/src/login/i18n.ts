@@ -66,6 +66,8 @@ const messages = {
       "Lưu ý: Nếu tài khoản của bạn thuộc Active Directory (AD) chỉ đọc, vui lòng thực hiện đổi mật khẩu theo quy trình AD hoặc liên hệ IT Helpdesk.",
     resetSubmitButton: "Gửi hướng dẫn khôi phục",
     backToLogin: "Quay lại đăng nhập",
+    startNewSignIn: "Bắt đầu đăng nhập mới",
+    backToHomeLink: "Về trang chủ QTS SSO (đổi doanh nghiệp)",
     updatePasswordTitle: "Đổi mật khẩu mới",
     updatePasswordSubtitle:
       "Tạo mật khẩu mới tối thiểu 12 ký tự, gồm chữ hoa, chữ thường, số và ký tự đặc biệt.",
@@ -75,8 +77,17 @@ const messages = {
     updatePasswordButton: "Cập nhật mật khẩu",
     errorTitle: "Không thể hoàn tất yêu cầu xác thực",
     errorDefaultBody:
-      "Phiên đăng nhập đã hết hạn hoặc xảy ra lỗi xác thực. Vui lòng thử đăng nhập lại.",
+      "Phiên đăng nhập đã hết hạn hoặc xảy ra lỗi xác thực. Vui lòng bắt đầu một phiên đăng nhập mới.",
+    errorSessionExpiredBody:
+      "Phiên đăng nhập đã hết thời gian chờ do để màn hình quá lâu. Bấm nút bên dưới để tạo phiên đăng nhập mới.",
+    errorCookieNotFoundBody:
+      "Phiên trình duyệt đã hết hạn hoặc thiếu cookie xác thực. Vui lòng đảm bảo trình duyệt bật cookie và bắt đầu đăng nhập mới.",
+    errorAccountDisabledBody:
+      "Tài khoản này đang bị tạm khóa hoặc vô hiệu hóa tại đơn vị này. Vui lòng liên hệ quản trị viên hoặc đăng nhập bằng tài khoản khác.",
     errorSupportHint: "Nếu lỗi tiếp tục xảy ra, hãy liên hệ bộ phận hỗ trợ kèm thời điểm gặp lỗi.",
+    pageExpiredTitle: "Trang đăng nhập đã hết hạn",
+    pageExpiredBody:
+      "Phiên xác thực đã quá thời gian chờ hoặc bạn vừa quay lại bước trước đó. Bấm nút bên dưới để bắt đầu đăng nhập mới an toàn.",
     footerNotice: "QTS Group"
   },
   en: {
@@ -144,6 +155,8 @@ const messages = {
       "Note: If your account is managed by read-only Active Directory (AD), please follow the AD/IT Helpdesk password reset process.",
     resetSubmitButton: "Send Reset Instructions",
     backToLogin: "Back to Sign in",
+    startNewSignIn: "Start a new sign-in",
+    backToHomeLink: "Return to QTS SSO Home (switch company)",
     updatePasswordTitle: "Update Password",
     updatePasswordSubtitle:
       "Create a new password of at least 12 characters with uppercase, lowercase, number, and symbol.",
@@ -153,8 +166,17 @@ const messages = {
     updatePasswordButton: "Update Password",
     errorTitle: "Authentication Request Could Not Be Completed",
     errorDefaultBody:
-      "Your sign-in session expired or an error occurred. Please start a new sign-in.",
+      "Your sign-in session expired or an authentication error occurred. Please start a new sign-in.",
+    errorSessionExpiredBody:
+      "Your sign-in session timed out after being idle. Click below to start a fresh sign-in.",
+    errorCookieNotFoundBody:
+      "Your browser session expired or authentication cookies are missing. Make sure cookies are enabled and start a fresh sign-in.",
+    errorAccountDisabledBody:
+      "This account is currently disabled in this workspace. Please contact your administrator or sign in with another account.",
     errorSupportHint: "If the issue persists, contact support with the time of the error.",
+    pageExpiredTitle: "Sign-in Page Expired",
+    pageExpiredBody:
+      "This sign-in step has expired or was superseded by a newer tab. Click below to start a fresh sign-in safely.",
     footerNotice: "QTS Group"
   }
 } as const;
@@ -193,6 +215,40 @@ export function resolveLang(currentLanguageTag?: string): SupportedLang {
 
 export function getMessages(currentLanguageTag?: string): ThemeMessages {
   return messages[resolveLang(currentLanguageTag)];
+}
+
+export type ErrorCategory = "account_disabled" | "cookie_not_found" | "session_expired" | "generic";
+
+export function classifySafeErrorReason(summary?: string | null): ErrorCategory {
+  if (!summary) {
+    return "generic";
+  }
+  const normalized = summary.toLowerCase();
+  if (
+    normalized.includes("account is disabled") ||
+    normalized.includes("user_disabled") ||
+    normalized.includes("tài khoản đang bị vô hiệu hóa")
+  ) {
+    return "account_disabled";
+  }
+  if (
+    normalized.includes("cookie not found") ||
+    normalized.includes("cookies are enabled") ||
+    normalized.includes("cookie")
+  ) {
+    return "cookie_not_found";
+  }
+  if (
+    normalized.includes("timed out") ||
+    normalized.includes("timeout") ||
+    normalized.includes("expired") ||
+    normalized.includes("hết hạn") ||
+    normalized.includes("page has expired") ||
+    normalized.includes("action expired")
+  ) {
+    return "session_expired";
+  }
+  return "generic";
 }
 
 export function localizeKeycloakMessage(summary: string, lang: SupportedLang): string {

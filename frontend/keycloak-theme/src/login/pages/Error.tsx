@@ -1,5 +1,5 @@
 import { Template } from "../Template";
-import { getMessages } from "../i18n";
+import { classifySafeErrorReason, getMessages } from "../i18n";
 
 function isSafeRedirectUrl(raw: unknown): raw is string {
   if (typeof raw !== "string") return false;
@@ -16,35 +16,64 @@ function isSafeRedirectUrl(raw: unknown): raw is string {
   }
 }
 
-export function ErrorPage({ kcContext }: { kcContext: any }) {
-  const t = getMessages(kcContext.locale?.currentLanguageTag);
-  const realmName = typeof kcContext.realm?.name === "string" ? kcContext.realm.name.trim() : "";
+/**
+ * Computes a guaranteed fresh-start sign-in URL that NEVER reuses Keycloak's stale
+ * /login-actions/authenticate or /login-actions/restart URLs (which loop back to error.ftl
+ * once the browser auth session or cookies expire).
+ */
+export function resolveFreshSignInHref(kcContext: any): string {
+  const realmName = typeof kcContext?.realm?.name === "string" ? kcContext.realm.name.trim() : "";
+  const isPortalRealm = realmName.length > 0 && realmName.toLowerCase() !== "master";
   const clientId =
-    typeof kcContext.client?.clientId === "string" ? kcContext.client.clientId.trim() : "";
-  const clientBaseUrl = isSafeRedirectUrl(kcContext.client?.baseUrl)
+    typeof kcContext?.client?.clientId === "string" ? kcContext.client.clientId.trim() : "";
+  const clientBaseUrl = isSafeRedirectUrl(kcContext?.client?.baseUrl)
     ? kcContext.client.baseUrl.trim()
     : "";
 
-  // Never reuse kcContext.url.loginUrl on error.ftl: after session timeout it points to a stale
-  // /login-actions/authenticate?... URL and loops back to the exact same error screen.
-  // Always start a fresh OIDC authorization request or return to the client application's baseUrl.
-  const backHref =
-    clientId === "admin-portal" && realmName
-      ? `/oauth2/authorization/${encodeURIComponent(realmName)}`
-      : clientBaseUrl || (realmName ? `/oauth2/authorization/${encodeURIComponent(realmName)}` : "/");
+  if (clientId === "admin-portal") {
+    return isPortalRealm ? `/oauth2/authorization/${encodeURIComponent(realmName)}` : "/";
+  }
+  if (clientId === "tenant-broker") {
+    return "/";
+  }
+  if (clientBaseUrl) {
+    return clientBaseUrl;
+  }
+  return isPortalRealm ? `/oauth2/authorization/${encodeURIComponent(realmName)}` : "/";
+}
+
+export function ErrorPage({ kcContext }: { kcContext: any }) {
+  const t = getMessages(kcContext.locale?.currentLanguageTag);
+  const category = classifySafeErrorReason(kcContext.message?.summary);
+  const errorBody =
+    category === "account_disabled"
+      ? t.errorAccountDisabledBody
+      : category === "cookie_not_found"
+      ? t.errorCookieNotFoundBody
+      : category === "session_expired"
+      ? t.errorSessionExpiredBody
+      : t.errorDefaultBody;
+
+  const backHref = resolveFreshSignInHref(kcContext);
 
   return (
     <Template kcContext={kcContext} title={t.errorTitle} hideGlobalAlert>
       <div role="alert" className="mb-5 sso-alert-error space-y-2">
-        <p className="m-0 font-medium">{t.errorDefaultBody}</p>
+        <p className="m-0 font-medium">{errorBody}</p>
         <p className="m-0 text-xs opacity-90">{t.errorSupportHint}</p>
       </div>
 
-      {!kcContext.skipLink && (
+      <div className="space-y-3">
         <a id="backToApplication" href={backHref} className="sso-btn-primary">
-          {t.backToLogin}
+          {t.startNewSignIn}
         </a>
-      )}
+
+        {backHref !== "/" && (
+          <a id="backToPortalHome" href="/" className="sso-btn-secondary w-full text-sm no-underline">
+            {t.backToHomeLink}
+          </a>
+        )}
+      </div>
     </Template>
   );
 }

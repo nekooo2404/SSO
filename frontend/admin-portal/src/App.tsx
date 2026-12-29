@@ -189,12 +189,14 @@ export function App() {
   const [publicTrustView, setPublicTrustView] = useState<boolean>(() => isPublicTrustLocation());
   const [helpOpen, setHelpOpen] = useState(false);
 
-  const [authErrorFromUrl] = useState(() => {
+  const [authErrorCode] = useState<string | null>(() => {
     if (typeof window === "undefined") {
-      return false;
+      return null;
     }
-    return new URLSearchParams(window.location.search).get("auth_error") === "1";
+    const raw = new URLSearchParams(window.location.search).get("auth_error");
+    return raw && raw.trim() !== "" ? raw.trim() : null;
   });
+  const authErrorFromUrl = authErrorCode !== null;
 
   const [loggedOutFromUrl] = useState(() => {
     if (typeof window === "undefined") {
@@ -670,7 +672,7 @@ export function App() {
                   data-testid="login-auth-error"
                   className="wm-alert-error mt-6 px-3.5 py-2.5 text-xs leading-relaxed"
                 >
-                  {m.app.loginAuthError}
+                  {authErrorCode === "expired" ? m.app.loginSessionExpiredError : m.app.loginAuthError}
                 </div>
               )}
 

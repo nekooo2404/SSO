@@ -307,4 +307,18 @@ describe("Frontend security & bug fixes", () => {
       expect(screen.getByTestId("workspace-launcher-page")).toBeInTheDocument();
     });
   });
+
+  it("App renders dedicated session-expired notice on ?auth_error=expired", async () => {
+    window.history.replaceState(null, "", "/?auth_error=expired");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(new Response(null, { status: 401 }))
+    );
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("login-auth-error")).toHaveTextContent(/hết thời gian chờ/i);
+    });
+  });
 });
