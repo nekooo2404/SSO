@@ -196,7 +196,7 @@ class QSystemHrmReconciliationTest {
                                   "reconcileIntervalSeconds": 180
                                 }
                                 """)
-                        .with(jwt().jwt(j -> j.issuer(PLATFORM_ISS).subject(globalAdmin.subject()))))
+                        .with(vn.company.sso.management.security.TestAuthSupport.adminJwt(PLATFORM_ISS, globalAdmin.subject())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.config.baseUrl").value("http://qsystem-silo-a-api:3001"))
                 .andExpect(jsonPath("$.config.hmacSecretPath").value(HrmHmacVerifier.tenantHmacSecretPath(tenantA.getSlug())))
@@ -213,7 +213,7 @@ class QSystemHrmReconciliationTest {
                                   "reconcileIntervalSeconds": 300
                                 }
                                 """)
-                        .with(jwt().jwt(j -> j.issuer(PLATFORM_ISS).subject(globalAdmin.subject()))))
+                        .with(vn.company.sso.management.security.TestAuthSupport.adminJwt(PLATFORM_ISS, globalAdmin.subject())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.config.baseUrl").value("http://qsystem-silo-b-api:3001"))
                 .andExpect(jsonPath("$.oneTimeHmacSecret").isNotEmpty())
@@ -232,7 +232,7 @@ class QSystemHrmReconciliationTest {
                                   "rotateSecret": false
                                 }
                                 """)
-                        .with(jwt().jwt(j -> j.issuer(PLATFORM_ISS).subject(globalAdmin.subject()))))
+                        .with(vn.company.sso.management.security.TestAuthSupport.adminJwt(PLATFORM_ISS, globalAdmin.subject())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.oneTimeHmacSecret").doesNotExist());
 
@@ -301,7 +301,7 @@ class QSystemHrmReconciliationTest {
 
         mockMvc.perform(post("/api/v1/admin/hrm/sync")
                         .param("tenantId", tenantA.getId().toString())
-                        .with(jwt().jwt(j -> j.issuer(PLATFORM_ISS).subject(globalAdmin.subject()))))
+                        .with(vn.company.sso.management.security.TestAuthSupport.adminJwt(PLATFORM_ISS, globalAdmin.subject())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.lastSyncOutcome").value("SUCCESS"))
                 .andExpect(jsonPath("$.lastStats.created").value(1))
@@ -324,7 +324,7 @@ class QSystemHrmReconciliationTest {
 
         // Verify GET /api/v1/admin/hrm/configs returns both tenant configs
         mockMvc.perform(get("/api/v1/admin/hrm/configs")
-                        .with(jwt().jwt(j -> j.issuer(PLATFORM_ISS).subject(globalAdmin.subject()))))
+                        .with(vn.company.sso.management.security.TestAuthSupport.adminJwt(PLATFORM_ISS, globalAdmin.subject())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(org.hamcrest.Matchers.greaterThanOrEqualTo(2)));
     }

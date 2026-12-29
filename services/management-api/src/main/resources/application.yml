@@ -42,8 +42,15 @@ sso:
     platform-issuer: ${SSO_PLATFORM_ISSUER:https://login.sso.local/realms/platform}
     hrm-audience: ${SSO_HRM_AUDIENCE:management-api}
     hrm-required-scope: ${SSO_HRM_REQUIRED_SCOPE:hrm:sync}
+    admin-bearer-enabled: ${SSO_ADMIN_BEARER_ENABLED:true}
+    admin-audience: ${SSO_ADMIN_AUDIENCE:sso-management-admin-api}
+    admin-required-scope: ${SSO_ADMIN_REQUIRED_SCOPE:sso:admin}
     trusted-issuers:
       - ${SSO_PLATFORM_ISSUER:https://login.sso.local/realms/platform}
+  realm:
+    portal-base-url: ${SSO_REALM_PORTAL_BASE_URL:https://admin.sso.local}
+    admin-api-audience: ${SSO_ADMIN_AUDIENCE:sso-management-admin-api}
+    admin-api-scope: ${SSO_ADMIN_REQUIRED_SCOPE:sso:admin}
   vault:
     uri: ${VAULT_ADDR:http://127.0.0.1:8200}
     mount: ${VAULT_KV_MOUNT:secret}

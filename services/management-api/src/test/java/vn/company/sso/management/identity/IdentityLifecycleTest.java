@@ -384,10 +384,10 @@ class IdentityLifecycleTest {
                                   "expectedVersion": %d
                                 }
                                 """.formatted(hrmUser.getVersion()))
-                        .with(jwt().jwt(j -> j
-                                .issuer(tenantA.getIssuerUrl())
-                                .subject(tenantAAdmin1.subject())
-                                .claim("auth_time", Instant.now().minusSeconds(30).getEpochSecond()))))
+                        .with(vn.company.sso.management.security.TestAuthSupport.adminJwt(
+                                tenantA.getIssuerUrl(),
+                                tenantAAdmin1.subject(),
+                                Instant.now().minusSeconds(30).getEpochSecond())))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("HRM_SOURCE_READ_ONLY")));
 
@@ -554,10 +554,10 @@ class IdentityLifecycleTest {
 
         // Finalize while delivery is PENDING -> stays DELETING, returns 202 PENDING_ACK, never calls deleteUser
         mockMvc.perform(post("/api/v1/admin/users/{id}/finalize-delete", victim.getId())
-                        .with(jwt().jwt(j -> j
-                                .issuer(tenantA.getIssuerUrl())
-                                .subject(tenantAAdmin1.subject())
-                                .claim("auth_time", Instant.now().minusSeconds(30).getEpochSecond()))))
+                        .with(vn.company.sso.management.security.TestAuthSupport.adminJwt(
+                                tenantA.getIssuerUrl(),
+                                tenantAAdmin1.subject(),
+                                Instant.now().minusSeconds(30).getEpochSecond())))
                 .andExpect(status().isAccepted())
                 .andExpect(jsonPath("$.status").value("PENDING_ACK"))
                 .andExpect(jsonPath("$.finalized").value(false))
@@ -574,10 +574,10 @@ class IdentityLifecycleTest {
 
         // Finalize after ACK -> deletes in Keycloak, anonymizes PII, marks DELETED, deactivates admin_bindings
         mockMvc.perform(post("/api/v1/admin/users/{id}/finalize-delete", victim.getId())
-                        .with(jwt().jwt(j -> j
-                                .issuer(tenantA.getIssuerUrl())
-                                .subject(tenantAAdmin1.subject())
-                                .claim("auth_time", Instant.now().minusSeconds(30).getEpochSecond()))))
+                        .with(vn.company.sso.management.security.TestAuthSupport.adminJwt(
+                                tenantA.getIssuerUrl(),
+                                tenantAAdmin1.subject(),
+                                Instant.now().minusSeconds(30).getEpochSecond())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("DELETED"))
                 .andExpect(jsonPath("$.finalized").value(true))
@@ -611,10 +611,10 @@ class IdentityLifecycleTest {
                                   "lastName": "Contractor"
                                 }
                                 """.formatted(tenantA.getId()))
-                        .with(jwt().jwt(j -> j
-                                .issuer(tenantA.getIssuerUrl())
-                                .subject(tenantAAdmin1.subject())
-                                .claim("auth_time", Instant.now().minusSeconds(30).getEpochSecond()))))
+                        .with(vn.company.sso.management.security.TestAuthSupport.adminJwt(
+                                tenantA.getIssuerUrl(),
+                                tenantAAdmin1.subject(),
+                                Instant.now().minusSeconds(30).getEpochSecond())))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.identitySource").value("LOCAL"))
                 .andExpect(jsonPath("$.subject").value(kcLocalSub))
@@ -636,10 +636,10 @@ class IdentityLifecycleTest {
                                   "lastName": "User"
                                 }
                                 """.formatted(tenantA.getId()))
-                        .with(jwt().jwt(j -> j
-                                .issuer(tenantA.getIssuerUrl())
-                                .subject(tenantAAdmin1.subject())
-                                .claim("auth_time", Instant.now().minusSeconds(30).getEpochSecond()))))
+                        .with(vn.company.sso.management.security.TestAuthSupport.adminJwt(
+                                tenantA.getIssuerUrl(),
+                                tenantAAdmin1.subject(),
+                                Instant.now().minusSeconds(30).getEpochSecond())))
                 .andExpect(status().isConflict());
 
         // Edit LOCAL user profile with valid expectedVersion -> 200 preserving (issuer, subject)
@@ -653,10 +653,10 @@ class IdentityLifecycleTest {
                                   "expectedVersion": %d
                                 }
                                 """.formatted(version))
-                        .with(jwt().jwt(j -> j
-                                .issuer(tenantA.getIssuerUrl())
-                                .subject(tenantAAdmin1.subject())
-                                .claim("auth_time", Instant.now().minusSeconds(30).getEpochSecond()))))
+                        .with(vn.company.sso.management.security.TestAuthSupport.adminJwt(
+                                tenantA.getIssuerUrl(),
+                                tenantAAdmin1.subject(),
+                                Instant.now().minusSeconds(30).getEpochSecond())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.email").value("updated-contractor@cty-a.vn"))
                 .andExpect(jsonPath("$.subject").value(kcLocalSub))
@@ -675,18 +675,18 @@ class IdentityLifecycleTest {
                                   "expectedVersion": %d
                                 }
                                 """.formatted(version))
-                        .with(jwt().jwt(j -> j
-                                .issuer(tenantA.getIssuerUrl())
-                                .subject(tenantAAdmin1.subject())
-                                .claim("auth_time", Instant.now().minusSeconds(30).getEpochSecond()))))
+                        .with(vn.company.sso.management.security.TestAuthSupport.adminJwt(
+                                tenantA.getIssuerUrl(),
+                                tenantAAdmin1.subject(),
+                                Instant.now().minusSeconds(30).getEpochSecond())))
                 .andExpect(status().isConflict());
 
         // Revoke sessions -> 200 + SESSION_REVOKED outbox event
         mockMvc.perform(post("/api/v1/admin/users/{id}/revoke-sessions", localUserId)
-                        .with(jwt().jwt(j -> j
-                                .issuer(tenantA.getIssuerUrl())
-                                .subject(tenantAAdmin1.subject())
-                                .claim("auth_time", Instant.now().minusSeconds(30).getEpochSecond()))))
+                        .with(vn.company.sso.management.security.TestAuthSupport.adminJwt(
+                                tenantA.getIssuerUrl(),
+                                tenantAAdmin1.subject(),
+                                Instant.now().minusSeconds(30).getEpochSecond())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("SESSION_REVOKED"));
 
@@ -696,18 +696,18 @@ class IdentityLifecycleTest {
 
         // Reset MFA with stale auth_time -> 403 STEP_UP_REQUIRED; with fresh auth_time -> 200
         mockMvc.perform(post("/api/v1/admin/users/{id}/reset-mfa", localUserId)
-                        .with(jwt().jwt(j -> j
-                                .issuer(tenantA.getIssuerUrl())
-                                .subject(tenantAAdmin1.subject())
-                                .claim("auth_time", Instant.now().minus(Duration.ofMinutes(30)).getEpochSecond()))))
+                        .with(vn.company.sso.management.security.TestAuthSupport.adminJwt(
+                                tenantA.getIssuerUrl(),
+                                tenantAAdmin1.subject(),
+                                Instant.now().minus(Duration.ofMinutes(30)).getEpochSecond())))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.error").value("STEP_UP_REQUIRED"));
 
         mockMvc.perform(post("/api/v1/admin/users/{id}/reset-mfa", localUserId)
-                        .with(jwt().jwt(j -> j
-                                .issuer(tenantA.getIssuerUrl())
-                                .subject(tenantAAdmin1.subject())
-                                .claim("auth_time", Instant.now().minusSeconds(30).getEpochSecond()))))
+                        .with(vn.company.sso.management.security.TestAuthSupport.adminJwt(
+                                tenantA.getIssuerUrl(),
+                                tenantAAdmin1.subject(),
+                                Instant.now().minusSeconds(30).getEpochSecond())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("MFA_RESET_INITIATED"));
 
@@ -715,10 +715,10 @@ class IdentityLifecycleTest {
 
         // GET /api/v1/admin/users restricted to tenantA for tenantAAdmin1
         mockMvc.perform(get("/api/v1/admin/users")
-                        .with(jwt().jwt(j -> j
-                                .issuer(tenantA.getIssuerUrl())
-                                .subject(tenantAAdmin1.subject())
-                                .claim("auth_time", Instant.now().minusSeconds(30).getEpochSecond()))))
+                        .with(vn.company.sso.management.security.TestAuthSupport.adminJwt(
+                                tenantA.getIssuerUrl(),
+                                tenantAAdmin1.subject(),
+                                Instant.now().minusSeconds(30).getEpochSecond())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[?(@.id == '" + localUserId + "')]").exists());
 

@@ -2,6 +2,7 @@ package vn.company.sso.management.security;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
 import org.springframework.security.oauth2.core.oidc.user.OidcUser;
@@ -10,6 +11,7 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtAut
 import org.springframework.stereotype.Component;
 import vn.company.sso.management.audit.AuditRecordCmd;
 import vn.company.sso.management.audit.AuditService;
+import vn.company.sso.management.config.SecurityProperties;
 import vn.company.sso.management.exception.ForbiddenException;
 
 import java.time.Instant;
@@ -24,15 +26,27 @@ public class AdminPrincipalResolver {
     private final AdminBindingRepository adminBindingRepository;
     private final AuditService auditService;
     private final ObjectMapper objectMapper;
+    private final SecurityProperties securityProperties;
+
+    @Autowired
+    public AdminPrincipalResolver(
+            AdminBindingRepository adminBindingRepository,
+            AuditService auditService,
+            ObjectMapper objectMapper,
+            SecurityProperties securityProperties
+    ) {
+        this.adminBindingRepository = adminBindingRepository;
+        this.auditService = auditService;
+        this.objectMapper = objectMapper;
+        this.securityProperties = securityProperties != null ? securityProperties : new SecurityProperties();
+    }
 
     public AdminPrincipalResolver(
             AdminBindingRepository adminBindingRepository,
             AuditService auditService,
             ObjectMapper objectMapper
     ) {
-        this.adminBindingRepository = adminBindingRepository;
-        this.auditService = auditService;
-        this.objectMapper = objectMapper;
+        this(adminBindingRepository, auditService, objectMapper, new SecurityProperties());
     }
 
     public AdminPrincipal resolve(Authentication authentication) {
@@ -74,6 +88,11 @@ public class AdminPrincipalResolver {
         }
         String issuer = jwt.getIssuer() != null ? jwt.getIssuer().toString() : jwt.getClaimAsString("iss");
         String subject = jwt.getSubject();
+        String tokenViolation = AdminJwtValidators.validateAdminJwt(jwt, securityProperties);
+        if (tokenViolation != null) {
+            recordDenied(issuer, subject, null, "ADMIN_AUTH", "ADMIN_TOKEN", subject, null, tokenViolation);
+            throw new ForbiddenException("Bearer token rejected for admin API: " + tokenViolation);
+        }
         Instant authTime = extractAuthTime(jwt.getClaim("auth_time"));
         return resolveByClaims(issuer, subject, authTime);
     }

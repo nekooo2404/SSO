@@ -7,6 +7,9 @@ import org.springframework.stereotype.Component;
 @ConfigurationProperties(prefix = "sso.realm")
 public class TenantRealmProfileProperties {
 
+    private String portalBaseUrl = "https://admin.sso.local";
+    private String adminApiAudience = "sso-management-admin-api";
+    private String adminApiScope = "sso:admin";
     private String webauthnRpId = "login.sso.local";
     private String webauthnRpEntityName = "QTS Enterprise SSO";
     private String smtpHost = "sso-mailpit";
@@ -17,6 +20,30 @@ public class TenantRealmProfileProperties {
     private boolean smtpAuth = false;
     private String smtpUser = "";
     private String smtpPassword = "";
+
+    public String getPortalBaseUrl() {
+        return portalBaseUrl;
+    }
+
+    public void setPortalBaseUrl(String portalBaseUrl) {
+        this.portalBaseUrl = portalBaseUrl;
+    }
+
+    public String getAdminApiAudience() {
+        return adminApiAudience;
+    }
+
+    public void setAdminApiAudience(String adminApiAudience) {
+        this.adminApiAudience = adminApiAudience;
+    }
+
+    public String getAdminApiScope() {
+        return adminApiScope;
+    }
+
+    public void setAdminApiScope(String adminApiScope) {
+        this.adminApiScope = adminApiScope;
+    }
 
     public String getWebauthnRpId() {
         return webauthnRpId;

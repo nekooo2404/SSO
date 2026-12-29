@@ -66,11 +66,12 @@ public class DynamicOidcClientRegistrationRepository implements ClientRegistrati
         }
 
         TenantEntity tenant = tenantOpt.get();
+        String canonicalRegistrationId = tenant.getSlug();
         String issuer = stripTrailingSlashes(tenant.getIssuerUrl());
         String secretPath = StringUtils.hasText(tenant.getVaultSecretPath())
                 ? tenant.getVaultSecretPath()
-                : LogicalRealmProvisioner.adminPortalSecretPath(tenant.getSlug());
-        return buildRegistration(normalized, tenant.getDisplayName() + " Admin Portal", issuer, secretPath);
+                : LogicalRealmProvisioner.adminPortalSecretPath(canonicalRegistrationId);
+        return buildRegistration(canonicalRegistrationId, tenant.getDisplayName() + " Admin Portal", issuer, secretPath);
     }
 
     private ClientRegistration buildRegistration(

@@ -668,10 +668,10 @@ class AppRegistryTest {
                 .isInstanceOf(ForbiddenException.class);
 
         mockMvc.perform(post("/api/v1/admin/apps/{id}/secret-handoff", appB.getId())
-                        .with(jwt().jwt(j -> j
-                                .issuer(tenantAdminA.issuer())
-                                .subject(tenantAdminA.subject())
-                                .claim("auth_time", Instant.now().minusSeconds(1200).getEpochSecond()))))
+                        .with(vn.company.sso.management.security.TestAuthSupport.adminJwt(
+                                tenantAdminA.issuer(),
+                                tenantAdminA.subject(),
+                                Instant.now().minusSeconds(1200).getEpochSecond())))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.error").value("FORBIDDEN"));
 
@@ -1137,10 +1137,11 @@ class AppRegistryTest {
     }
 
     private org.springframework.test.web.servlet.request.RequestPostProcessor freshJwt(AdminPrincipal principal) {
-        return jwt().jwt(j -> j
-                .issuer(principal.issuer())
-                .subject(principal.subject())
-                .claim("auth_time", Instant.now().minusSeconds(30).getEpochSecond()));
+        return vn.company.sso.management.security.TestAuthSupport.adminJwt(
+                principal.issuer(),
+                principal.subject(),
+                Instant.now().minusSeconds(30).getEpochSecond()
+        );
     }
 
     private static String shortId() {

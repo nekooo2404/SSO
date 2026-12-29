@@ -7,6 +7,9 @@ $templatesDir = Join-Path $scriptDir "templates"
 $vaultToken = if ($env:VAULT_DEV_ROOT_TOKEN) { $env:VAULT_DEV_ROOT_TOKEN } else { "dev-root-token-change-me" }
 $kcBase = "https://localhost"
 $kcHost = "login.sso.local"
+$portalBaseUrl = if ($env:SSO_REALM_PORTAL_BASE_URL) { $env:SSO_REALM_PORTAL_BASE_URL.TrimEnd('/') } else { "https://admin.sso.local" }
+$adminApiAudience = if ($env:SSO_ADMIN_AUDIENCE) { $env:SSO_ADMIN_AUDIENCE } else { "sso-management-admin-api" }
+$adminApiScope = if ($env:SSO_ADMIN_REQUIRED_SCOPE) { $env:SSO_ADMIN_REQUIRED_SCOPE } else { "sso:admin" }
 
 function Escape-JsonString([string]$val) {
     return ($val -replace '\\', '\\' -replace '"', '\"')
@@ -177,6 +180,44 @@ function Ensure-ClientRedirectUri {
     }
 }
 
+function Ensure-AdminApiScopeWithAudienceMapper {
+    param([string]$RealmName, [string]$ScopeName, [string]$Audience)
+    Ensure-CustomClientScope `
+        -RealmName $RealmName `
+        -ScopeName $ScopeName `
+        -Description "Dedicated scope granting access to Enterprise SSO Admin Management API" `
+        -AttachClientId ""
+
+    $listRes = Invoke-KcApi -Method "GET" -Path "/admin/realms/$RealmName/client-scopes" -Token $token
+    $scopeObj = ($listRes.Body | ConvertFrom-Json) | Where-Object { $_.name -eq $ScopeName } | Select-Object -First 1
+    if (-not $scopeObj) {
+        throw "Failed to locate scope '$ScopeName' in '$RealmName'"
+    }
+
+    $mappersRes = Invoke-KcApi -Method "GET" -Path "/admin/realms/$RealmName/client-scopes/$($scopeObj.id)/protocol-mappers/models" -Token $token
+    $mappers = if ($mappersRes.Status -eq 200 -and $mappersRes.Body) { @($mappersRes.Body | ConvertFrom-Json) } else { @() }
+    $audMapper = $mappers | Where-Object { $_.name -eq "sso-management-admin-api-audience" } | Select-Object -First 1
+    if (-not $audMapper) {
+        Write-Host "[kc-bootstrap] Adding audience mapper '$Audience' to scope '$ScopeName' in '$RealmName'..."
+        $mapperPayload = @{
+            name            = "sso-management-admin-api-audience"
+            protocol        = "openid-connect"
+            protocolMapper  = "oidc-audience-mapper"
+            consentRequired = $false
+            config          = @{
+                "included.custom.audience" = $Audience
+                "id.token.claim"           = "false"
+                "access.token.claim"       = "true"
+                "userinfo.token.claim"     = "false"
+            }
+        } | ConvertTo-Json -Depth 5 -Compress
+        $postRes = Invoke-KcApi -Method "POST" -Path "/admin/realms/$RealmName/client-scopes/$($scopeObj.id)/protocol-mappers/models" -Token $token -BodyJson $mapperPayload
+        if ($postRes.Status -lt 200 -or $postRes.Status -ge 300) {
+            throw "Failed to create audience mapper in '$RealmName' (HTTP $($postRes.Status)): $($postRes.Body)"
+        }
+    }
+}
+
 # 1. Platform realm (Global Admins + HRM Sync Client) — idempotent Vault secret read/seed
 $platformAdminPortalSecret = Get-OrCreateVaultClientSecret `
     -Path "secret/sso/platform/admin-portal" `
@@ -190,11 +231,15 @@ $hrmSyncSecret = Get-OrCreateVaultClientSecret `
 $platformTemplate = Get-Content -Raw -Encoding UTF8 (Join-Path $templatesDir "platform-realm.json")
 $platformJson = $platformTemplate.
     Replace("{{ADMIN_PORTAL_SECRET}}", (Escape-JsonString $platformAdminPortalSecret)).
-    Replace("{{HRM_SYNC_SECRET}}", (Escape-JsonString $hrmSyncSecret))
+    Replace("{{HRM_SYNC_SECRET}}", (Escape-JsonString $hrmSyncSecret)).
+    Replace("{{PORTAL_BASE_URL}}", (Escape-JsonString $portalBaseUrl)).
+    Replace("{{ADMIN_API_AUDIENCE}}", (Escape-JsonString $adminApiAudience)).
+    Replace("{{ADMIN_API_SCOPE}}", (Escape-JsonString $adminApiScope))
 
 Ensure-RealmFromJson -RealmName "platform" -JsonContent $platformJson
 Remove-RolesFromRealmDefaults -RealmName "platform"
-Ensure-ClientRedirectUri -RealmName "platform" -ClientId "admin-portal" -RedirectUri "https://admin.sso.local/login/oauth2/code/platform"
+Ensure-ClientRedirectUri -RealmName "platform" -ClientId "admin-portal" -RedirectUri "$portalBaseUrl/login/oauth2/code/platform"
+Ensure-AdminApiScopeWithAudienceMapper -RealmName "platform" -ScopeName $adminApiScope -Audience $adminApiAudience
 Ensure-CustomClientScope `
     -RealmName "platform" `
     -ScopeName "hrm:sync" `
@@ -211,10 +256,14 @@ $tenantTemplate = Get-Content -Raw -Encoding UTF8 (Join-Path $templatesDir "tena
 $ctyBJson = $tenantTemplate.
     Replace("{{TENANT_SLUG}}", "cty-b").
     Replace("{{TENANT_DISPLAY_NAME}}", (Escape-JsonString "Cong ty B")).
-    Replace("{{ADMIN_PORTAL_SECRET}}", (Escape-JsonString $ctyBSecret))
+    Replace("{{ADMIN_PORTAL_SECRET}}", (Escape-JsonString $ctyBSecret)).
+    Replace("{{PORTAL_BASE_URL}}", (Escape-JsonString $portalBaseUrl)).
+    Replace("{{ADMIN_API_AUDIENCE}}", (Escape-JsonString $adminApiAudience)).
+    Replace("{{ADMIN_API_SCOPE}}", (Escape-JsonString $adminApiScope))
 
 Ensure-RealmFromJson -RealmName "cty-b" -JsonContent $ctyBJson
 Remove-RolesFromRealmDefaults -RealmName "cty-b"
-Ensure-ClientRedirectUri -RealmName "cty-b" -ClientId "admin-portal" -RedirectUri "https://admin.sso.local/login/oauth2/code/cty-b"
+Ensure-ClientRedirectUri -RealmName "cty-b" -ClientId "admin-portal" -RedirectUri "$portalBaseUrl/login/oauth2/code/cty-b"
+Ensure-AdminApiScopeWithAudienceMapper -RealmName "cty-b" -ScopeName $adminApiScope -Audience $adminApiAudience
 
-Write-Host "[kc-bootstrap] All realms bootstrapped, roles scope detached from defaults, and secrets synced idempotently."
+Write-Host "[kc-bootstrap] All realms bootstrapped, roles scope detached from defaults, admin API scope/mapper synced, and secrets synced idempotently."

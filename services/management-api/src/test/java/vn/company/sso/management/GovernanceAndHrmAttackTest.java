@@ -32,6 +32,7 @@ import vn.company.sso.management.security.AdminBindingEntity;
 import vn.company.sso.management.security.AdminBindingRepository;
 import vn.company.sso.management.security.AdminPrincipal;
 import vn.company.sso.management.security.AdminRole;
+import vn.company.sso.management.security.TestAuthSupport;
 import vn.company.sso.management.tenant.IsolationMode;
 import vn.company.sso.management.tenant.TenantEntity;
 import vn.company.sso.management.tenant.TenantRepository;
@@ -258,10 +259,7 @@ class GovernanceAndHrmAttackTest {
         mockMvc.perform(post("/api/v1/admin/approvals/{id}/approve", req.getId())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"expectedVersion\":" + req.getVersion() + ",\"reason\":\"stale mfa\"}")
-                        .with(jwt().jwt(j -> j
-                                .issuer(securityChecker.issuer())
-                                .subject(securityChecker.subject())
-                                .claim("auth_time", staleAuthTime))))
+                        .with(TestAuthSupport.adminJwt(securityChecker.issuer(), securityChecker.subject(), staleAuthTime)))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.error").value("STEP_UP_REQUIRED"))
                 .andExpect(jsonPath("$.maxAge").value(900));
@@ -601,10 +599,11 @@ class GovernanceAndHrmAttackTest {
     private org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.JwtRequestPostProcessor freshJwt(
             AdminPrincipal principal
     ) {
-        return jwt().jwt(j -> j
-                .issuer(principal.issuer())
-                .subject(principal.subject())
-                .claim("auth_time", Instant.now().minusSeconds(30).getEpochSecond()));
+        return TestAuthSupport.adminJwt(
+                principal.issuer(),
+                principal.subject(),
+                Instant.now().minusSeconds(30).getEpochSecond()
+        );
     }
 
     private org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.JwtRequestPostProcessor hrmJwt() {

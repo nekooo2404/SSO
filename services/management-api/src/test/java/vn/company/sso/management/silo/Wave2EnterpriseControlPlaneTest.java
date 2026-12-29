@@ -197,7 +197,7 @@ class Wave2EnterpriseControlPlaneTest {
     void siloControlPlaneBootstrapsProbesAndAutoPushesEntitlementChanges() throws Exception {
         // 1. Bootstrap Silo via Global Admin Control Plane
         mockMvc.perform(post("/api/v1/admin/tenants/" + tenant.getId() + "/silo/bootstrap")
-                        .with(jwt().jwt(j -> j.issuer(PLATFORM_ISS).subject(globalSub)))
+                        .with(vn.company.sso.management.security.TestAuthSupport.adminJwt(PLATFORM_ISS, globalSub))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "publicDomain", tenant.getSlug() + ".qsystem.vn",
@@ -214,13 +214,13 @@ class Wave2EnterpriseControlPlaneTest {
 
         // 2. Verify GET /api/v1/admin/silos lists the Silo
         mockMvc.perform(get("/api/v1/admin/silos")
-                        .with(jwt().jwt(j -> j.issuer(PLATFORM_ISS).subject(globalSub))))
+                        .with(vn.company.sso.management.security.TestAuthSupport.adminJwt(PLATFORM_ISS, globalSub)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].tenantSlug").value(tenant.getSlug()));
 
         // 3. Updating commercial profile triggers an immediate real-time push to the Silo!
         mockMvc.perform(put("/api/v1/admin/entitlements/tenants/" + tenant.getId() + "/commercial")
-                        .with(jwt().jwt(j -> j.issuer(PLATFORM_ISS).subject(globalSub)))
+                        .with(vn.company.sso.management.security.TestAuthSupport.adminJwt(PLATFORM_ISS, globalSub))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "seatLimit", 25,
@@ -234,12 +234,12 @@ class Wave2EnterpriseControlPlaneTest {
 
         // 4. Explicit Silo push endpoint & health probe endpoint
         mockMvc.perform(post("/api/v1/admin/tenants/" + tenant.getId() + "/silo/push-entitlements")
-                        .with(jwt().jwt(j -> j.issuer(PLATFORM_ISS).subject(globalSub))))
+                        .with(vn.company.sso.management.security.TestAuthSupport.adminJwt(PLATFORM_ISS, globalSub)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.pushed").value(true));
 
         mockMvc.perform(post("/api/v1/admin/tenants/" + tenant.getId() + "/silo/probe")
-                        .with(jwt().jwt(j -> j.issuer(PLATFORM_ISS).subject(globalSub))))
+                        .with(vn.company.sso.management.security.TestAuthSupport.adminJwt(PLATFORM_ISS, globalSub)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.healthStatus").value("HEALTHY"));
 

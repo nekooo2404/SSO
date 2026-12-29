@@ -162,7 +162,7 @@ function Provision-E2eServiceAccountAdmin {
         directAccessGrantsEnabled = $false
         serviceAccountsEnabled    = $true
         fullScopeAllowed          = $false
-        defaultClientScopes       = @("basic", "profile", "email", "acr")
+        defaultClientScopes       = @("basic", "profile", "email", "acr", "sso:admin")
         optionalClientScopes      = @()
         protocolMappers           = @(
             @{
@@ -320,9 +320,9 @@ DELETE FROM applications WHERE client_id = '$e2eAppClientId';
     $admin1 = Provision-E2eServiceAccountAdmin -MasterToken $masterToken -ClientId $e2eAdmin1ClientId -ClientSecret "e2e-admin-1-secret-$runRand" -Email "e2e-admin-1@sso.local"
     $admin2 = Provision-E2eServiceAccountAdmin -MasterToken $masterToken -ClientId $e2eAdmin2ClientId -ClientSecret "e2e-admin-2-secret-$runRand" -Email "e2e-admin-2@sso.local"
 
-    $meRes = Invoke-Http -Method "GET" -Url "$httpsBase/api/v1/auth/me" -HostHeader $adminHost -BearerToken $admin1.Token
-    Assert-Equal "GET /api/v1/auth/me with real Keycloak RS256 JWT (TLS verified)" $meRes.Status 200
-    Assert-Equal "GET /api/v1/auth/me role" $meRes.Json.role "GLOBAL_ADMIN"
+    $meRes = Invoke-Http -Method "GET" -Url "$httpsBase/api/v1/admin/me" -HostHeader $adminHost -BearerToken $admin1.Token
+    Assert-Equal "GET /api/v1/admin/me with real Keycloak RS256 admin-scoped JWT (TLS verified)" $meRes.Status 200
+    Assert-Equal "GET /api/v1/admin/me role" $meRes.Json.role "GLOBAL_ADMIN"
 
     # ------------------------------------------------------------------
     # 4. HRM Inbound Sync API E2E + Outbox Relay via sso-worker

@@ -364,13 +364,11 @@ class GovernanceSecurityTest {
                 "{\"appCode\":\"portal\"}", "op-http-" + UUID.randomUUID()
         );
 
-        // GET /api/v1/auth/me returns resolved AdminPrincipal metadata + correlation header
+        // GET /api/v1/auth/me returns resolved AdminPrincipal metadata + correlation header (Portal BFF session)
         mockMvc.perform(get("/api/v1/auth/me")
                         .header(CorrelationIdFilter.HEADER_NAME, "corr-me-1")
-                        .with(jwt().jwt(j -> j
-                                .issuer(PLATFORM_ISS)
-                                .subject(checkerSub)
-                                .claim("auth_time", Instant.now().minusSeconds(30).getEpochSecond()))))
+                        .with(vn.company.sso.management.security.TestAuthSupport.portalSession(
+                                PLATFORM_ISS, checkerSub, "checker@company.vn")))
                 .andExpect(status().isOk())
                 .andExpect(header().string(CorrelationIdFilter.HEADER_NAME, "corr-me-1"))
                 .andExpect(jsonPath("$.subject").value(checkerSub))
@@ -380,10 +378,8 @@ class GovernanceSecurityTest {
         mockMvc.perform(post("/api/v1/admin/approvals/{id}/approve", pending.getId())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"expectedVersion\":" + pending.getVersion() + ",\"reason\":\"ok\"}")
-                        .with(jwt().jwt(j -> j
-                                .issuer(PLATFORM_ISS)
-                                .subject(checkerSub)
-                                .claim("auth_time", Instant.now().minus(Duration.ofMinutes(20)).getEpochSecond()))))
+                        .with(vn.company.sso.management.security.TestAuthSupport.adminJwt(
+                                PLATFORM_ISS, checkerSub, Instant.now().minus(Duration.ofMinutes(20)).getEpochSecond())))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.error").value("STEP_UP_REQUIRED"))
                 .andExpect(jsonPath("$.maxAge").value(900));
@@ -392,10 +388,8 @@ class GovernanceSecurityTest {
         mockMvc.perform(post("/api/v1/admin/approvals/{id}/approve", pending.getId())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"expectedVersion\":" + pending.getVersion() + ",\"reason\":\"verified\"}")
-                        .with(jwt().jwt(j -> j
-                                .issuer(PLATFORM_ISS)
-                                .subject(checkerSub)
-                                .claim("auth_time", Instant.now().minusSeconds(60).getEpochSecond()))))
+                        .with(vn.company.sso.management.security.TestAuthSupport.adminJwt(
+                                PLATFORM_ISS, checkerSub, Instant.now().minusSeconds(60).getEpochSecond())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("EXECUTED"))
                 .andExpect(jsonPath("$.approverSub").value(checkerSub));
@@ -481,7 +475,8 @@ class GovernanceSecurityTest {
         // Unknown binding -> 403 + DENIED audit
         mockMvc.perform(get("/api/v1/auth/me")
                         .header(CorrelationIdFilter.HEADER_NAME, "corr-unknown-1")
-                        .with(jwt().jwt(j -> j.issuer(PLATFORM_ISS).subject(unknownSub))))
+                        .with(vn.company.sso.management.security.TestAuthSupport.portalSession(
+                                PLATFORM_ISS, unknownSub, "unknown@company.vn")))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.error").value("FORBIDDEN"));
 
@@ -525,10 +520,8 @@ class GovernanceSecurityTest {
 
         // Tenant A admin listing approvals only sees tenant A's requests
         mockMvc.perform(get("/api/v1/admin/approvals")
-                        .with(jwt().jwt(j -> j
-                                .issuer("https://login.sso.local/realms/a")
-                                .subject(taASub)
-                                .claim("auth_time", Instant.now().minusSeconds(30).getEpochSecond()))))
+                        .with(vn.company.sso.management.security.TestAuthSupport.adminJwt(
+                                "https://login.sso.local/realms/a", taASub)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[?(@.id == '" + reqA.getId() + "')]").exists())
                 .andExpect(jsonPath("$[?(@.id == '" + reqB.getId() + "')]").doesNotExist());
@@ -551,10 +544,8 @@ class GovernanceSecurityTest {
         mockMvc.perform(post("/api/v1/admin/approvals/{id}/reject", reqB.getId())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"expectedVersion\":" + reqB.getVersion() + ",\"reason\":\"reject test\"}")
-                        .with(jwt().jwt(j -> j
-                                .issuer(PLATFORM_ISS)
-                                .subject(createGlobalAdminBinding())
-                                .claim("auth_time", Instant.now().minusSeconds(30).getEpochSecond()))))
+                        .with(vn.company.sso.management.security.TestAuthSupport.adminJwt(
+                                PLATFORM_ISS, createGlobalAdminBinding())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("REJECTED"))
                 .andExpect(jsonPath("$.decisionReason").value("reject test"));
@@ -714,7 +705,8 @@ class GovernanceSecurityTest {
         // >128-char & CR/LF X-Correlation-Id on /api/v1/auth/me (triggers audit persistence) -> 403 (NOT 500)
         var mvcResult = mockMvc.perform(get("/api/v1/auth/me")
                         .header(CorrelationIdFilter.HEADER_NAME, oversizedCorrId)
-                        .with(jwt().jwt(j -> j.issuer(PLATFORM_ISS).subject(unknownSub))))
+                        .with(vn.company.sso.management.security.TestAuthSupport.portalSession(
+                                PLATFORM_ISS, unknownSub, "unknown-corr@company.vn")))
                 .andExpect(status().isForbidden())
                 .andReturn();
 
@@ -843,7 +835,7 @@ class GovernanceSecurityTest {
                         .header("X-Forwarded-Proto", "https")
                         .header("X-Forwarded-Host", "sso.qtsgroup.vn")
                         .with(oidcLogin().oidcUser(oidcUser))
-                        .with(csrf()))
+                        .with(vn.company.sso.management.security.TestAuthSupport.cookieCsrf()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("logged_out"))
                 .andExpect(jsonPath("$.ssoLogoutUrl").value(org.hamcrest.Matchers.allOf(

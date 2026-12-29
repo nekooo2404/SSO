@@ -155,6 +155,31 @@
       "priority": 40
     }
   ],
+  "clientScopes": [
+    {
+      "name": "{{ADMIN_API_SCOPE}}",
+      "description": "Dedicated scope granting access to Enterprise SSO Admin Management API",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      },
+      "protocolMappers": [
+        {
+          "name": "sso-management-admin-api-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "{{ADMIN_API_AUDIENCE}}",
+            "id.token.claim": "false",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "false"
+          }
+        }
+      ]
+    }
+  ],
   "clients": [
     {
       "clientId": "admin-portal",
@@ -163,25 +188,21 @@
       "protocol": "openid-connect",
       "publicClient": false,
       "secret": "{{ADMIN_PORTAL_SECRET}}",
-      "baseUrl": "https://admin.sso.local",
+      "baseUrl": "{{PORTAL_BASE_URL}}",
       "standardFlowEnabled": true,
       "implicitFlowEnabled": false,
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": false,
       "fullScopeAllowed": false,
       "redirectUris": [
-        "https://admin.sso.local/login/oauth2/code/platform",
-        "https://admin.sso.local/login/oauth2/code/admin-portal",
-        "https://admin.sso.local/callback",
-        "https://sso.qtsgroup.vn/login/oauth2/code/platform"
+        "{{PORTAL_BASE_URL}}/login/oauth2/code/platform"
       ],
       "webOrigins": [
-        "https://admin.sso.local",
-        "https://sso.qtsgroup.vn"
+        "{{PORTAL_BASE_URL}}"
       ],
       "attributes": {
         "pkce.code.challenge.method": "S256",
-        "post.logout.redirect.uris": "https://admin.sso.local/*##https://sso.qtsgroup.vn/*"
+        "post.logout.redirect.uris": "{{PORTAL_BASE_URL}}/?logged_out=1##{{PORTAL_BASE_URL}}/"
       },
       "defaultClientScopes": ["basic", "profile", "email", "acr"],
       "optionalClientScopes": [],

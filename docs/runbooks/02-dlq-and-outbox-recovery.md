@@ -100,7 +100,7 @@
    - **(a) Bản ghi `outbox_events.status = 'FAILED'` (lỗi publish lên RabbitMQ từ `sso-worker`):**
      - Chỉ áp dụng cho các dòng `outbox_events` có `status = 'FAILED'` (lưu ý: `AuditAndOutboxController` trả **`409 Conflict`** nếu gọi `/retry` cho bản ghi đã ở trạng thái `PUBLISHED`).
      - Trên **Admin Portal** (`https://admin.sso.local`): mở tab **Audit & Outbox / DLQ**, lọc theo `status=FAILED` hoặc `eventId`, nhấn nút **Retry**.
-     - Hoặc gọi trực tiếp API (với token Global/Tenant Admin hợp lệ):
+     - Hoặc gọi trực tiếp API (với token Global/Tenant Admin có \ud=sso-management-admin-api\ và \scope=sso:admin\ (token CRM/HRM hoặc ID token sẽ bị từ chối)):
        ```bash
        curl -sk -X POST "https://admin.sso.local/api/v1/admin/outbox/${EVENT_ID}/retry" \
          -H "Authorization: Bearer $ADMIN_TOKEN"

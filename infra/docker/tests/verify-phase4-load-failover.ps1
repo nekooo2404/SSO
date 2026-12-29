@@ -400,7 +400,7 @@ function Provision-E2eServiceAccountAdmin {
         directAccessGrantsEnabled = $false
         serviceAccountsEnabled    = $true
         fullScopeAllowed          = $false
-        defaultClientScopes       = @("basic", "profile", "email", "acr")
+        defaultClientScopes       = @("basic", "profile", "email", "acr", "sso:admin")
         optionalClientScopes      = @()
         protocolMappers           = @(
             @{

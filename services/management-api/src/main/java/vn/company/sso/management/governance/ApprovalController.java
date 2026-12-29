@@ -67,6 +67,20 @@ public class ApprovalController {
         return sessionContextService.resolveSession(authentication);
     }
 
+    @GetMapping("/api/v1/admin/me")
+    public AdminMeResponse adminMe(Authentication authentication) {
+        AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
+        return new AdminMeResponse(
+                principal.issuer(),
+                principal.subject(),
+                principal.email(),
+                principal.role(),
+                principal.tenantId(),
+                principal.authTime(),
+                principal.isGlobal()
+        );
+    }
+
     @PostMapping("/api/v1/workspace/access-requests")
     public ResponseEntity<AccessRequestView> submitWorkspaceAccessRequest(
             @Valid @RequestBody WorkspaceAccessRequestBody body,

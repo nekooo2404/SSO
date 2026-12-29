@@ -19,8 +19,15 @@ sso:
     platform-issuer: https://login.sso.local/realms/platform
     hrm-audience: management-api
     hrm-required-scope: hrm:sync
+    admin-bearer-enabled: true
+    admin-audience: sso-management-admin-api
+    admin-required-scope: sso:admin
     trusted-issuers:
       - https://login.sso.local/realms/platform
+  realm:
+    portal-base-url: https://admin.sso.local
+    admin-api-audience: sso-management-admin-api
+    admin-api-scope: sso:admin
   vault:
     uri: http://127.0.0.1:18200
     mount: secret

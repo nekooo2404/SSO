@@ -12,6 +12,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authorization.AuthorizationDecision;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -21,9 +22,6 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
-import org.springframework.security.oauth2.core.OAuth2Error;
-import org.springframework.security.oauth2.core.OAuth2TokenValidator;
-import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
 import org.springframework.security.oauth2.core.oidc.user.OidcUser;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
@@ -39,14 +37,14 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.authentication.logout.LogoutSuccessHandler;
-import org.springframework.security.web.authentication.www.BasicAuthenticationFilter;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.security.web.csrf.CsrfFilter;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 import org.springframework.web.filter.OncePerRequestFilter;
-import org.springframework.web.util.UriComponentsBuilder;
 import vn.company.sso.management.audit.AuditService;
 import vn.company.sso.management.secret.SecretStore;
+import vn.company.sso.management.security.AdminJwtValidators;
 import vn.company.sso.management.security.DynamicOidcClientRegistrationRepository;
 import vn.company.sso.management.security.HrmHmacFilter;
 import vn.company.sso.management.security.HrmHmacVerifier;
@@ -56,17 +54,19 @@ import vn.company.sso.management.tenant.TenantRepository;
 import java.io.IOException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
-import java.util.Arrays;
-import java.util.Collection;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
 
 @Configuration
 @EnableWebSecurity
 public class SecurityConfig {
 
+    /**
+     * Filter chain 1: Authoritative HRM inbound sync API (/api/v1/hrm/**).
+     * Strictly stateless Bearer JWT from platform issuer (aud=management-api, scope=hrm:sync) + HMAC-SHA256.
+     */
     @Bean
     @Order(1)
     public SecurityFilterChain hrmSecurityFilterChain(
@@ -104,18 +104,87 @@ public class SecurityConfig {
         return new DynamicOidcClientRegistrationRepository(securityProperties, tenantRepository, secretStore);
     }
 
+    /**
+     * Filter chain 2: Admin Management API (/api/v1/admin/**).
+     * Accepts server-side Portal BFF OIDC sessions (protected by Cookie CSRF) and, when enabled via
+     * sso.security.admin-bearer-enabled, strictly scoped Bearer access tokens carrying dedicated
+     * admin audience (sso-management-admin-api) and scope (sso:admin). Rejects CRM tokens, HRM tokens,
+     * ID tokens, logout tokens, and unscoped tokens.
+     */
     @Bean
     @Order(2)
-    public SecurityFilterChain adminSecurityFilterChain(
+    public SecurityFilterChain adminApiSecurityFilterChain(
             HttpSecurity http,
             SecurityProperties securityProperties,
-            JdbcTemplate jdbcTemplate,
+            JdbcTemplate jdbcTemplate
+    ) throws Exception {
+        CookieCsrfTokenRepository csrfTokenRepository = CookieCsrfTokenRepository.withHttpOnlyFalse();
+        CsrfTokenRequestAttributeHandler csrfHandler = new CsrfTokenRequestAttributeHandler();
+        csrfHandler.setCsrfRequestAttributeName(null);
+
+        http.securityMatcher("/api/v1/admin/**")
+                .csrf(csrf -> csrf
+                        .csrfTokenRepository(csrfTokenRepository)
+                        .csrfTokenRequestHandler(csrfHandler)
+                        .ignoringRequestMatchers(request -> {
+                            if (!securityProperties.isAdminBearerEnabled()) {
+                                return false;
+                            }
+                            String authHeader = request.getHeader(HttpHeaders.AUTHORIZATION);
+                            if (authHeader != null && authHeader.regionMatches(true, 0, "Bearer ", 0, 7)) {
+                                return true;
+                            }
+                            Authentication current = SecurityContextHolder.getContext().getAuthentication();
+                            return current instanceof JwtAuthenticationToken;
+                        })
+                )
+                .addFilterAfter(new CsrfCookieFilter(), CsrfFilter.class)
+                .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED))
+                .authorizeHttpRequests(auth -> auth
+                        .anyRequest().access((authenticationSupplier, context) -> {
+                            Authentication authentication = authenticationSupplier.get();
+                            if (authentication == null || !authentication.isAuthenticated()) {
+                                return new AuthorizationDecision(false);
+                            }
+                            if (authentication instanceof OAuth2AuthenticationToken oauth2Auth
+                                    && oauth2Auth.getPrincipal() instanceof OidcUser) {
+                                return new AuthorizationDecision(true);
+                            }
+                            if (authentication instanceof JwtAuthenticationToken jwtAuth) {
+                                boolean allowed = AdminJwtValidators.validateAdminJwt(
+                                        jwtAuth.getToken(), securityProperties) == null;
+                                return new AuthorizationDecision(allowed);
+                            }
+                            return new AuthorizationDecision(false);
+                        })
+                )
+                .exceptionHandling(ex -> ex
+                        .authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED))
+                );
+
+        if (securityProperties.isAdminBearerEnabled()) {
+            JwtIssuerAuthenticationManagerResolver resolver =
+                    buildAdminMultiIssuerResolver(securityProperties, jdbcTemplate);
+            http.oauth2ResourceServer(oauth2 -> oauth2
+                    .authenticationManagerResolver(resolver)
+            );
+        }
+
+        return http.build();
+    }
+
+    /**
+     * Filter chain 3: Portal BFF, OIDC Login/Logout, User Self-Service, Public Endpoints, and Actuator.
+     * Strictly server-side OIDC BFF session + Cookie CSRF for authenticated endpoints; Bearer JWTs are
+     * NOT accepted on this chain.
+     */
+    @Bean
+    @Order(3)
+    public SecurityFilterChain portalSecurityFilterChain(
+            HttpSecurity http,
             ClientRegistrationRepository clientRegistrationRepository,
             ObjectMapper objectMapper
     ) throws Exception {
-        JwtIssuerAuthenticationManagerResolver resolver =
-                buildMultiIssuerResolver(securityProperties, jdbcTemplate);
-
         StepUpOAuth2AuthorizationRequestResolver authorizationRequestResolver =
                 new StepUpOAuth2AuthorizationRequestResolver(clientRegistrationRepository, "/oauth2/authorization");
 
@@ -126,25 +195,36 @@ public class SecurityConfig {
         http.csrf(csrf -> csrf
                         .csrfTokenRepository(csrfTokenRepository)
                         .csrfTokenRequestHandler(csrfHandler)
-                        .ignoringRequestMatchers(request -> {
-                            if ("/api/v1/auth/discover".equals(request.getRequestURI())) {
-                                return true;
-                            }
-                            String authHeader = request.getHeader(HttpHeaders.AUTHORIZATION);
-                            if (authHeader != null && authHeader.regionMatches(true, 0, "Bearer ", 0, 7)) {
-                                return true;
-                            }
-                            Authentication current = SecurityContextHolder.getContext().getAuthentication();
-                            return current instanceof JwtAuthenticationToken;
-                        })
+                        .ignoringRequestMatchers(request -> "/api/v1/auth/discover".equals(request.getRequestURI()))
                 )
-                .addFilterAfter(new CsrfCookieFilter(), BasicAuthenticationFilter.class)
+                .addFilterAfter(new CsrfCookieFilter(), CsrfFilter.class)
                 .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED))
                 .authorizeHttpRequests(auth -> auth
                         // /actuator/prometheus stays internally reachable for Prometheus scrape & Phase 4 probes;
                         // public exposure is blocked (HTTP 403) at Nginx & K8s Ingress edge.
-                        .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/prometheus", "/oauth2/**", "/login/oauth2/**", "/api/v1/auth/tenants", "/api/v1/auth/discover", "/api/v1/public/**").permitAll()
-                        .requestMatchers("/api/v1/admin/**", "/api/v1/auth/me", "/api/v1/auth/logout", "/api/v1/auth/security/**", "/api/v1/workspace/**").authenticated()
+                        .requestMatchers(
+                                "/actuator/health",
+                                "/actuator/health/**",
+                                "/actuator/prometheus",
+                                "/oauth2/**",
+                                "/login/oauth2/**",
+                                "/api/v1/auth/tenants",
+                                "/api/v1/auth/discover",
+                                "/api/v1/public/**"
+                        ).permitAll()
+                        .requestMatchers(
+                                "/api/v1/auth/me",
+                                "/api/v1/auth/logout",
+                                "/api/v1/auth/security/**",
+                                "/api/v1/workspace/**"
+                        ).access((authenticationSupplier, context) -> {
+                            Authentication authentication = authenticationSupplier.get();
+                            boolean isPortalSession = authentication != null
+                                    && authentication.isAuthenticated()
+                                    && authentication instanceof OAuth2AuthenticationToken oauth2Auth
+                                    && oauth2Auth.getPrincipal() instanceof OidcUser;
+                            return new AuthorizationDecision(isPortalSession);
+                        })
                         .anyRequest().denyAll()
                 )
                 .exceptionHandling(ex -> ex
@@ -164,9 +244,6 @@ public class SecurityConfig {
                         .clearAuthentication(true)
                         .deleteCookies("JSESSIONID", "XSRF-TOKEN")
                         .logoutSuccessHandler(oidcRpInitiatedLogoutSuccessHandler(objectMapper))
-                )
-                .oauth2ResourceServer(oauth2 -> oauth2
-                        .authenticationManagerResolver(resolver)
                 );
 
         return http.build();
@@ -267,8 +344,9 @@ public class SecurityConfig {
                             NimbusJwtDecoder nimbus = JwtDecoders.fromIssuerLocation(platformIssuer);
                             nimbus.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
                                     JwtValidators.createDefaultWithIssuer(platformIssuer),
-                                    audienceValidator(securityProperties.getHrmAudience()),
-                                    scopeValidator(securityProperties.getHrmRequiredScope())
+                                    AdminJwtValidators.accessTokenOnlyValidator(),
+                                    AdminJwtValidators.audienceValidator(securityProperties.getHrmAudience()),
+                                    AdminJwtValidators.scopeValidator(securityProperties.getHrmRequiredScope())
                             ));
                             delegate = nimbus;
                             current = nimbus;
@@ -280,9 +358,21 @@ public class SecurityConfig {
         };
     }
 
-    private JwtIssuerAuthenticationManagerResolver buildMultiIssuerResolver(
+    JwtIssuerAuthenticationManagerResolver buildAdminMultiIssuerResolver(
             SecurityProperties securityProperties,
             JdbcTemplate jdbcTemplate
+    ) {
+        return buildAdminMultiIssuerResolver(
+                securityProperties,
+                jdbcTemplate,
+                iss -> buildValidatedAdminJwtDecoder(iss, securityProperties)
+        );
+    }
+
+    JwtIssuerAuthenticationManagerResolver buildAdminMultiIssuerResolver(
+            SecurityProperties securityProperties,
+            JdbcTemplate jdbcTemplate,
+            Function<String, JwtDecoder> decoderFactory
     ) {
         Map<String, AuthenticationManager> managersByIssuer = new ConcurrentHashMap<>();
         return new JwtIssuerAuthenticationManagerResolver(issuer -> {
@@ -290,11 +380,30 @@ public class SecurityConfig {
                 throw new InvalidBearerTokenException("Untrusted JWT issuer: " + issuer);
             }
             return managersByIssuer.computeIfAbsent(issuer, iss -> {
-                JwtDecoder decoder = JwtDecoders.fromIssuerLocation(iss);
+                JwtDecoder decoder = decoderFactory.apply(iss);
                 JwtAuthenticationProvider provider = new JwtAuthenticationProvider(decoder);
                 return provider::authenticate;
             });
         });
+    }
+
+    static JwtDecoder buildValidatedAdminJwtDecoder(String issuer, SecurityProperties securityProperties) {
+        NimbusJwtDecoder nimbus = JwtDecoders.fromIssuerLocation(issuer);
+        configureAdminJwtValidators(nimbus, issuer, securityProperties);
+        return nimbus;
+    }
+
+    public static void configureAdminJwtValidators(
+            NimbusJwtDecoder decoder,
+            String issuer,
+            SecurityProperties securityProperties
+    ) {
+        decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
+                JwtValidators.createDefaultWithIssuer(issuer),
+                AdminJwtValidators.accessTokenOnlyValidator(),
+                AdminJwtValidators.audienceValidator(securityProperties.getAdminAudience()),
+                AdminJwtValidators.scopeValidator(securityProperties.getAdminRequiredScope())
+        ));
     }
 
     private boolean isTrustedIssuer(
@@ -317,38 +426,5 @@ public class SecurityConfig {
                 issuer
         );
         return count != null && count > 0;
-    }
-
-    private OAuth2TokenValidator<Jwt> audienceValidator(String requiredAudience) {
-        return jwt -> {
-            List<String> audiences = jwt.getAudience();
-            if (audiences != null && audiences.contains(requiredAudience)) {
-                return OAuth2TokenValidatorResult.success();
-            }
-            return OAuth2TokenValidatorResult.failure(
-                    new OAuth2Error("invalid_token", "Missing required audience: " + requiredAudience, null)
-            );
-        };
-    }
-
-    private OAuth2TokenValidator<Jwt> scopeValidator(String requiredScope) {
-        return jwt -> {
-            Object scopeClaim = jwt.getClaim("scope");
-            if (scopeClaim == null) {
-                scopeClaim = jwt.getClaim("scp");
-            }
-            boolean matched = false;
-            if (scopeClaim instanceof String scopeStr) {
-                matched = Arrays.asList(scopeStr.split("\\s+")).contains(requiredScope);
-            } else if (scopeClaim instanceof Collection<?> scopes) {
-                matched = scopes.contains(requiredScope);
-            }
-            if (matched) {
-                return OAuth2TokenValidatorResult.success();
-            }
-            return OAuth2TokenValidatorResult.failure(
-                    new OAuth2Error("insufficient_scope", "Missing required scope: " + requiredScope, null)
-            );
-        };
     }
 }

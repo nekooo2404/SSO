@@ -627,10 +627,10 @@ class TenantLifecycleTest {
                                   "initialAdminEmail": "admin@http-tenant.vn"
                                 }
                                 """.formatted(slug))
-                        .with(jwt().jwt(j -> j
-                                .issuer(PLATFORM_ISS)
-                                .subject(gaSub)
-                                .claim("auth_time", Instant.now().minusSeconds(30).getEpochSecond()))))
+                        .with(vn.company.sso.management.security.TestAuthSupport.adminJwt(
+                                PLATFORM_ISS,
+                                gaSub,
+                                Instant.now().minusSeconds(30).getEpochSecond())))
                 .andExpect(status().isAccepted())
                 .andExpect(jsonPath("$.tenant.slug").value(slug))
                 .andExpect(jsonPath("$.tenant.status").value("PROVISIONING"))
@@ -648,18 +648,18 @@ class TenantLifecycleTest {
                                   "initialAdminEmail": "admin2@http-tenant.vn"
                                 }
                                 """.formatted(slug))
-                        .with(jwt().jwt(j -> j
-                                .issuer(PLATFORM_ISS)
-                                .subject(gaSub)
-                                .claim("auth_time", Instant.now().minusSeconds(30).getEpochSecond()))))
+                        .with(vn.company.sso.management.security.TestAuthSupport.adminJwt(
+                                PLATFORM_ISS,
+                                gaSub,
+                                Instant.now().minusSeconds(30).getEpochSecond())))
                 .andExpect(status().isConflict());
 
         // GET /api/v1/admin/tenants returns created tenant
         mockMvc.perform(get("/api/v1/admin/tenants")
-                        .with(jwt().jwt(j -> j
-                                .issuer(PLATFORM_ISS)
-                                .subject(gaSub)
-                                .claim("auth_time", Instant.now().minusSeconds(30).getEpochSecond()))))
+                        .with(vn.company.sso.management.security.TestAuthSupport.adminJwt(
+                                PLATFORM_ISS,
+                                gaSub,
+                                Instant.now().minusSeconds(30).getEpochSecond())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[?(@.slug == '" + slug + "')]").exists());
 
@@ -673,10 +673,10 @@ class TenantLifecycleTest {
                                   "expectedVersion": %d
                                 }
                                 """.formatted(created.getVersion() + 10))
-                        .with(jwt().jwt(j -> j
-                                .issuer(PLATFORM_ISS)
-                                .subject(gaSub)
-                                .claim("auth_time", Instant.now().minusSeconds(30).getEpochSecond()))))
+                        .with(vn.company.sso.management.security.TestAuthSupport.adminJwt(
+                                PLATFORM_ISS,
+                                gaSub,
+                                Instant.now().minusSeconds(30).getEpochSecond())))
                 .andExpect(status().isConflict());
 
         // Invalid slug -> 400 Bad Request
@@ -691,10 +691,10 @@ class TenantLifecycleTest {
                                   "initialAdminEmail": "bad@company.vn"
                                 }
                                 """)
-                        .with(jwt().jwt(j -> j
-                                .issuer(PLATFORM_ISS)
-                                .subject(gaSub)
-                                .claim("auth_time", Instant.now().minusSeconds(30).getEpochSecond()))))
+                        .with(vn.company.sso.management.security.TestAuthSupport.adminJwt(
+                                PLATFORM_ISS,
+                                gaSub,
+                                Instant.now().minusSeconds(30).getEpochSecond())))
                 .andExpect(status().isBadRequest());
 
         // Decommission + finalize-decommission HTTP 202 PENDING_ACK -> 200 DELETED
@@ -711,10 +711,10 @@ class TenantLifecycleTest {
         var decommResult = mockMvc.perform(post("/api/v1/admin/tenants/{id}/decommission", activeForDel.getId())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}")
-                        .with(jwt().jwt(j -> j
-                                .issuer(PLATFORM_ISS)
-                                .subject(gaSub)
-                                .claim("auth_time", Instant.now().minusSeconds(30).getEpochSecond()))))
+                        .with(vn.company.sso.management.security.TestAuthSupport.adminJwt(
+                                PLATFORM_ISS,
+                                gaSub,
+                                Instant.now().minusSeconds(30).getEpochSecond())))
                 .andExpect(status().isAccepted())
                 .andExpect(jsonPath("$.approvalStatus").value("PENDING"))
                 .andReturn();
@@ -726,10 +726,10 @@ class TenantLifecycleTest {
 
         // Finalize while PILOT app delivery is PENDING -> 202 PENDING_ACK
         mockMvc.perform(post("/api/v1/admin/tenants/{id}/finalize-decommission", activeForDel.getId())
-                        .with(jwt().jwt(j -> j
-                                .issuer(PLATFORM_ISS)
-                                .subject(gaSub)
-                                .claim("auth_time", Instant.now().minusSeconds(30).getEpochSecond()))))
+                        .with(vn.company.sso.management.security.TestAuthSupport.adminJwt(
+                                PLATFORM_ISS,
+                                gaSub,
+                                Instant.now().minusSeconds(30).getEpochSecond())))
                 .andExpect(status().isAccepted())
                 .andExpect(jsonPath("$.status").value("PENDING_ACK"))
                 .andExpect(jsonPath("$.finalized").value(false))
@@ -744,10 +744,10 @@ class TenantLifecycleTest {
         eventDeliveryRepository.saveAndFlush(delivery);
 
         mockMvc.perform(post("/api/v1/admin/tenants/{id}/finalize-decommission", activeForDel.getId())
-                        .with(jwt().jwt(j -> j
-                                .issuer(PLATFORM_ISS)
-                                .subject(gaSub)
-                                .claim("auth_time", Instant.now().minusSeconds(30).getEpochSecond()))))
+                        .with(vn.company.sso.management.security.TestAuthSupport.adminJwt(
+                                PLATFORM_ISS,
+                                gaSub,
+                                Instant.now().minusSeconds(30).getEpochSecond())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("DELETED"))
                 .andExpect(jsonPath("$.finalized").value(true))
@@ -1234,10 +1234,10 @@ class TenantLifecycleTest {
                                   "expectedVersion": %d
                                 }
                                 """.formatted(newSlug, tenant.getVersion()))
-                        .with(jwt().jwt(j -> j
-                                .issuer(PLATFORM_ISS)
-                                .subject(gaSub)
-                                .claim("auth_time", Instant.now().minusSeconds(30).getEpochSecond()))))
+                        .with(vn.company.sso.management.security.TestAuthSupport.adminJwt(
+                                PLATFORM_ISS,
+                                gaSub,
+                                Instant.now().minusSeconds(30).getEpochSecond())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.slug").value(newSlug))
                 .andExpect(jsonPath("$.displayName").value("Renamed Target Co"))
@@ -1414,10 +1414,10 @@ class TenantLifecycleTest {
                                   "initialAdminEmail": "autoid@company.vn"
                                 }
                                 """)
-                        .with(jwt().jwt(j -> j
-                                .issuer(PLATFORM_ISS)
-                                .subject(gaSub)
-                                .claim("auth_time", Instant.now().minusSeconds(30).getEpochSecond()))))
+                        .with(vn.company.sso.management.security.TestAuthSupport.adminJwt(
+                                PLATFORM_ISS,
+                                gaSub,
+                                Instant.now().minusSeconds(30).getEpochSecond())))
                 .andExpect(status().isAccepted())
                 .andExpect(jsonPath("$.tenant.slug").value(org.hamcrest.Matchers.matchesPattern("^dv-\\d{4,}$")))
                 .andExpect(jsonPath("$.tenant.displayName").value("Don Vi Tu Sinh ID"));

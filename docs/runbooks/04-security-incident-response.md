@@ -142,7 +142,7 @@ Alert này có `for: 0m` (kích hoạt tức thì ngay khi `sso_probe_ssrf_block
 ### 3F. Emergency Global Logout & Tenant Decommission Freeze
 
 1. **Thu hồi phiên khẩn cấp cho 1 người dùng (Global Logout — Hình 19):**
-   - Qua **Admin Portal** hoặc `management-api` (yêu cầu step-up MFA `auth_time <= 900s`):
+   - Qua **Admin Portal** (phiên BFF) hoặc `management-api` (yêu cầu step-up MFA `auth_time <= 900s`; nếu dùng Bearer token phải có `aud=sso-management-admin-api` và `scope=sso:admin`, và `SSO_ADMIN_BEARER_ENABLED=true`):
      ```bash
      curl -sk -X POST "https://admin.sso.local/api/v1/admin/users/${USER_RECORD_ID}/revoke-sessions" \
        -H "Authorization: Bearer $ADMIN_TOKEN" \

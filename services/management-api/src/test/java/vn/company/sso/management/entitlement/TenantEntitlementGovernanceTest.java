@@ -159,7 +159,7 @@ class TenantEntitlementGovernanceTest {
     void fullAdaptiveLifecycle_singleAppToMultiAppAndCeilingEnforcement() throws Exception {
         // 1. Seeded product catalog is readable
         mockMvc.perform(get("/api/v1/admin/entitlements/catalog")
-                        .with(jwt().jwt(j -> j.issuer(PLATFORM_ISS).subject(globalSub))))
+                        .with(vn.company.sso.management.security.TestAuthSupport.adminJwt(PLATFORM_ISS, globalSub)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[?(@.productCode=='qsystem')]").exists())
                 .andExpect(jsonPath("$[?(@.productCode=='qpos')]").exists());
@@ -179,7 +179,7 @@ class TenantEntitlementGovernanceTest {
         ));
 
         String ownerRes = mockMvc.perform(post("/api/v1/admin/entitlements/tenants/" + tenant.getId() + "/owner")
-                        .with(jwt().jwt(j -> j.issuer(PLATFORM_ISS).subject(globalSub)))
+                        .with(vn.company.sso.management.security.TestAuthSupport.adminJwt(PLATFORM_ISS, globalSub))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(ownerPayload))
                 .andExpect(status().isCreated())
@@ -213,7 +213,7 @@ class TenantEntitlementGovernanceTest {
         ));
 
         String emp2Res = mockMvc.perform(post("/api/v1/admin/entitlements/tenants/" + tenant.getId() + "/employees")
-                        .with(jwt().jwt(j -> j.issuer(ownerIss).subject(ownerSub)))
+                        .with(vn.company.sso.management.security.TestAuthSupport.adminJwt(ownerIss, ownerSub))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(emp2Payload))
                 .andExpect(status().isCreated())
@@ -231,7 +231,7 @@ class TenantEntitlementGovernanceTest {
                 "grantedFeatures", List.of("qhrm.payroll")
         ));
         mockMvc.perform(put("/api/v1/admin/entitlements/tenants/" + tenant.getId() + "/users/" + emp2Id + "/grants")
-                        .with(jwt().jwt(j -> j.issuer(ownerIss).subject(ownerSub)))
+                        .with(vn.company.sso.management.security.TestAuthSupport.adminJwt(ownerIss, ownerSub))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(overCeilingPayload))
                 .andExpect(status().isForbidden());
@@ -244,14 +244,14 @@ class TenantEntitlementGovernanceTest {
                 "enabledFeatures", List.of("pos_sales.checkout")
         ));
         mockMvc.perform(put("/api/v1/admin/entitlements/tenants/" + tenant.getId() + "/products/qpos")
-                        .with(jwt().jwt(j -> j.issuer(ownerIss).subject(ownerSub)))
+                        .with(vn.company.sso.management.security.TestAuthSupport.adminJwt(ownerIss, ownerSub))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(unauthorizedEntitlement))
                 .andExpect(status().isForbidden());
 
         // 6. Global Admin grants 2nd app (qpos) -> auto-switches to MULTI_APP_DELEGATED & preserves owner on qsystem
         mockMvc.perform(put("/api/v1/admin/entitlements/tenants/" + tenant.getId() + "/products/qpos")
-                        .with(jwt().jwt(j -> j.issuer(PLATFORM_ISS).subject(globalSub)))
+                        .with(vn.company.sso.management.security.TestAuthSupport.adminJwt(PLATFORM_ISS, globalSub))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(unauthorizedEntitlement))
                 .andExpect(status().isOk())
@@ -264,7 +264,7 @@ class TenantEntitlementGovernanceTest {
 
         // 7. Company Owner delegates NV-002 as App Admin of qpos and hands over qsystem to NV-002 too
         mockMvc.perform(put("/api/v1/admin/entitlements/tenants/" + tenant.getId() + "/products/qpos/admins")
-                        .with(jwt().jwt(j -> j.issuer(ownerIss).subject(ownerSub)))
+                        .with(vn.company.sso.management.security.TestAuthSupport.adminJwt(ownerIss, ownerSub))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("identityIds", List.of(emp2Id)))))
                 .andExpect(status().isOk())
@@ -279,7 +279,7 @@ class TenantEntitlementGovernanceTest {
                 "enabledFeatures", List.of("qhrm.directory")
         ));
         mockMvc.perform(put("/api/v1/admin/entitlements/tenants/" + tenant.getId() + "/products/qsystem")
-                        .with(jwt().jwt(j -> j.issuer(PLATFORM_ISS).subject(globalSub)))
+                        .with(vn.company.sso.management.security.TestAuthSupport.adminJwt(PLATFORM_ISS, globalSub))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(shrinkQsystem))
                 .andExpect(status().isOk())
@@ -339,7 +339,7 @@ class TenantEntitlementGovernanceTest {
                 "enabledFeatures", List.of()
         ));
         mockMvc.perform(put("/api/v1/admin/entitlements/tenants/" + tenant.getId() + "/products/qpos")
-                        .with(jwt().jwt(j -> j.issuer(PLATFORM_ISS).subject(globalSub)))
+                        .with(vn.company.sso.management.security.TestAuthSupport.adminJwt(PLATFORM_ISS, globalSub))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(disableQpos))
                 .andExpect(status().isOk())
@@ -365,7 +365,7 @@ class TenantEntitlementGovernanceTest {
                 "primaryColor", "#0f766e"
         ));
         mockMvc.perform(put("/api/v1/admin/entitlements/tenants/" + tenant.getId() + "/commercial")
-                        .with(jwt().jwt(j -> j.issuer(PLATFORM_ISS).subject(globalSub)))
+                        .with(vn.company.sso.management.security.TestAuthSupport.adminJwt(PLATFORM_ISS, globalSub))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(commercialBody))
                 .andExpect(status().isOk())
@@ -391,7 +391,7 @@ class TenantEntitlementGovernanceTest {
 
         // 3. Provision Company Owner (seat 1/2) with qsystem (qhrm + qtask)
         String ownerRes = mockMvc.perform(post("/api/v1/admin/entitlements/tenants/" + tenant.getId() + "/owner")
-                        .with(jwt().jwt(j -> j.issuer(PLATFORM_ISS).subject(globalSub)))
+                        .with(vn.company.sso.management.security.TestAuthSupport.adminJwt(PLATFORM_ISS, globalSub))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "employeeCode", "OWN-1",
@@ -413,7 +413,7 @@ class TenantEntitlementGovernanceTest {
 
         // 4. Reject disallowed email domain (403)
         mockMvc.perform(post("/api/v1/admin/entitlements/tenants/" + tenant.getId() + "/employees")
-                        .with(jwt().jwt(j -> j.issuer(ownerIss).subject(ownerSub)))
+                        .with(vn.company.sso.management.security.TestAuthSupport.adminJwt(ownerIss, ownerSub))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "employeeCode", "EMP-BAD",
@@ -425,7 +425,7 @@ class TenantEntitlementGovernanceTest {
 
         // 5. Add employee 2 (seat 2/2 succeeds)
         String emp2Res = mockMvc.perform(post("/api/v1/admin/entitlements/tenants/" + tenant.getId() + "/employees")
-                        .with(jwt().jwt(j -> j.issuer(ownerIss).subject(ownerSub)))
+                        .with(vn.company.sso.management.security.TestAuthSupport.adminJwt(ownerIss, ownerSub))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "employeeCode", "EMP-2",
@@ -441,7 +441,7 @@ class TenantEntitlementGovernanceTest {
 
         // 6. Add employee 3 exceeds seatLimit=2 -> 403 SEAT_LIMIT_REACHED
         mockMvc.perform(post("/api/v1/admin/entitlements/tenants/" + tenant.getId() + "/employees")
-                        .with(jwt().jwt(j -> j.issuer(ownerIss).subject(ownerSub)))
+                        .with(vn.company.sso.management.security.TestAuthSupport.adminJwt(ownerIss, ownerSub))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "employeeCode", "EMP-3",
@@ -453,7 +453,7 @@ class TenantEntitlementGovernanceTest {
 
         // 7. Regular employee (no admin_bindings) can call GET /api/v1/auth/me -> SessionContext persona=EMPLOYEE!
         mockMvc.perform(get("/api/v1/auth/me")
-                        .with(jwt().jwt(j -> j.issuer(emp2Iss).subject(emp2Sub))))
+                        .with(vn.company.sso.management.security.TestAuthSupport.portalSession(emp2Iss, emp2Sub, "emp2@corp-x.vn")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.persona").value("EMPLOYEE"))
                 .andExpect(jsonPath("$.tenantSlug").value(tenant.getSlug()))
@@ -461,7 +461,8 @@ class TenantEntitlementGovernanceTest {
 
         // 8. Employee submits Guided Access Request for qtask.tasks (already bought by company) -> routed to Owner
         String reqRes = mockMvc.perform(post("/api/v1/workspace/access-requests")
-                        .with(jwt().jwt(j -> j.issuer(emp2Iss).subject(emp2Sub)))
+                        .with(vn.company.sso.management.security.TestAuthSupport.portalSession(emp2Iss, emp2Sub, "emp2@corp-x.vn"))
+                        .with(vn.company.sso.management.security.TestAuthSupport.cookieCsrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "productCode", "qsystem",
@@ -477,14 +478,14 @@ class TenantEntitlementGovernanceTest {
 
         // 9. Company Owner approves in 1 click -> employee immediately receives qtask.tasks in SessionContext!
         mockMvc.perform(post("/api/v1/admin/entitlements/access-requests/" + reqId + "/decide")
-                        .with(jwt().jwt(j -> j.issuer(ownerIss).subject(ownerSub)))
+                        .with(vn.company.sso.management.security.TestAuthSupport.adminJwt(ownerIss, ownerSub))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("approve", true, "decisionNote", "Approved"))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("APPROVED"));
 
         mockMvc.perform(get("/api/v1/auth/me")
-                        .with(jwt().jwt(j -> j.issuer(emp2Iss).subject(emp2Sub))))
+                        .with(vn.company.sso.management.security.TestAuthSupport.portalSession(emp2Iss, emp2Sub, "emp2@corp-x.vn")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.entitledApps[0].productCode").value("qsystem"))
                 .andExpect(jsonPath("$.entitledApps[0].effectiveFeatures[0]").value("qtask.tasks"));

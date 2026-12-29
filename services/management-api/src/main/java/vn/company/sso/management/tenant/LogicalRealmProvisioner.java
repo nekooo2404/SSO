@@ -36,7 +36,7 @@ public class LogicalRealmProvisioner implements TenantProvisioner {
 
     private static final String TEMPLATE_PATH = "keycloak/tenant-realm-template.json";
     private static final Pattern PLACEHOLDER_PATTERN =
-            Pattern.compile("\\{\\{(TENANT_SLUG|TENANT_DISPLAY_NAME|ADMIN_PORTAL_SECRET|WEBAUTHN_RP_ID|WEBAUTHN_RP_ENTITY_NAME|SMTP_HOST|SMTP_PORT|SMTP_FROM|SMTP_SSL|SMTP_STARTTLS|SMTP_AUTH)\\}\\}");
+            Pattern.compile("\\{\\{(TENANT_SLUG|TENANT_DISPLAY_NAME|ADMIN_PORTAL_SECRET|PORTAL_BASE_URL|ADMIN_API_AUDIENCE|ADMIN_API_SCOPE|WEBAUTHN_RP_ID|WEBAUTHN_RP_ENTITY_NAME|SMTP_HOST|SMTP_PORT|SMTP_FROM|SMTP_SSL|SMTP_STARTTLS|SMTP_AUTH)\\}\\}");
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
     private final KeycloakAdminGateway keycloakAdminGateway;
@@ -187,10 +187,21 @@ public class LogicalRealmProvisioner implements TenantProvisioner {
     }
 
     private String renderRealmTemplate(String slug, String displayName, String adminPortalSecret) {
+        String normalizedPortalBaseUrl = normalizePortalBaseUrl(realmProfile.getPortalBaseUrl());
+        String adminApiAudience = StringUtils.hasText(realmProfile.getAdminApiAudience())
+                ? realmProfile.getAdminApiAudience().trim()
+                : "sso-management-admin-api";
+        String adminApiScope = StringUtils.hasText(realmProfile.getAdminApiScope())
+                ? realmProfile.getAdminApiScope().trim()
+                : "sso:admin";
+
         Map<String, String> values = new LinkedHashMap<>();
         values.put("TENANT_SLUG", escapeJsonValue(slug));
         values.put("TENANT_DISPLAY_NAME", escapeJsonValue(displayName));
         values.put("ADMIN_PORTAL_SECRET", escapeJsonValue(adminPortalSecret));
+        values.put("PORTAL_BASE_URL", escapeJsonValue(normalizedPortalBaseUrl));
+        values.put("ADMIN_API_AUDIENCE", escapeJsonValue(adminApiAudience));
+        values.put("ADMIN_API_SCOPE", escapeJsonValue(adminApiScope));
         values.put("WEBAUTHN_RP_ID", escapeJsonValue(realmProfile.getWebauthnRpId()));
         values.put("WEBAUTHN_RP_ENTITY_NAME", escapeJsonValue(realmProfile.getWebauthnRpEntityName()));
         values.put("SMTP_HOST", escapeJsonValue(realmProfile.getSmtpHost()));
@@ -214,6 +225,20 @@ public class LogicalRealmProvisioner implements TenantProvisioner {
             throw new IllegalStateException("Rendered tenant realm template is invalid JSON", e);
         }
         return rendered;
+    }
+
+    private static String normalizePortalBaseUrl(String raw) {
+        String value = StringUtils.hasText(raw) ? raw.trim() : "https://admin.sso.local";
+        if (!(value.startsWith("https://") || value.startsWith("http://"))) {
+            throw new IllegalArgumentException("portalBaseUrl must use http:// or https://");
+        }
+        if (value.contains("*")) {
+            throw new IllegalArgumentException("portalBaseUrl must not contain wildcards");
+        }
+        while (value.endsWith("/")) {
+            value = value.substring(0, value.length() - 1);
+        }
+        return value;
     }
 
     private String escapeJsonValue(String value) {

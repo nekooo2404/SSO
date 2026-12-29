@@ -138,7 +138,7 @@ class TrustAndSecurityCenterTest {
     void tenantBrandingUpdateValidatesInputsAndAuditExportNeutralizesFormulaInjection() throws Exception {
         // Reject unsafe javascript: URL
         mockMvc.perform(patch("/api/v1/admin/tenants/{id}/branding", activeTenant.getId())
-                        .with(jwt().jwt(j -> j.issuer(PLATFORM_ISS).subject(GLOBAL_SUB).claim("email", "global-wavea@qtsgroup.vn")))
+                        .with(TestAuthSupport.adminJwt(PLATFORM_ISS, GLOBAL_SUB, "global-wavea@qtsgroup.vn"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"logoUrl":"javascript:alert(1)","primaryColor":"#0f766e","mfaPolicy":"REQUIRED_ALL"}
@@ -147,7 +147,7 @@ class TrustAndSecurityCenterTest {
 
         // Accept valid co-branding + MFA policy -> MUST sync Keycloak MFA policy
         mockMvc.perform(patch("/api/v1/admin/tenants/{id}/branding", activeTenant.getId())
-                        .with(jwt().jwt(j -> j.issuer(PLATFORM_ISS).subject(GLOBAL_SUB).claim("email", "global-wavea@qtsgroup.vn")))
+                        .with(TestAuthSupport.adminJwt(PLATFORM_ISS, GLOBAL_SUB, "global-wavea@qtsgroup.vn"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"logoUrl":"https://cdn.wavea.vn/brand.svg","primaryColor":"#0f766e","mfaPolicy":"REQUIRED_ALL"}
@@ -176,7 +176,7 @@ class TrustAndSecurityCenterTest {
         mockMvc.perform(get("/api/v1/admin/audit-logs/export")
                         .param("format", "csv")
                         .param("operationId", "op-csv-test")
-                        .with(jwt().jwt(j -> j.issuer(PLATFORM_ISS).subject(GLOBAL_SUB))))
+                        .with(TestAuthSupport.adminJwt(PLATFORM_ISS, GLOBAL_SUB)))
                 .andExpect(status().isOk())
                 .andExpect(header().string("Content-Disposition", containsString(".csv")))
                 .andExpect(content().string(containsString("\"'=CMD|' /C calc'!A0\"")));
@@ -193,7 +193,7 @@ class TrustAndSecurityCenterTest {
         ));
 
         mockMvc.perform(get("/api/v1/auth/security/overview")
-                        .with(jwt().jwt(j -> j.issuer(PLATFORM_ISS).subject(GLOBAL_SUB).claim("email", "global-wavea@qtsgroup.vn"))))
+                        .with(TestAuthSupport.portalSession(PLATFORM_ISS, GLOBAL_SUB, "global-wavea@qtsgroup.vn")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.hasPasskey").value(true))
                 .andExpect(jsonPath("$.mfaRequiredForRole").value(true))
@@ -201,12 +201,14 @@ class TrustAndSecurityCenterTest {
 
         // IDOR check: cannot revoke someone else's session ID
         mockMvc.perform(delete("/api/v1/auth/security/sessions/sess-other-999")
-                        .with(jwt().jwt(j -> j.issuer(PLATFORM_ISS).subject(GLOBAL_SUB))))
+                        .with(TestAuthSupport.portalSession(PLATFORM_ISS, GLOBAL_SUB, "global-wavea@qtsgroup.vn"))
+                        .with(TestAuthSupport.cookieCsrf()))
                 .andExpect(status().isNotFound());
 
         // Own session revoke succeeds
         mockMvc.perform(delete("/api/v1/auth/security/sessions/sess-own-1")
-                        .with(jwt().jwt(j -> j.issuer(PLATFORM_ISS).subject(GLOBAL_SUB))))
+                        .with(TestAuthSupport.portalSession(PLATFORM_ISS, GLOBAL_SUB, "global-wavea@qtsgroup.vn"))
+                        .with(TestAuthSupport.cookieCsrf()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.revoked").value(true));
 
@@ -225,14 +227,16 @@ class TrustAndSecurityCenterTest {
                 "https://fcm.googleapis.com:8443/fcm/send/nonstandard-port"
         )) {
             mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/auth/security/push/subscribe")
-                            .with(jwt().jwt(j -> j.issuer(PLATFORM_ISS).subject(GLOBAL_SUB).claim("email", "global-wavea@qtsgroup.vn")))
+                            .with(TestAuthSupport.portalSession(PLATFORM_ISS, GLOBAL_SUB, "global-wavea@qtsgroup.vn"))
+                            .with(TestAuthSupport.cookieCsrf())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content("{\"endpoint\":\"" + ssrfUrl + "\",\"p256dh\":\"BOragdemoKey123\",\"auth\":\"authSecret456\"}"))
                     .andExpect(status().isBadRequest());
         }
 
         mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/auth/security/push/subscribe")
-                        .with(jwt().jwt(j -> j.issuer(PLATFORM_ISS).subject(GLOBAL_SUB).claim("email", "global-wavea@qtsgroup.vn")))
+                        .with(TestAuthSupport.portalSession(PLATFORM_ISS, GLOBAL_SUB, "global-wavea@qtsgroup.vn"))
+                        .with(TestAuthSupport.cookieCsrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"endpoint":"https://fcm.googleapis.com/fcm/send/demo-sub-1","p256dh":"BOragdemoKey123","auth":"authSecret456"}
@@ -241,12 +245,13 @@ class TrustAndSecurityCenterTest {
                 .andExpect(jsonPath("$.subscribed").value(true));
 
         mockMvc.perform(get("/api/v1/auth/security/push/config")
-                        .with(jwt().jwt(j -> j.issuer(PLATFORM_ISS).subject(GLOBAL_SUB))))
+                        .with(TestAuthSupport.portalSession(PLATFORM_ISS, GLOBAL_SUB, "global-wavea@qtsgroup.vn")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.subscribedDevices").value(1));
 
         mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/auth/security/push/test")
-                        .with(jwt().jwt(j -> j.issuer(PLATFORM_ISS).subject(GLOBAL_SUB).claim("email", "global-wavea@qtsgroup.vn"))))
+                        .with(TestAuthSupport.portalSession(PLATFORM_ISS, GLOBAL_SUB, "global-wavea@qtsgroup.vn"))
+                        .with(TestAuthSupport.cookieCsrf()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.attempted").value(1))
                 .andExpect(jsonPath("$.delivered").value(0))
@@ -255,12 +260,14 @@ class TrustAndSecurityCenterTest {
 
         mockMvc.perform(delete("/api/v1/auth/security/push/subscribe")
                         .param("endpoint", "https://fcm.googleapis.com/fcm/send/demo-sub-1")
-                        .with(jwt().jwt(j -> j.issuer(PLATFORM_ISS).subject(GLOBAL_SUB))))
+                        .with(TestAuthSupport.portalSession(PLATFORM_ISS, GLOBAL_SUB, "global-wavea@qtsgroup.vn"))
+                        .with(TestAuthSupport.cookieCsrf()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.unsubscribed").value(true));
 
         mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/auth/security/push/test")
-                        .with(jwt().jwt(j -> j.issuer(PLATFORM_ISS).subject(GLOBAL_SUB))))
+                        .with(TestAuthSupport.portalSession(PLATFORM_ISS, GLOBAL_SUB, "global-wavea@qtsgroup.vn"))
+                        .with(TestAuthSupport.cookieCsrf()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.attempted").value(0))
                 .andExpect(jsonPath("$.error").value("NO_SUBSCRIPTIONS"));
