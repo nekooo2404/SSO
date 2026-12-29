@@ -34,6 +34,8 @@ const messages = {
     passkeyHelperHint: "Hỗ trợ Windows Hello, macOS Touch ID và khóa bảo mật",
     genericAuthError:
       "Thông tin đăng nhập không hợp lệ hoặc tài khoản đã bị khóa. Vui lòng thử lại hoặc liên hệ bộ phận hỗ trợ.",
+    sessionRefreshedNotice:
+      "Trang đăng nhập trước đó đã hết thời gian chờ nên hệ thống vừa làm mới phiên. Vui lòng nhập lại mật khẩu và bấm Đăng nhập ngay trên trang này.",
     otpTitle: "Xác thực 2 bước",
     otpSubtitle: "Nhập mã 6 số từ ứng dụng xác thực (Google Authenticator hoặc Microsoft Authenticator).",
     otpLabel: "Mã xác thực OTP",
@@ -132,6 +134,8 @@ const messages = {
     passkeyHelperHint: "Supports Windows Hello, macOS Touch ID, and security keys",
     genericAuthError:
       "Invalid credentials or account is locked. Please try again or contact IT support.",
+    sessionRefreshedNotice:
+      "The previous sign-in page expired and has been refreshed automatically. Please re-enter your password and click Sign in.",
     otpTitle: "Two-Step Verification",
     otpSubtitle: "Enter the 6-digit code from your authenticator app.",
     otpLabel: "One-Time Code (OTP)",

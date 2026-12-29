@@ -201,7 +201,7 @@ def build_theme_jar_locally() -> None:
     print(f"[OK] Built {LOCAL_THEME_JAR} ({LOCAL_THEME_JAR.stat().st_size:,} bytes)")
 
 
-def build_remote_script(cfg: dict[str, str], mode: str) -> str:
+def build_remote_script(cfg: dict[str, str], mode: str, restart_keycloak: bool = True) -> str:
     remote_dir = shlex.quote(cfg["remote_dir"])
     git_repo = shlex.quote(cfg["git_repo"])
     git_branch = shlex.quote(cfg["git_branch"])
@@ -241,12 +241,17 @@ docker network inspect infra_default >/dev/null 2>&1 || docker network create in
 """
 
     if mode == "ui":
+        kc_restart_line = (
+            "docker compose -f docker-compose.yml -f docker-compose.lan.yml restart keycloak"
+            if restart_keycloak
+            else 'echo "[SKIP] Keycloak restart skipped (theme JAR unchanged)"'
+        )
         return (
             git_sync
-            + """
-# Vault-safe UI rollout: rebuild admin-portal and restart keycloak only (NEVER recreate sso-vault)
+            + f"""
+# Vault-safe UI rollout: rebuild admin-portal (and restart keycloak only when theme changed; NEVER recreate sso-vault)
 docker compose -f docker-compose.yml -f docker-compose.lan.yml up -d --no-deps --build --force-recreate admin-portal
-docker compose -f docker-compose.yml -f docker-compose.lan.yml restart keycloak
+{kc_restart_line}
 for i in $(seq 1 45); do
   kc=$(docker inspect -f '{{.State.Health.Status}}' sso-keycloak 2>/dev/null || echo starting)
   ap=$(docker inspect -f '{{.State.Health.Status}}' sso-admin-portal 2>/dev/null || echo starting)
@@ -371,12 +376,12 @@ def main() -> int:
     args = parser.parse_args()
 
     cfg = resolve_config(args.env_file)
-    script = build_remote_script(cfg, args.mode)
     should_upload_jar = (
         args.mode in ("ui", "services", "full")
         and not args.skip_theme_upload
         and (args.build_theme or LOCAL_THEME_JAR.is_file())
     )
+    script = build_remote_script(cfg, args.mode, restart_keycloak=should_upload_jar)
 
     print(
         f"[ROUTE] Jump {cfg['jump_user']}@{cfg['jump_host']}:{cfg['jump_port']} "

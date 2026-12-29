@@ -76,6 +76,37 @@ describe("Enterprise SSO Keycloakify Login Pages (Proposal v2.3 H02, H11, H12)",
     );
   });
 
+  it("Login page shows honest session-refreshed warning instead of false invalid-credentials when Keycloak restarts after timeout", () => {
+    const kcContext: any = {
+      pageId: "login.ftl",
+      themeType: "login",
+      realm: baseRealm,
+      locale: baseLocale,
+      url: {
+        loginAction: "https://login.sso.local/realms/cty-b/login-actions/authenticate?session_code=fresh",
+        loginResetCredentialsUrl: "https://login.sso.local/realms/cty-b/login-actions/reset-credentials",
+        registrationUrl: ""
+      },
+      login: { username: "hoabd@qtsgroup.vn" },
+      auth: { showUsername: false, showResetCredentials: false },
+      usernameHidden: false,
+      message: {
+        type: "error",
+        summary: "Your login attempt timed out. Login will start from the beginning."
+      },
+      messagesPerField: {
+        existsError: () => false,
+        get: () => ""
+      }
+    };
+
+    render(<KcPage kcContext={kcContext} />);
+    expect(screen.getByRole("status")).toHaveTextContent(/hết thời gian chờ/i);
+    expect(
+      screen.queryByText(/Thông tin đăng nhập không hợp lệ hoặc tài khoản đã bị khóa/i)
+    ).not.toBeInTheDocument();
+  });
+
   it("Forgot password page renders neutral anti-enumeration notice, AD guidance, and suppresses raw backend error details (H12)", () => {
     const kcContext: any = {
       pageId: "login-reset-password.ftl",

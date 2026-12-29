@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Template } from "../Template";
-import { getMessages } from "../i18n";
+import { classifySafeErrorReason, getMessages } from "../i18n";
 
 function EyeIcon({ open }: { open: boolean }) {
   return open ? (
@@ -56,17 +56,25 @@ export function Login({ kcContext }: { kcContext: any }) {
       : t.signInTitle;
   const pageSubtitle = isPlatformRealm ? t.signInPlatformSubtitle : t.signInSubtitle;
 
-  // Proposal v2.3 H11 Step 03: never leak whether an account exists on auth error
+  const messageCategory = classifySafeErrorReason(kcContext.message?.summary);
+  const isSessionRefreshed =
+    Boolean(kcContext.message?.summary) &&
+    messageCategory === "session_expired" &&
+    !kcContext.messagesPerField?.existsError?.("username", "password");
+
+  // Proposal v2.3 H11 Step 03: never leak whether an account exists on auth error,
+  // but NEVER falsely tell users their password is wrong when Keycloak only refreshed a timed-out login form.
   const hasAuthError =
-    kcContext.message?.type === "error" ||
-    Boolean(kcContext.messagesPerField?.existsError?.("username", "password"));
+    !isSessionRefreshed &&
+    (kcContext.message?.type === "error" ||
+      Boolean(kcContext.messagesPerField?.existsError?.("username", "password")));
 
   return (
     <Template
       kcContext={kcContext}
       title={pageTitle}
       subtitle={pageSubtitle}
-      hideGlobalAlert={hasAuthError}
+      hideGlobalAlert={hasAuthError || isSessionRefreshed}
     >
       {!isPlatformRealm && kcContext.client?.clientId === "admin-portal" && (
         <div className="mb-4 flex items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3 py-2 text-xs">
@@ -76,6 +84,12 @@ export function Login({ kcContext }: { kcContext: any }) {
           <a href="/" className="font-medium sso-link">
             {t.switchUnitShort}
           </a>
+        </div>
+      )}
+
+      {isSessionRefreshed && (
+        <div role="status" className="mb-5 sso-alert-warning">
+          {t.sessionRefreshedNotice}
         </div>
       )}
 
