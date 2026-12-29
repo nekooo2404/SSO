@@ -352,8 +352,16 @@ export function App() {
       return;
     }
 
+    const lowered = normalized.toLowerCase();
+    if (lowered === "superadmin" || lowered === "platform") {
+      saveRememberedCompanyId("");
+      setWasRemembered(false);
+      navigateTo(`/oauth2/authorization/platform${promptSuffix}`);
+      return;
+    }
+
     saveRememberedCompanyId(normalized);
-    setWasRemembered(normalized !== "" && normalized.toLowerCase() !== "platform");
+    setWasRemembered(normalized !== "");
     const target = normalized || "platform";
     navigateTo(`/oauth2/authorization/${encodeURIComponent(target)}${promptSuffix}`);
   }
