@@ -269,20 +269,19 @@ describe("Custom Admin Portal", () => {
     const user = userEvent.setup();
     render(<ApprovalsPage locale="vi" currentUser={CURRENT_USER} />);
 
+    // Default tab ("Cần tôi duyệt") shows only peer requests (NOT requester's own self-request)
     await waitFor(() => {
-      expect(screen.getByTestId("approval-card-op-self-01")).toBeInTheDocument();
       expect(screen.getByTestId("approval-card-op-other-02")).toBeInTheDocument();
     });
-
-    const selfCard = screen.getByTestId("approval-card-op-self-01");
-    const selfApproveBtn = within(selfCard).getByTestId("approve-btn-op-self-01");
-    expect(selfApproveBtn).toBeDisabled();
+    expect(screen.queryByTestId("approval-card-op-self-01")).not.toBeInTheDocument();
 
     const otherCard = screen.getByTestId("approval-card-op-other-02");
     const otherApproveBtn = within(otherCard).getByTestId("approve-btn-op-other-02");
     expect(otherApproveBtn).toBeEnabled();
 
+    // Approve now opens explicit impact confirmation dialog before firing POST /approve
     await user.click(otherApproveBtn);
+    await user.click(await screen.findByTestId("confirm-dialog-confirm"));
     await waitFor(() => {
       const approveCall = fetchMock.mock.calls.find(([url]) =>
         String(url).includes("/api/v1/admin/approvals/33333333-3333-3333-3333-333333333302/approve")
@@ -291,6 +290,12 @@ describe("Custom Admin Portal", () => {
       const body = JSON.parse(String(approveCall?.[1]?.body));
       expect(body.expectedVersion).toBe(1);
     });
+
+    // Switching to "Tôi đã gửi" shows self-request as read-only tracking + Withdraw (zero Approve/Reject)
+    await user.click(screen.getByRole("tab", { name: /Tôi đã gửi/i }));
+    const selfCard = await screen.findByTestId("approval-card-op-self-01");
+    expect(within(selfCard).queryByTestId("approve-btn-op-self-01")).not.toBeInTheDocument();
+    expect(within(selfCard).getByTestId("withdraw-btn-op-self-01")).toBeInTheDocument();
   });
 
   it("apiClient intercepts 403 STEP_UP_REQUIRED, triggers onStepUpRequired(900), throws StepUpRequiredError, sends BFF credentials+CSRF, and never touches localStorage/sessionStorage", async () => {
@@ -452,6 +457,7 @@ describe("Custom Admin Portal", () => {
     });
 
     await user.click(screen.getByTestId("approve-btn-op-other-02"));
+    await user.click(await screen.findByTestId("confirm-dialog-confirm"));
 
     await waitFor(() => {
       const banner = screen.getByTestId("step-up-banner");
@@ -684,9 +690,11 @@ describe("Custom Admin Portal", () => {
       expect(screen.getByTestId("login-logged-out-notice")).toBeInTheDocument();
       expect(screen.queryByTestId("login-workspace-select")).not.toBeInTheDocument();
 
-      // Blank Company ID -> central QTS admin (platform); ?logged_out=1 appends prompt=login
-      await user.click(screen.getByTestId("login-platform-btn"));
-      expect(assignSpy).toHaveBeenCalledWith("/oauth2/authorization/platform?prompt=login");
+      // Dedicated Platform Admin link appends ?prompt=login when ?logged_out=1
+      expect(screen.getByTestId("platform-admin-login-link")).toHaveAttribute(
+        "href",
+        "/oauth2/authorization/platform?prompt=login"
+      );
 
       // Enter Company ID -> redirects to that unit and caches it
       const companyInput = screen.getByTestId("login-company-id-input") as HTMLInputElement;
@@ -702,8 +710,8 @@ describe("Custom Admin Portal", () => {
         expect(screen.getByTestId("login-company-id-input")).toHaveValue("dv-1001");
       });
 
-      // Clicking Clear removes cached Company ID
-      await user.click(screen.getByTestId("clear-company-id-btn"));
+      // Clicking "Quên đơn vị này" removes cached Company ID
+      await user.click(screen.getByTestId("forget-company-id-btn"));
       expect(screen.getByTestId("login-company-id-input")).toHaveValue("");
       expect(window.localStorage.getItem(REMEMBERED_COMPANY_ID_KEY)).toBeNull();
     } finally {
@@ -772,6 +780,7 @@ describe("Custom Admin Portal", () => {
         expect(screen.getByTestId("approve-btn-op-other-02")).toBeEnabled();
       });
       await user.click(screen.getByTestId("approve-btn-op-other-02"));
+      await user.click(await screen.findByTestId("confirm-dialog-confirm"));
 
       await waitFor(() => {
         expect(screen.getByTestId("step-up-reauth-btn")).toBeInTheDocument();
@@ -1533,8 +1542,9 @@ describe("Custom Admin Portal", () => {
     const bottomNav = await screen.findByTestId("mobile-bottom-nav");
     expect(within(bottomNav).getByTestId("mobile-tab-dashboard")).toHaveAttribute("aria-current", "page");
     expect(within(bottomNav).getByTestId("mobile-tab-tenants")).toBeInTheDocument();
-    expect(within(bottomNav).getByTestId("mobile-tab-governance")).toBeInTheDocument();
+    expect(within(bottomNav).getByTestId("mobile-tab-users")).toBeInTheDocument();
     expect(within(bottomNav).getByTestId("mobile-tab-approvals")).toBeInTheDocument();
+    expect(within(bottomNav).queryByTestId("mobile-tab-governance")).not.toBeInTheDocument();
 
     // Navigate via thumb-zone tab
     await user.click(within(bottomNav).getByTestId("mobile-tab-tenants"));
@@ -1559,7 +1569,7 @@ describe("Custom Admin Portal", () => {
     expect(reopenedSheet).toBeInTheDocument();
 
     // Clicking a destination inside the sheet navigates and closes the sheet
-    await user.click(within(reopenedSheet).getByRole("link", { name: /Lịch sử|Audit/i }));
+    await user.click(within(reopenedSheet).getByRole("link", { name: /Nhật ký|Audit/i }));
     expect(window.location.hash).toBe("#/audit");
     await waitFor(() => {
       expect(screen.queryByTestId("mobile-menu-sheet")).not.toBeInTheDocument();

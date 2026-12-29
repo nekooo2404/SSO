@@ -209,6 +209,10 @@ public class ApprovalService {
     ) {
         Objects.requireNonNull(requestId, "requestId must not be null");
         Objects.requireNonNull(approver, "approver must not be null");
+        if (reason == null || reason.isBlank()) {
+            throw new IllegalArgumentException("Rejection reason is required");
+        }
+        String trimmedReason = reason.trim();
 
         stepUpMfaGuard.requireStepUp(approver, vn.company.sso.management.security.StepUpOperation.APPROVAL_DECISION);
 
@@ -219,7 +223,7 @@ public class ApprovalService {
             request.setStatus(ApprovalStatus.REJECTED);
             request.setApproverIss(approver.issuer());
             request.setApproverSub(approver.subject());
-            request.setDecisionReason(reason);
+            request.setDecisionReason(trimmedReason);
             request.setUpdatedAt(clock.instant());
             return approvalRequestRepository.saveAndFlush(request);
         }));
@@ -234,10 +238,68 @@ public class ApprovalService {
                 "APPROVAL_REQUEST",
                 rejected.getId().toString(),
                 "REJECTED",
-                buildDecisionDetails(reason)
+                buildDecisionDetails(trimmedReason)
         ));
 
         return rejected;
+    }
+
+    /**
+     * Allows the original requester to cancel their own PENDING approval request.
+     * Deliberately does NOT require Step-up MFA because withdrawal cancels a pending operation
+     * without mutating target resources, while keeping a distinct WITHDRAWN audit trail.
+     */
+    public ApprovalRequestEntity withdraw(
+            UUID requestId,
+            AdminPrincipal requester,
+            long expectedVersion,
+            String reason
+    ) {
+        Objects.requireNonNull(requestId, "requestId must not be null");
+        Objects.requireNonNull(requester, "requester must not be null");
+        String trimmedReason = (reason != null && !reason.isBlank()) ? reason.trim() : null;
+
+        ApprovalRequestEntity withdrawn = Objects.requireNonNull(transactionTemplate.execute(status -> {
+            ApprovalRequestEntity request = approvalRequestRepository.findById(requestId)
+                    .orElseThrow(() -> new NotFoundException("Approval request not found: " + requestId));
+
+            boolean sameRequester = Objects.equals(requester.subject(), request.getRequesterSub())
+                    && (request.getRequesterIss() == null || Objects.equals(requester.issuer(), request.getRequesterIss()));
+            if (!sameRequester) {
+                auditDenied(requester, request.getTenantId(), "APPROVAL_WITHDRAW", request.getOperationId(),
+                        request.getId().toString(), "not_original_requester");
+                throw new ForbiddenException("Only the original requester can withdraw a pending request");
+            }
+            if (request.getStatus() != ApprovalStatus.PENDING) {
+                throw new ConflictException("Approval request is not PENDING (status=" + request.getStatus() + ")");
+            }
+            if (request.getVersion() == null || request.getVersion() != expectedVersion) {
+                throw new ConflictException(
+                        "Optimistic lock conflict for approval request " + requestId
+                                + ": expected version " + expectedVersion + " but found " + request.getVersion()
+                );
+            }
+
+            request.setStatus(ApprovalStatus.WITHDRAWN);
+            request.setDecisionReason(trimmedReason);
+            request.setUpdatedAt(clock.instant());
+            return approvalRequestRepository.saveAndFlush(request);
+        }));
+
+        auditService.record(new AuditRecordCmd(
+                CorrelationIdFilter.currentCorrelationId(),
+                withdrawn.getOperationId(),
+                requester.issuer(),
+                requester.subject(),
+                withdrawn.getTenantId(),
+                withdrawn.getActionType().name(),
+                "APPROVAL_REQUEST",
+                withdrawn.getId().toString(),
+                "WITHDRAWN",
+                buildDecisionDetails(trimmedReason)
+        ));
+
+        return withdrawn;
     }
 
     @Transactional(readOnly = true)

@@ -55,12 +55,15 @@ export function ErrorPage({ kcContext }: { kcContext: any }) {
       : t.errorDefaultBody;
 
   const backHref = resolveFreshSignInHref(kcContext);
+  const pageTitle = category === "session_expired" ? t.errorExpiredTitle : t.errorTitle;
+  const timestamp = new Date().toISOString();
 
   return (
-    <Template kcContext={kcContext} title={t.errorTitle} hideGlobalAlert>
+    <Template kcContext={kcContext} title={pageTitle} hideGlobalAlert>
       <div role="alert" className="mb-5 sso-alert-error space-y-2">
         <p className="m-0 font-medium">{errorBody}</p>
         <p className="m-0 text-xs opacity-90">{t.errorSupportHint}</p>
+        <p className="m-0 font-mono text-[11px] opacity-75">{timestamp}</p>
       </div>
 
       <div className="space-y-3">

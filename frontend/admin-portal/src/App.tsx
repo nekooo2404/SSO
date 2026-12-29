@@ -1,4 +1,4 @@
-import { Component, useCallback, useEffect, useState, type ErrorInfo, type FormEvent, type ReactNode } from "react";
+import { Component, useCallback, useEffect, useMemo, useState, type ErrorInfo, type FormEvent, type ReactNode } from "react";
 import { ApiError, apiClient } from "./api/client";
 import type { AdminMeResponse } from "./api/types";
 import {
@@ -14,47 +14,37 @@ import {
   MenuLinesIcon,
   MoonIcon,
   OverviewIcon,
+  RefreshArrowsIcon,
   ShieldMarkIcon,
   SunIcon
 } from "./components/Icons";
-import { QtsBrandMark } from "./components/QtsBrandMark";
 import { ModalDialog } from "./components/ModalDialog";
 import { PwaInstallBanner } from "./components/PwaInstallBanner";
+import { QtsBrandMark } from "./components/QtsBrandMark";
 import { roleLabel } from "./components/statusStyles";
+import { QuickHelpDialog } from "./components/ui/QuickHelpDialog";
+import {
+  buildNavigationGroups,
+  buildUnitDetailHash,
+  parseHashRoute,
+  type NavSection,
+  type ParsedRoute,
+  type UnitDetailTab
+} from "./domain/navigation";
 import { messages, type Locale } from "./i18n/messages";
+import { AuditLogPage } from "./features/observability/AuditLogPage";
+import { SyncPage } from "./features/observability/SyncPage";
+import { PeoplePage } from "./features/people/PeoplePage";
+import { UnitDetailPage } from "./features/units/UnitDetailPage";
+import { UnitsListPage } from "./features/units/UnitsListPage";
 import { ApprovalsPage } from "./pages/ApprovalsPage";
 import { AppsPage } from "./pages/AppsPage";
-import { AuditDlqPage } from "./pages/AuditDlqPage";
 import { DashboardPage } from "./pages/DashboardPage";
-import { GovernancePage } from "./pages/GovernancePage";
 import { SecurityCenterPage } from "./pages/SecurityCenterPage";
-import { TenantsPage } from "./pages/TenantsPage";
 import { TrustStatusPage } from "./pages/TrustStatusPage";
-import { UsersPage } from "./pages/UsersPage";
 import { WorkspaceLauncherPage } from "./pages/WorkspaceLauncherPage";
 
-export type NavKey =
-  | "launcher"
-  | "dashboard"
-  | "tenants"
-  | "governance"
-  | "apps"
-  | "users"
-  | "approvals"
-  | "audit"
-  | "security";
-
-const VALID_NAV_KEYS: readonly NavKey[] = [
-  "launcher",
-  "dashboard",
-  "tenants",
-  "governance",
-  "apps",
-  "users",
-  "approvals",
-  "audit",
-  "security"
-];
+export type NavKey = NavSection;
 
 function isPublicTrustLocation(): boolean {
   if (typeof window === "undefined") {
@@ -71,9 +61,7 @@ type ThemeMode = "light" | "dark";
 export const REMEMBERED_COMPANY_ID_KEY = "qts_sso_company_id";
 
 function readRememberedCompanyId(): string {
-  if (typeof window === "undefined") {
-    return "";
-  }
+  if (typeof window === "undefined") return "";
   try {
     return (window.localStorage.getItem(REMEMBERED_COMPANY_ID_KEY) ?? "").trim();
   } catch {
@@ -82,9 +70,7 @@ function readRememberedCompanyId(): string {
 }
 
 function saveRememberedCompanyId(value: string): void {
-  if (typeof window === "undefined") {
-    return;
-  }
+  if (typeof window === "undefined") return;
   const normalized = value.trim();
   try {
     if (normalized && normalized.toLowerCase() !== "platform") {
@@ -93,37 +79,38 @@ function saveRememberedCompanyId(value: string): void {
       window.localStorage.removeItem(REMEMBERED_COMPANY_ID_KEY);
     }
   } catch {
-    // Ignore storage quota or private-mode restrictions
+    // Ignore storage restrictions
   }
 }
 
 export function extractRealmSlugFromIssuer(issuer?: string | null): string {
-  if (!issuer) {
-    return "platform";
-  }
+  if (!issuer) return "platform";
   const match = issuer.match(/\/realms\/([^/]+)\/?$/);
   return match && match[1] ? match[1] : "platform";
 }
 
-function readNavFromHash(): NavKey {
-  if (typeof window === "undefined") {
-    return "dashboard";
+function iconForNavKey(key: string) {
+  switch (key) {
+    case "dashboard":
+      return OverviewIcon;
+    case "approvals":
+      return ApprovalCheckIcon;
+    case "tenants":
+    case "my-unit":
+      return BuildingIcon;
+    case "users":
+      return DirectoryUsersIcon;
+    case "apps":
+    case "launcher":
+      return AppGridIcon;
+    case "sync":
+      return RefreshArrowsIcon;
+    case "audit":
+      return LedgerScrollIcon;
+    case "security":
+    default:
+      return ShieldMarkIcon;
   }
-  const raw = window.location.hash.replace(/^#\/?/, "").split("?")[0];
-  return (VALID_NAV_KEYS as readonly string[]).includes(raw) ? (raw as NavKey) : "dashboard";
-}
-
-function resolveNavForUser(raw: NavKey, user: AdminMeResponse | null): NavKey {
-  if (!user) {
-    return raw;
-  }
-  if (user.persona === "EMPLOYEE" || user.persona === "APP_ADMIN") {
-    return raw === "security" ? "security" : "launcher";
-  }
-  if (!user.global && (raw === "tenants" || raw === "apps" || raw === "audit")) {
-    return "governance";
-  }
-  return raw;
 }
 
 class PageErrorBoundary extends Component<
@@ -143,7 +130,7 @@ class PageErrorBoundary extends Component<
   }
 
   componentDidCatch(_error: Error, _info: ErrorInfo) {
-    // Error captured by UI fallback so the shell & bottom navigation remain usable
+    // Keep navigation chrome usable
   }
 
   render() {
@@ -151,9 +138,7 @@ class PageErrorBoundary extends Component<
       return (
         <div role="alert" className="wm-card p-6 space-y-3">
           <div className="text-base font-semibold text-[var(--text-primary)]">
-            {this.props.locale === "vi"
-              ? "Không thể hiển thị mục này"
-              : "Unable to display this section"}
+            {this.props.locale === "vi" ? "Không thể hiển thị mục này" : "Unable to display this section"}
           </div>
           <p className="m-0 text-xs text-[var(--text-secondary)]">{this.state.message}</p>
           <button
@@ -173,7 +158,9 @@ class PageErrorBoundary extends Component<
 export function App() {
   const [locale, setLocale] = useState<Locale>("vi");
   const [theme, setTheme] = useState<ThemeMode>("light");
-  const [activeNav, setActiveNav] = useState<NavKey>(() => readNavFromHash());
+  const [route, setRoute] = useState<ParsedRoute>(() =>
+    parseHashRoute(typeof window !== "undefined" ? window.location.hash : "", null)
+  );
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [currentUser, setCurrentUser] = useState<AdminMeResponse | null>(null);
   const [sessionStatus, setSessionStatus] = useState<SessionStatus>("loading");
@@ -182,7 +169,8 @@ export function App() {
   const [stepUpRequiredAcr, setStepUpRequiredAcr] = useState<string>("urn:qts:loa:2");
 
   const [companyId, setCompanyId] = useState<string>(() => readRememberedCompanyId());
-  const [wasRemembered, setWasRemembered] = useState<boolean>(() => readRememberedCompanyId() !== "");
+  const [rememberedSlug, setRememberedSlug] = useState<string>(() => readRememberedCompanyId());
+  const [verifiedUnitName, setVerifiedUnitName] = useState<string | null>(null);
   const [discoveryNotice, setDiscoveryNotice] = useState<string | null>(null);
   const [discovering, setDiscovering] = useState(false);
 
@@ -190,22 +178,34 @@ export function App() {
   const [helpOpen, setHelpOpen] = useState(false);
 
   const [authErrorCode] = useState<string | null>(() => {
-    if (typeof window === "undefined") {
-      return null;
-    }
+    if (typeof window === "undefined") return null;
     const raw = new URLSearchParams(window.location.search).get("auth_error");
     return raw && raw.trim() !== "" ? raw.trim() : null;
   });
   const authErrorFromUrl = authErrorCode !== null;
 
   const [loggedOutFromUrl] = useState(() => {
-    if (typeof window === "undefined") {
-      return false;
-    }
+    if (typeof window === "undefined") return false;
     return new URLSearchParams(window.location.search).get("logged_out") === "1";
   });
 
   const m = messages[locale];
+  const isVi = locale === "vi";
+
+  // Theme switch with 1-frame transition guard so color & background NEVER flash white-on-white
+  const toggleTheme = useCallback(() => {
+    if (typeof document !== "undefined") {
+      document.documentElement.classList.add("theme-switching");
+    }
+    setTheme((prev) => (prev === "light" ? "dark" : "light"));
+    if (typeof window !== "undefined" && typeof document !== "undefined") {
+      window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(() => {
+          document.documentElement.classList.remove("theme-switching");
+        });
+      });
+    }
+  }, []);
 
   useEffect(() => {
     if (typeof document !== "undefined") {
@@ -220,12 +220,10 @@ export function App() {
   }, [theme]);
 
   useEffect(() => {
-    if (typeof window === "undefined") {
-      return;
-    }
+    if (typeof window === "undefined") return;
     const onHashChange = () => {
       setPublicTrustView(isPublicTrustLocation());
-      setActiveNav(resolveNavForUser(readNavFromHash(), currentUser));
+      setRoute(parseHashRoute(window.location.hash, currentUser));
     };
     window.addEventListener("hashchange", onHashChange);
     window.addEventListener("popstate", onHashChange);
@@ -235,16 +233,34 @@ export function App() {
     };
   }, [currentUser]);
 
-  const selectNav = useCallback((key: NavKey) => {
-    setActiveNav(key);
-    setMobileNavOpen(false);
-    if (typeof window !== "undefined") {
-      const targetHash = `#/${key}`;
-      if (window.location.hash !== targetHash) {
+  const navigateHash = useCallback(
+    (targetHash: string) => {
+      setMobileNavOpen(false);
+      if (typeof window !== "undefined" && window.location.hash !== targetHash) {
         window.history.pushState(null, "", targetHash);
       }
-    }
-  }, []);
+      setRoute(parseHashRoute(targetHash, currentUser));
+    },
+    [currentUser]
+  );
+
+  const selectNav = useCallback(
+    (key: string) => {
+      if (key === "my-unit" && currentUser?.tenantId) {
+        navigateHash(buildUnitDetailHash(currentUser.tenantId, "overview"));
+        return;
+      }
+      navigateHash(`#/${key}`);
+    },
+    [currentUser?.tenantId, navigateHash]
+  );
+
+  const openUnitDetail = useCallback(
+    (tenantId: string, tab: UnitDetailTab = "overview") => {
+      navigateHash(buildUnitDetailHash(tenantId, tab));
+    },
+    [navigateHash]
+  );
 
   useEffect(() => {
     const unsubscribe = apiClient.onStepUpRequired((maxAge, requiredAcr) => {
@@ -254,42 +270,66 @@ export function App() {
     return unsubscribe;
   }, []);
 
+  // Verify remembered company ID against active tenants list so CTA only says "Tiếp tục đến <Unit>" when verified
+  useEffect(() => {
+    if (sessionStatus !== "unauthenticated") return;
+    const trimmed = companyId.trim().toLowerCase();
+    if (!trimmed || trimmed.includes("@") || trimmed === "platform" || trimmed === "superadmin") {
+      setVerifiedUnitName(null);
+      return;
+    }
+    let cancelled = false;
+    const loader =
+      typeof apiClient.listPublicTenants === "function"
+        ? apiClient.listPublicTenants()
+        : Promise.resolve([]);
+    loader
+      .then((list) => {
+        if (cancelled) return;
+        const safeList = Array.isArray(list) ? list : [];
+        const hit = safeList.find((t) => t.unitCode.toLowerCase() === trimmed);
+        setVerifiedUnitName(hit ? hit.displayName : null);
+      })
+      .catch(() => {
+        if (!cancelled) setVerifiedUnitName(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionStatus, companyId]);
+
   useEffect(() => {
     let active = true;
     apiClient
       .getMe()
       .then((me) => {
-        if (active) {
-          setCurrentUser(me);
-          setSessionStatus("authenticated");
-          setSessionError(null);
-          const authenticatedRealm = extractRealmSlugFromIssuer(me.issuer);
-          if (authenticatedRealm && authenticatedRealm !== "platform") {
-            saveRememberedCompanyId(authenticatedRealm);
-            setCompanyId(authenticatedRealm);
-            setWasRemembered(true);
-          }
-          let postAuthNav: NavKey | null = null;
-          try {
-            const storedNav = window.sessionStorage.getItem("qts_post_auth_nav");
-            if (storedNav && (VALID_NAV_KEYS as readonly string[]).includes(storedNav)) {
-              postAuthNav = storedNav as NavKey;
-            }
-            window.sessionStorage.removeItem("qts_post_auth_nav");
-          } catch {
-            // Ignore storage restrictions
-          }
-          const resolvedNav = resolveNavForUser(postAuthNav ?? readNavFromHash(), me);
-          setActiveNav(resolvedNav);
-          if (postAuthNav && typeof window !== "undefined") {
-            window.history.replaceState(null, "", `#/${resolvedNav}`);
-          }
+        if (!active) return;
+        setCurrentUser(me);
+        setSessionStatus("authenticated");
+        setSessionError(null);
+        const authenticatedRealm = extractRealmSlugFromIssuer(me.issuer);
+        if (authenticatedRealm && authenticatedRealm !== "platform") {
+          saveRememberedCompanyId(authenticatedRealm);
+          setCompanyId(authenticatedRealm);
+          setRememberedSlug(authenticatedRealm);
+        }
+        let postAuthNav: string | null = null;
+        try {
+          const storedNav = window.sessionStorage.getItem("qts_post_auth_nav");
+          if (storedNav) postAuthNav = storedNav;
+          window.sessionStorage.removeItem("qts_post_auth_nav");
+        } catch {
+          // ignore
+        }
+        const initialHash = postAuthNav ? `#/${postAuthNav}` : window.location.hash;
+        const parsed = parseHashRoute(initialHash, me);
+        setRoute(parsed);
+        if (postAuthNav && typeof window !== "undefined") {
+          window.history.replaceState(null, "", `#/${parsed.section}`);
         }
       })
       .catch((err) => {
-        if (!active) {
-          return;
-        }
+        if (!active) return;
         if (err instanceof ApiError && err.status === 401) {
           setCurrentUser(null);
           setSessionStatus("unauthenticated");
@@ -325,7 +365,15 @@ export function App() {
     const normalized = companyId.trim();
     const promptSuffix = loggedOutFromUrl ? "?prompt=login" : "";
 
-    // Email Domain Discovery: corporate email routes directly to the matching Enterprise realm
+    if (!normalized) {
+      setDiscoveryNotice(
+        isVi
+          ? "Vui lòng nhập email công việc hoặc mã đơn vị của bạn (hoặc chọn Đăng nhập quản trị trung tâm bên dưới)."
+          : "Enter your work email or unit ID, or use Platform Admin Sign-In below."
+      );
+      return;
+    }
+
     if (normalized.includes("@")) {
       setDiscovering(true);
       try {
@@ -333,20 +381,20 @@ export function App() {
         if (res.matched && res.tenantSlug) {
           saveRememberedCompanyId(res.tenantSlug);
           setCompanyId(res.tenantSlug);
-          setWasRemembered(true);
+          setRememberedSlug(res.tenantSlug);
           navigateTo(`/oauth2/authorization/${encodeURIComponent(res.tenantSlug)}${promptSuffix}`);
           return;
         }
         setDiscoveryNotice(
-          locale === "vi"
-            ? "Email này không gắn tên miền doanh nghiệp tự động. Vui lòng nhập ID doanh nghiệp để tiếp tục."
-            : "This email is not linked to an automatic enterprise domain. Enter your Company ID to continue."
+          isVi
+            ? "Email này không gắn tên miền doanh nghiệp tự động. Vui lòng nhập mã đơn vị để tiếp tục."
+            : "This email is not linked to an enterprise domain. Enter your Unit ID to continue."
         );
       } catch {
         setDiscoveryNotice(
-          locale === "vi"
-            ? "Không thể nhận diện tự động tên miền. Vui lòng nhập Mã công ty."
-            : "Could not resolve email domain automatically. Please enter your Company ID."
+          isVi
+            ? "Không thể nhận diện tự động tên miền. Vui lòng nhập mã đơn vị."
+            : "Could not resolve email domain automatically. Enter your Unit ID."
         );
       } finally {
         setDiscovering(false);
@@ -356,21 +404,26 @@ export function App() {
 
     const lowered = normalized.toLowerCase();
     if (lowered === "superadmin" || lowered === "platform") {
-      saveRememberedCompanyId("");
-      setWasRemembered(false);
       navigateTo(`/oauth2/authorization/platform${promptSuffix}`);
       return;
     }
 
     saveRememberedCompanyId(normalized);
-    setWasRemembered(normalized !== "");
-    const target = normalized || "platform";
-    navigateTo(`/oauth2/authorization/${encodeURIComponent(target)}${promptSuffix}`);
+    setRememberedSlug(normalized);
+    navigateTo(`/oauth2/authorization/${encodeURIComponent(normalized)}${promptSuffix}`);
   }
 
-  function handleClearCompanyId() {
+  function handleClearInputOnly() {
     setCompanyId("");
-    setWasRemembered(false);
+    setVerifiedUnitName(null);
+    setDiscoveryNotice(null);
+  }
+
+  function handleForgetRememberedUnit() {
+    setCompanyId("");
+    setRememberedSlug("");
+    setVerifiedUnitName(null);
+    setDiscoveryNotice(null);
     saveRememberedCompanyId("");
   }
 
@@ -382,7 +435,7 @@ export function App() {
         ssoLogoutUrl = res.ssoLogoutUrl.trim();
       }
     } catch {
-      // Clear local session view even if session already expired
+      // Clear local session state
     } finally {
       setCurrentUser(null);
       setStepUpMaxAge(null);
@@ -395,94 +448,15 @@ export function App() {
     }
   }
 
-  const isEndUserPersona =
-    currentUser?.persona === "EMPLOYEE" || currentUser?.persona === "APP_ADMIN";
-  const isGlobalScope = Boolean(currentUser?.global);
-
-  const navGroups: Array<{
-    id: string;
-    heading: string;
-    items: Array<{ key: NavKey; label: string; icon: typeof OverviewIcon }>;
-  }> = isEndUserPersona
-    ? [
-        {
-          id: "workspace",
-          heading: locale === "vi" ? "Không gian làm việc" : "Workspace",
-          items: [
-            {
-              key: "launcher",
-              label: locale === "vi" ? "Ứng dụng của tôi" : "My Apps",
-              icon: AppGridIcon
-            },
-            {
-              key: "security",
-              label: locale === "vi" ? "Bảo mật cá nhân" : "My Security",
-              icon: ShieldMarkIcon
-            }
-          ]
-        }
-      ]
-    : isGlobalScope
-      ? [
-          {
-            id: "core",
-            heading: m.app.navCoreGroup,
-            items: [
-              { key: "dashboard", label: m.nav.dashboard, icon: OverviewIcon },
-              { key: "approvals", label: m.nav.approvals, icon: ApprovalCheckIcon }
-            ]
-          },
-          {
-            id: "directory",
-            heading: m.app.navDirectoryGroup,
-            items: [
-              { key: "tenants", label: m.nav.tenants, icon: BuildingIcon },
-              { key: "governance", label: m.nav.governance, icon: ShieldMarkIcon },
-              { key: "apps", label: m.nav.apps, icon: AppGridIcon },
-              { key: "users", label: m.nav.users, icon: DirectoryUsersIcon }
-            ]
-          },
-          {
-            id: "governance",
-            heading: m.app.navGovernanceGroup,
-            items: [
-              { key: "audit", label: m.nav.auditDlq, icon: LedgerScrollIcon },
-              {
-                key: "security",
-                label: locale === "vi" ? "Bảo mật cá nhân" : "My Security",
-                icon: ShieldMarkIcon
-              }
-            ]
-          }
-        ]
-      : [
-          {
-            id: "workspace",
-            heading: locale === "vi" ? "Doanh nghiệp" : "Enterprise",
-            items: [
-              {
-                key: "launcher",
-                label: locale === "vi" ? "Ứng dụng của tôi" : "My Apps",
-                icon: AppGridIcon
-              },
-              { key: "governance", label: m.nav.governance, icon: ShieldMarkIcon },
-              { key: "users", label: m.nav.users, icon: DirectoryUsersIcon },
-              { key: "approvals", label: m.nav.approvals, icon: ApprovalCheckIcon },
-              {
-                key: "security",
-                label: locale === "vi" ? "Bảo mật cá nhân" : "My Security",
-                icon: ShieldMarkIcon
-              }
-            ]
-          }
-        ];
+  const navGroups = useMemo(() => buildNavigationGroups(currentUser, locale), [currentUser, locale]);
+  const allNavItems = useMemo(() => navGroups.flatMap((g) => g.items), [navGroups]);
 
   if (publicTrustView) {
     return (
       <TrustStatusPage
         locale={locale}
         theme={theme}
-        onToggleTheme={() => setTheme((prev) => (prev === "light" ? "dark" : "light"))}
+        onToggleTheme={toggleTheme}
         onToggleLocale={() => setLocale((prev) => (prev === "vi" ? "en" : "vi"))}
         onBackToPortal={() => {
           setPublicTrustView(false);
@@ -514,24 +488,25 @@ export function App() {
               <div className="wm-skeleton h-8 w-full" />
               <div className="wm-skeleton h-8 w-full" />
               <div className="wm-skeleton h-8 w-full" />
-              <div className="wm-skeleton h-8 w-4/5" />
             </div>
           </div>
         </aside>
-        <main className="mx-auto w-full max-w-[1160px] flex-1 space-y-6 px-5 py-8 sm:px-8 lg:px-10">
+        <main className="mx-auto w-full max-w-[1400px] flex-1 space-y-6 px-5 py-8 sm:px-8 lg:px-10">
           <p className="m-0 text-sm text-[var(--text-secondary)]" role="status">
             {m.app.loadingSession}
           </p>
           <div className="wm-skeleton h-16 w-full" />
           <div className="wm-skeleton h-28 w-full" />
-          <div className="wm-skeleton h-52 w-full" />
         </main>
       </div>
     );
   }
 
   if (sessionStatus === "unauthenticated") {
-    const hasCompanyId = companyId.trim() !== "";
+    const hasInput = companyId.trim() !== "";
+    const isRememberedActive = rememberedSlug !== "" && companyId.trim().toLowerCase() === rememberedSlug.toLowerCase();
+    const promptSuffix = loggedOutFromUrl ? "?prompt=login" : "";
+
     return (
       <div className="auth-shell">
         <aside className="auth-brand-panel" aria-label={m.app.brandTitle}>
@@ -545,11 +520,6 @@ export function App() {
             <circle cx="380" cy="720" r="320" stroke="currentColor" strokeWidth="1" />
             <circle cx="380" cy="720" r="220" stroke="currentColor" strokeWidth="1" />
             <circle cx="380" cy="720" r="120" stroke="currentColor" strokeWidth="1" />
-            <path
-              d="M-40 180C90 120 210 155 310 260C365 318 405 385 440 460"
-              stroke="currentColor"
-              strokeWidth="1"
-            />
           </svg>
 
           <div className="auth-brand-content flex items-center justify-between gap-3">
@@ -562,13 +532,12 @@ export function App() {
                 <div className="truncate text-xs text-[var(--text-secondary)]">{m.app.brandSubtitle}</div>
               </div>
             </div>
-            {/* Single compact mobile header controls (< lg) */}
             <div className="flex shrink-0 items-center gap-1.5 lg:hidden">
               <button
                 type="button"
                 aria-label={m.app.themeToggleLabel}
-                onClick={() => setTheme((prev) => (prev === "light" ? "dark" : "light"))}
-                className="ws-rail-btn h-10 w-10 p-0 text-[var(--text-primary)]"
+                onClick={toggleTheme}
+                className="ws-rail-btn h-10 w-10 p-0"
               >
                 {theme === "light" ? <MoonIcon className="h-4 w-4" /> : <SunIcon className="h-4 w-4" />}
               </button>
@@ -576,7 +545,7 @@ export function App() {
                 type="button"
                 aria-label={m.app.switchLang}
                 onClick={() => setLocale((prev) => (prev === "vi" ? "en" : "vi"))}
-                className="ws-rail-btn h-10 px-2.5 text-xs font-semibold text-[var(--text-primary)]"
+                className="ws-rail-btn h-10 px-2.5 text-xs font-semibold"
               >
                 {m.app.switchLang}
               </button>
@@ -605,40 +574,39 @@ export function App() {
               }}
               className="shrink-0 font-medium text-[var(--accent-primary)] no-underline hover:underline"
             >
-              {locale === "vi" ? "Trạng thái & Bảo mật" : "Trust & Status"}
+              {isVi ? "Trạng thái hệ thống" : "System status"}
             </a>
           </div>
         </aside>
 
         <div className="auth-action-panel">
-          <div className="hidden lg:flex items-center justify-end gap-2 px-8 pt-6 opacity-85 hover:opacity-100 transition-opacity">
+          <div className="hidden lg:flex items-center justify-end gap-2 px-8 pt-6">
             <button
               type="button"
               data-testid="theme-switcher"
               aria-label={m.app.themeToggleLabel}
-              onClick={() => setTheme((prev) => (prev === "light" ? "dark" : "light"))}
+              onClick={toggleTheme}
               className="wm-btn-secondary h-8 px-2.5 text-xs"
             >
               {theme === "light" ? (
                 <>
-                  <MoonIcon className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+                  <MoonIcon className="h-3.5 w-3.5" />
                   <span>{m.app.darkTheme}</span>
                 </>
               ) : (
                 <>
-                  <SunIcon className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+                  <SunIcon className="h-3.5 w-3.5" />
                   <span>{m.app.lightTheme}</span>
                 </>
               )}
             </button>
-
             <button
               type="button"
               data-testid="locale-switcher"
               onClick={() => setLocale((prev) => (prev === "vi" ? "en" : "vi"))}
               className="wm-btn-secondary h-8 px-2.5 text-xs font-medium"
             >
-              <GlobeMarkIcon className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+              <GlobeMarkIcon className="h-3.5 w-3.5" />
               {m.app.switchLang}
             </button>
           </div>
@@ -652,7 +620,9 @@ export function App() {
                 {m.app.loginTitle}
               </h1>
               <p className="mt-3 mb-0 text-[0.9375rem] leading-relaxed text-[var(--text-secondary)]">
-                {m.app.loginSubtitle}
+                {isVi
+                  ? "Nhập email công việc hoặc mã đơn vị để chuyển đúng trang đăng nhập của tổ chức bạn."
+                  : "Enter your work email or unit ID to continue to your organization's sign-in page."}
               </p>
 
               {loggedOutFromUrl && !authErrorFromUrl && (
@@ -676,25 +646,37 @@ export function App() {
                 </div>
               )}
 
-              <form onSubmit={(e) => void handleUnifiedLogin(e)} className="mt-8 space-y-5">
+              <form onSubmit={(e) => void handleUnifiedLogin(e)} className="mt-7 space-y-5">
                 <div>
                   <div className="mb-2 flex items-center justify-between gap-2">
                     <label
                       htmlFor="login-company-id"
                       className="block text-sm font-medium text-[var(--text-primary)]"
                     >
-                      {locale === "vi" ? "Email công việc hoặc ID công ty" : "Work Email or Company ID"}
+                      {isVi ? "Nhập email công việc hoặc mã đơn vị" : "Work email or Unit ID"}
                     </label>
-                    {hasCompanyId && (
-                      <button
-                        type="button"
-                        data-testid="clear-company-id-btn"
-                        onClick={handleClearCompanyId}
-                        className="border-0 bg-transparent p-0 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--accent-primary)] cursor-pointer"
-                      >
-                        {m.app.loginCompanyIdClear}
-                      </button>
-                    )}
+                    <div className="flex items-center gap-3">
+                      {hasInput && (
+                        <button
+                          type="button"
+                          data-testid="clear-company-id-btn"
+                          onClick={handleClearInputOnly}
+                          className="border-0 bg-transparent p-0 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--accent-primary)] cursor-pointer"
+                        >
+                          {isVi ? "Xóa nội dung" : "Clear input"}
+                        </button>
+                      )}
+                      {rememberedSlug && (
+                        <button
+                          type="button"
+                          data-testid="forget-company-id-btn"
+                          onClick={handleForgetRememberedUnit}
+                          className="border-0 bg-transparent p-0 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--sem-red-text)] cursor-pointer"
+                        >
+                          {isVi ? "Quên đơn vị này" : "Forget unit"}
+                        </button>
+                      )}
+                    </div>
                   </div>
                   <input
                     id="login-company-id"
@@ -704,7 +686,6 @@ export function App() {
                     value={companyId}
                     onChange={(e) => {
                       setCompanyId(e.target.value);
-                      setWasRemembered(false);
                       setDiscoveryNotice(null);
                     }}
                     autoComplete="username"
@@ -712,7 +693,7 @@ export function App() {
                     autoCapitalize="none"
                     spellCheck={false}
                     enterKeyHint="go"
-                    placeholder={locale === "vi" ? "Email hoặc ID doanh nghiệp" : "Work email or Company ID"}
+                    placeholder={isVi ? "ten@congty.vn hoặc qts" : "name@company.vn or qts"}
                     className="wm-input h-12 px-4 text-base font-mono"
                   />
                   {discoveryNotice && (
@@ -724,9 +705,11 @@ export function App() {
                       {discoveryNotice}
                     </p>
                   )}
-                  {wasRemembered && hasCompanyId && !discoveryNotice && (
+                  {isRememberedActive && !discoveryNotice && (
                     <p className="mt-2 mb-0 text-xs leading-relaxed text-[var(--text-muted)]">
-                      {m.app.loginCompanyIdRemembered}
+                      {isVi
+                        ? `Đang dùng mã đơn vị đã nhớ (${verifiedUnitName ?? rememberedSlug}).`
+                        : `Using remembered unit (${verifiedUnitName ?? rememberedSlug}).`}
                     </p>
                   )}
                 </div>
@@ -737,12 +720,28 @@ export function App() {
                   data-testid="login-platform-btn"
                   className="wm-btn-primary h-12 w-full text-base font-semibold"
                 >
-                  {hasCompanyId ? m.app.loginContinueWithCompany : m.app.loginPrimaryButton}
+                  {discovering
+                    ? isVi
+                      ? "Đang nhận diện đơn vị..."
+                      : "Finding your unit..."
+                    : verifiedUnitName
+                      ? isVi
+                        ? `Tiếp tục đến ${verifiedUnitName}`
+                        : `Continue to ${verifiedUnitName}`
+                      : isVi
+                        ? "Tiếp tục"
+                        : "Continue"}
                 </button>
               </form>
 
-              <div className="mt-7 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-5 text-xs leading-relaxed text-[var(--text-secondary)]">
-                <p className="m-0">{m.app.loginAdminFallbackHint}</p>
+              <div className="mt-7 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-5 text-xs">
+                <a
+                  href={`/oauth2/authorization/platform${promptSuffix}`}
+                  data-testid="platform-admin-login-link"
+                  className="font-medium text-[var(--accent-primary)] no-underline hover:underline"
+                >
+                  {isVi ? "Đăng nhập quản trị trung tâm →" : "Platform Admin Sign-In →"}
+                </a>
                 <a
                   href="/trust"
                   onClick={(e) => {
@@ -750,9 +749,9 @@ export function App() {
                     setPublicTrustView(true);
                     window.history.pushState(null, "", "/trust");
                   }}
-                  className="font-medium text-[var(--accent-primary)] no-underline hover:underline lg:hidden"
+                  className="font-medium text-[var(--text-secondary)] no-underline hover:underline lg:hidden"
                 >
-                  {locale === "vi" ? "Trạng thái & Bảo mật →" : "Trust & Status →"}
+                  {isVi ? "Trạng thái hệ thống" : "System status"}
                 </a>
               </div>
             </section>
@@ -762,64 +761,26 @@ export function App() {
     );
   }
 
-  const allNavItems = navGroups.flatMap((g) => g.items);
-  const mobileShortLabel = (key: NavKey, fallback: string): string => {
-    if (locale === "vi") {
-      switch (key) {
-        case "dashboard":
-          return "Tổng quan";
-        case "tenants":
-          return "Đơn vị";
-        case "governance":
-          return "Quyền";
-        case "approvals":
-          return "Duyệt";
-        case "launcher":
-          return "Ứng dụng";
-        case "users":
-          return "Nhân sự";
-        case "apps":
-          return "Kết nối";
-        case "audit":
-          return "Lịch sử";
-        case "security":
-          return "Bảo mật";
-      }
-    }
-    switch (key) {
-      case "dashboard":
-        return "Overview";
-      case "tenants":
-        return "Units";
-      case "governance":
-        return "Access";
-      case "approvals":
-        return "Approvals";
-      case "launcher":
-        return "Apps";
-      case "users":
-        return "People";
-      case "security":
-        return "Security";
-      default:
-        return fallback;
-    }
-  };
-  const mobilePrimaryKeys: NavKey[] = isEndUserPersona
-    ? ["launcher", "security"]
-    : isGlobalScope
-      ? ["dashboard", "tenants", "governance", "approvals"]
-      : ["launcher", "governance", "users", "approvals"];
-  const mobilePrimaryTabs = mobilePrimaryKeys
-    .map((k) => allNavItems.find((item) => item.key === k))
-    .filter((item): item is { key: NavKey; label: string; icon: typeof OverviewIcon } => Boolean(item))
-    .map((item) => ({ ...item, shortLabel: mobileShortLabel(item.key, item.label) }));
+  const activeNavKey =
+    route.section === "unit-detail"
+      ? currentUser?.global
+        ? "tenants"
+        : "my-unit"
+      : route.section;
   const activeNavLabel =
-    allNavItems.find((item) => item.key === activeNav)?.label ?? m.app.brandTitle;
+    allNavItems.find((item) => item.key === activeNavKey)?.label ?? m.app.brandTitle;
+
+  const mobilePrimaryTabs = allNavItems.filter((item) => item.priorityMobile).slice(0, 4);
+
+  const isWideWorkspace =
+    route.section === "users" ||
+    route.section === "tenants" ||
+    route.section === "apps" ||
+    route.section === "sync" ||
+    route.section === "audit";
 
   return (
     <div className="ws-shell">
-      {/* Compact safe-area mobile top bar (< lg) */}
       <header className="ws-mobile-bar">
         <div className="flex min-w-0 items-center gap-2.5">
           <QtsBrandMark size={28} />
@@ -828,24 +789,25 @@ export function App() {
               {activeNavLabel}
             </div>
             <div className="truncate text-[11px] text-[var(--text-secondary)]">
-              {currentUser?.tenantDisplayName ?? (currentUser?.global ? m.app.globalScope : m.app.tenantScope)}
+              {currentUser?.tenantDisplayName ??
+                (currentUser?.global ? m.app.globalScope : m.app.tenantScope)}
             </div>
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           <button
             type="button"
-            aria-label={locale === "vi" ? "Hướng dẫn nhanh" : "Quick guide"}
+            aria-label={isVi ? "Trợ giúp" : "Help"}
             onClick={() => setHelpOpen(true)}
-            className="ws-rail-btn h-10 w-10 p-0 text-xs font-semibold text-[var(--text-primary)]"
+            className="ws-rail-btn h-10 w-10 p-0 text-xs font-semibold"
           >
             ?
           </button>
           <button
             type="button"
             aria-label={m.app.themeToggleLabel}
-            onClick={() => setTheme((prev) => (prev === "light" ? "dark" : "light"))}
-            className="ws-rail-btn h-10 w-10 p-0 text-[var(--text-primary)]"
+            onClick={toggleTheme}
+            className="ws-rail-btn h-10 w-10 p-0"
           >
             {theme === "light" ? <MoonIcon className="h-4 w-4" /> : <SunIcon className="h-4 w-4" />}
           </button>
@@ -853,24 +815,25 @@ export function App() {
             type="button"
             aria-label={m.app.switchLang}
             onClick={() => setLocale((prev) => (prev === "vi" ? "en" : "vi"))}
-            className="ws-rail-btn h-10 px-2.5 text-xs font-semibold text-[var(--text-primary)]"
+            className="ws-rail-btn h-10 px-2.5 text-xs font-semibold"
           >
             {m.app.switchLang}
           </button>
         </div>
       </header>
 
-      {/* Desktop Navigation Rail (lg+) */}
       <aside className="ws-rail hidden lg:flex">
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 py-4">
-          <div className="mb-4 hidden lg:flex items-center gap-2.5 px-2">
+          <div className="mb-4 flex items-center gap-2.5 px-2">
             <QtsBrandMark size={32} />
             <div className="min-w-0">
               <div className="truncate text-sm font-semibold leading-tight tracking-tight text-[var(--text-primary)]">
                 {m.app.brandTitle}
               </div>
               <div className="truncate text-xs text-[var(--text-secondary)]">
-                {currentUser?.global ? m.app.globalScope : m.app.tenantScope}
+                {currentUser?.global
+                  ? m.app.globalScope
+                  : currentUser?.tenantDisplayName ?? m.app.tenantScope}
               </div>
             </div>
           </div>
@@ -878,21 +841,22 @@ export function App() {
           <nav aria-label="Primary navigation" className="space-y-4">
             {navGroups.map((group) => (
               <div key={group.id} className="space-y-0.5">
-                <div className="px-3 pb-1 text-xs font-medium text-[var(--text-muted)]">
+                <div className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                   {group.heading}
                 </div>
                 <ul className="m-0 list-none space-y-0.5 p-0">
-                  {group.items.map(({ key, label, icon: Icon }) => {
-                    const isActive = activeNav === key;
+                  {group.items.map((item) => {
+                    const Icon = iconForNavKey(item.key);
+                    const isActive = activeNavKey === item.key;
                     return (
-                      <li key={key}>
+                      <li key={item.key}>
                         <a
-                          href={`#/${key}`}
-                          data-testid={`nav-${key}`}
+                          href={item.hash}
+                          data-testid={`nav-${item.key}`}
                           aria-current={isActive ? "page" : undefined}
                           onClick={(e) => {
                             e.preventDefault();
-                            selectNav(key);
+                            navigateHash(item.hash);
                           }}
                           className="ws-nav-link"
                         >
@@ -901,7 +865,7 @@ export function App() {
                               isActive ? "text-[var(--accent-primary)]" : "text-[var(--text-muted)]"
                             }`}
                           />
-                          <span className="truncate">{label}</span>
+                          <span className="truncate">{item.label}</span>
                         </a>
                       </li>
                     );
@@ -912,12 +876,11 @@ export function App() {
           </nav>
         </div>
 
-        {/* Account & utility controls anchored at rail bottom */}
         <div className="shrink-0 border-t border-[var(--border-subtle)] p-2.5 space-y-2">
           {currentUser && (
             <div
               data-testid="session-badge"
-              className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-2.5 py-2 text-xs"
+              className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-2.5 py-2 text-xs"
             >
               <div className="truncate font-semibold text-[var(--text-primary)]">
                 {currentUser.email ?? currentUser.subject}
@@ -928,7 +891,7 @@ export function App() {
                 </span>
                 {currentUser.global ? (
                   <span className="wm-pill wm-pill-green text-[11px]">
-                    {locale === "vi" ? "Admin: Toàn hệ thống" : "Admin: All apps"}
+                    {isVi ? "Admin: Toàn hệ thống" : "Admin: All apps"}
                   </span>
                 ) : (
                   (currentUser.appAdminProducts ?? []).map((code) => (
@@ -946,8 +909,8 @@ export function App() {
               type="button"
               data-testid="theme-switcher"
               aria-label={m.app.themeToggleLabel}
-              onClick={() => setTheme((prev) => (prev === "light" ? "dark" : "light"))}
-              className="ws-rail-btn h-7 w-full text-[11px]"
+              onClick={toggleTheme}
+              className="ws-rail-btn h-8 w-full text-[11px]"
             >
               {theme === "light" ? (
                 <>
@@ -961,26 +924,23 @@ export function App() {
                 </>
               )}
             </button>
-
             <button
               type="button"
               data-testid="locale-switcher"
               onClick={() => setLocale((prev) => (prev === "vi" ? "en" : "vi"))}
-              className="ws-rail-btn h-7 w-full text-[11px]"
+              className="ws-rail-btn h-8 w-full text-[11px]"
             >
               <GlobeMarkIcon className="h-3.5 w-3.5" />
               <span>{m.app.switchLang}</span>
             </button>
-
             <button
               type="button"
               data-testid="quick-help-btn"
               onClick={() => setHelpOpen(true)}
-              className="ws-rail-btn h-7 w-full text-[11px]"
+              className="ws-rail-btn h-8 w-full text-[11px]"
             >
-              <span>? {locale === "vi" ? "Hướng dẫn" : "Guide"}</span>
+              <span>? {isVi ? "Trợ giúp" : "Help"}</span>
             </button>
-
             <a
               href="/trust"
               onClick={(e) => {
@@ -988,9 +948,9 @@ export function App() {
                 setPublicTrustView(true);
                 window.history.pushState(null, "", "/trust");
               }}
-              className="ws-rail-btn h-7 w-full text-[11px] no-underline"
+              className="ws-rail-btn h-8 w-full text-[11px] no-underline"
             >
-              <span>{locale === "vi" ? "Trạng thái" : "Status"}</span>
+              <span>{isVi ? "Trạng thái" : "Status"}</span>
             </a>
           </div>
 
@@ -998,15 +958,14 @@ export function App() {
             type="button"
             data-testid="logout-btn"
             onClick={() => void handleLogout()}
-            className="ws-rail-btn h-8 w-full text-xs text-[var(--text-primary)]"
+            className="ws-rail-btn h-8 w-full text-xs"
           >
-            <LogoutDoorIcon className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+            <LogoutDoorIcon className="h-3.5 w-3.5" />
             <span>{m.app.logout}</span>
           </button>
         </div>
       </aside>
 
-      {/* Main Content Plane */}
       <div className="flex min-w-0 flex-1 flex-col">
         {stepUpMaxAge !== null && (
           <div
@@ -1014,7 +973,7 @@ export function App() {
             data-testid="step-up-banner"
             className="border-b border-[var(--sem-amber-border)] bg-[var(--sem-amber-bg)] px-6 py-3 text-[var(--sem-amber-text)] lg:px-10"
           >
-            <div className="mx-auto flex max-w-[1160px] flex-wrap items-center justify-between gap-3">
+            <div className="mx-auto flex max-w-[1400px] flex-wrap items-center justify-between gap-3">
               <div className="flex items-start gap-2.5">
                 <AlertMarkIcon className="mt-0.5 h-4 w-4 shrink-0" />
                 <div>
@@ -1052,59 +1011,82 @@ export function App() {
             role="alert"
             className="border-b border-[var(--sem-red-border)] bg-[var(--sem-red-bg)] px-6 py-2.5 text-xs text-[var(--sem-red-text)] lg:px-10"
           >
-            <div className="mx-auto max-w-[1160px]">
+            <div className="mx-auto max-w-[1400px]">
               {sessionError === "SESSION_ERROR" ? m.app.sessionError : sessionError}
             </div>
           </div>
         )}
 
-        <main className="ws-main-content mx-auto w-full max-w-[1160px] flex-1 px-4 py-4 sm:px-8 sm:py-7 lg:px-10 lg:py-9">
-          <PageErrorBoundary resetKey={activeNav} locale={locale}>
-            {activeNav === "launcher" && currentUser && (
-              <WorkspaceLauncherPage locale={locale} currentUser={currentUser} onNavigate={selectNav} />
+        <main
+          className={`ws-main-content mx-auto w-full flex-1 px-4 py-4 sm:px-8 sm:py-7 lg:px-10 lg:py-8 ${
+            isWideWorkspace ? "max-w-[1400px]" : "max-w-[1220px]"
+          }`}
+        >
+          <PageErrorBoundary resetKey={`${route.section}-${route.tenantId ?? ""}-${route.unitTab ?? ""}`} locale={locale}>
+            {route.section === "launcher" && currentUser && (
+              <WorkspaceLauncherPage
+                locale={locale}
+                currentUser={currentUser}
+                onNavigate={(k) => selectNav(k)}
+              />
             )}
-            {activeNav === "dashboard" && (
+            {route.section === "dashboard" && (
               <DashboardPage locale={locale} onNavigate={selectNav} />
             )}
-            {activeNav === "tenants" && <TenantsPage locale={locale} />}
-            {activeNav === "governance" && (
-              <GovernancePage locale={locale} currentUser={currentUser} />
-            )}
-            {activeNav === "apps" && <AppsPage locale={locale} currentUser={currentUser} />}
-            {activeNav === "users" && <UsersPage locale={locale} currentUser={currentUser} />}
-            {activeNav === "approvals" && (
+            {route.section === "approvals" && (
               <ApprovalsPage locale={locale} currentUser={currentUser} />
             )}
-            {activeNav === "audit" && <AuditDlqPage locale={locale} />}
-            {activeNav === "security" && <SecurityCenterPage locale={locale} />}
+            {route.section === "tenants" && (
+              <UnitsListPage locale={locale} onOpenUnit={openUnitDetail} />
+            )}
+            {route.section === "unit-detail" && route.tenantId && (
+              <UnitDetailPage
+                locale={locale}
+                currentUser={currentUser}
+                tenantId={route.tenantId}
+                activeTab={route.unitTab ?? "overview"}
+                onChangeTab={(tab) => openUnitDetail(route.tenantId!, tab)}
+                onBackToList={currentUser?.global ? () => selectNav("tenants") : undefined}
+              />
+            )}
+            {route.section === "users" && (
+              <PeoplePage locale={locale} currentUser={currentUser} />
+            )}
+            {route.section === "apps" && (
+              <AppsPage locale={locale} currentUser={currentUser} />
+            )}
+            {route.section === "sync" && <SyncPage locale={locale} />}
+            {route.section === "audit" && <AuditLogPage locale={locale} />}
+            {route.section === "security" && <SecurityCenterPage locale={locale} />}
           </PageErrorBoundary>
         </main>
       </div>
 
-      {/* Thumb-Zone Mobile Bottom Tab Bar (iOS HIG frosted glass + Material 3 active pill) */}
+      {/* Mobile Bottom Tab Bar with priority items + "Thêm" */}
       <nav
-        aria-label={locale === "vi" ? "Điều hướng nhanh di động" : "Mobile bottom navigation"}
+        aria-label={isVi ? "Điều hướng nhanh di động" : "Mobile bottom navigation"}
         data-testid="mobile-bottom-nav"
         className="ws-mobile-tabbar"
       >
-        {mobilePrimaryTabs.map(({ key, shortLabel, icon: Icon }) => {
-          const isActive = activeNav === key;
+        {mobilePrimaryTabs.map((item) => {
+          const Icon = iconForNavKey(item.key);
+          const isActive = activeNavKey === item.key;
           return (
             <a
-              key={key}
-              href={`#/${key}`}
-              data-testid={`mobile-tab-${key}`}
+              key={item.key}
+              href={item.hash}
+              data-testid={`mobile-tab-${item.key}`}
               aria-current={isActive ? "page" : undefined}
               onClick={(e) => {
                 e.preventDefault();
-                selectNav(key);
+                navigateHash(item.hash);
               }}
               className="ws-mobile-tab"
             >
               <span className="ws-mobile-tab-pill" aria-hidden="true">
                 <Icon className="h-5 w-5" />
               </span>
-              <span className="ws-mobile-tab-label">{shortLabel}</span>
+              <span className="ws-mobile-tab-label">{item.label}</span>
             </a>
           );
         })}
@@ -1122,11 +1104,10 @@ export function App() {
           <span className="ws-mobile-tab-pill" aria-hidden="true">
             <MenuLinesIcon className="h-5 w-5" />
           </span>
-          <span className="ws-mobile-tab-label">Menu</span>
+          <span className="ws-mobile-tab-label">{isVi ? "Thêm" : "More"}</span>
         </button>
       </nav>
 
-      {/* Native Top-Layer Bottom Sheet for Mobile Navigation & Account Controls */}
       <ModalDialog
         open={mobileNavOpen}
         title={m.app.brandTitle}
@@ -1141,32 +1122,29 @@ export function App() {
         onClose={() => setMobileNavOpen(false)}
       >
         <div className="space-y-5">
-          <nav aria-label={locale === "vi" ? "Tất cả mục điều hướng" : "All navigation items"} className="space-y-4">
+          <nav aria-label={isVi ? "Tất cả mục điều hướng" : "All navigation items"} className="space-y-4">
             {navGroups.map((group) => (
               <div key={group.id} className="space-y-1.5">
                 <div className="px-2 text-xs font-medium text-[var(--text-muted)]">
                   {group.heading}
                 </div>
                 <ul className="m-0 list-none space-y-1 p-0">
-                  {group.items.map(({ key, label, icon: Icon }) => {
-                    const isActive = activeNav === key;
+                  {group.items.map((item) => {
+                    const Icon = iconForNavKey(item.key);
+                    const isActive = activeNavKey === item.key;
                     return (
-                      <li key={key}>
+                      <li key={item.key}>
                         <a
-                          href={`#/${key}`}
+                          href={item.hash}
                           aria-current={isActive ? "page" : undefined}
                           onClick={(e) => {
                             e.preventDefault();
-                            selectNav(key);
+                            navigateHash(item.hash);
                           }}
                           className="ws-nav-link min-h-[44px]"
                         >
-                          <Icon
-                            className={`h-4 w-4 shrink-0 ${
-                              isActive ? "text-[var(--accent-primary)]" : "text-[var(--text-muted)]"
-                            }`}
-                          />
-                          <span className="truncate">{label}</span>
+                          <Icon className="h-4 w-4 shrink-0" />
+                          <span className="truncate">{item.label}</span>
                         </a>
                       </li>
                     );
@@ -1180,7 +1158,7 @@ export function App() {
             <div className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"
-                onClick={() => setTheme((prev) => (prev === "light" ? "dark" : "light"))}
+                onClick={toggleTheme}
                 className="wm-btn-secondary min-h-[44px] w-full text-xs"
               >
                 {theme === "light" ? (
@@ -1216,81 +1194,17 @@ export function App() {
         </div>
       </ModalDialog>
 
-      {/* Contextual Plain-Language Quick Help Dialog */}
-      <ModalDialog
+      <QuickHelpDialog
         open={helpOpen}
-        title={locale === "vi" ? `Hướng dẫn nhanh · ${activeNavLabel}` : `Quick Guide · ${activeNavLabel}`}
-        subtitle={
-          locale === "vi"
-            ? "Giải thích ngắn gọn bằng ngôn ngữ dễ hiểu, không dùng thuật ngữ kỹ thuật."
-            : "Plain-language guidance for this workspace section."
-        }
-        closeLabel={m.common.close}
-        testId="contextual-help-modal"
+        section={route.section}
+        sectionLabel={activeNavLabel}
+        locale={locale}
         onClose={() => setHelpOpen(false)}
-      >
-        <div className="space-y-4 text-sm text-[var(--text-secondary)] leading-relaxed">
-          {activeNav === "dashboard" && (
-            <p className="m-0">
-              {locale === "vi"
-                ? "Trang Tổng quan hiển thị Điểm An toàn Hệ thống (0–100), các yêu cầu đang chờ duyệt và các bước thiết lập nhanh trong 3 phút. Bấm vào bất kỳ ô chỉ số nào để đi thẳng đến màn hình xử lý."
-                : "Overview highlights your Platform Security Health Score (0–100), pending approvals, and the 3-minute setup checklist."}
-            </p>
-          )}
-          {activeNav === "governance" && (
-            <p className="m-0">
-              {locale === "vi"
-                ? "Quản lý gói phần mềm doanh nghiệp được mua, ủy quyền Admin cho từng phần mềm, thêm nhân sự trong Core HRM và bấm nút 'Thương hiệu & MFA' để gắn logo công ty cùng chính sách xác thực 2 lớp."
-                : "Manage licensed software packages, delegate App Admins, onboard employees in Core HRM, and configure QTS Co-branding & MFA policies."}
-            </p>
-          )}
-          {activeNav === "security" && (
-            <p className="m-0">
-              {locale === "vi"
-                ? "Tại đây bạn xem toàn bộ thiết bị đang đăng nhập, đăng xuất từ xa các phiên lạ chỉ bằng 1 chạm, và kích hoạt Passkey (FaceID/Vân tay) hoặc mã OTP."
-                : "Inspect active device sessions, sign out unfamiliar devices in one tap, and enroll Passkeys or OTP authenticators."}
-            </p>
-          )}
-          {activeNav === "audit" && (
-            <p className="m-0">
-              {locale === "vi"
-                ? "Theo dõi trạng thái đồng bộ dữ liệu sang các phần mềm con và tra cứu nhật ký hoạt động bảo mật. Bấm 'Xuất CSV' hoặc 'Xuất JSON' để tải báo cáo phục vụ kiểm toán."
-                : "Monitor app sync deliveries and security audit trails. Use Export CSV or Export JSON to download compliance reports."}
-            </p>
-          )}
-          {activeNav !== "dashboard" &&
-            activeNav !== "governance" &&
-            activeNav !== "security" &&
-            activeNav !== "audit" && (
-              <p className="m-0">
-                {locale === "vi"
-                  ? "Mọi thay đổi nhạy cảm trên QTS SSO đều được bảo vệ bằng cơ chế phê duyệt 2 bước, xác thực đa lớp (MFA) và ghi nhận đầy đủ vào nhật ký kiểm toán."
-                  : "All sensitive changes in QTS SSO are protected by 4-eyes approval, multi-factor authentication, and immutable audit logging."}
-              </p>
-            )}
-          <div className="flex flex-wrap justify-between gap-2 border-t border-[var(--border-subtle)] pt-3">
-            <a
-              href="/trust"
-              onClick={(e) => {
-                e.preventDefault();
-                setHelpOpen(false);
-                setPublicTrustView(true);
-                window.history.pushState(null, "", "/trust");
-              }}
-              className="wm-btn-secondary h-9 px-3 text-xs no-underline"
-            >
-              {locale === "vi" ? "Xem Trang Tin cậy & Trạng thái" : "Open Trust & Status Center"}
-            </a>
-            <button
-              type="button"
-              onClick={() => setHelpOpen(false)}
-              className="wm-btn-primary h-9 px-4 text-xs"
-            >
-              {locale === "vi" ? "Đã hiểu" : "Got it"}
-            </button>
-          </div>
-        </div>
-      </ModalDialog>
+        onOpenTrust={() => {
+          setPublicTrustView(true);
+          window.history.pushState(null, "", "/trust");
+        }}
+      />
       <PwaInstallBanner locale={locale} />
     </div>
   );

@@ -235,6 +235,52 @@ public class QSystemHrmReconciliationService {
         return new UpsertTenantHrmConfigResult(toView(entity, tenant), oneTimeSecret);
     }
 
+    /**
+     * Rotates the per-tenant HRM HMAC secret independently from normal config saves
+     * so admins can never accidentally invalidate a live webhook/reconciler key while editing URL/interval.
+     */
+    public UpsertTenantHrmConfigResult rotateTenantSecret(AdminPrincipal actor, UUID tenantId) {
+        Objects.requireNonNull(actor, "actor must not be null");
+        Objects.requireNonNull(tenantId, "tenantId must not be null");
+
+        if (actor.role() != AdminRole.GLOBAL_ADMIN && actor.role() != AdminRole.TENANT_ADMIN) {
+            throw new ForbiddenException("Role " + actor.role() + " is not permitted to rotate HRM secret");
+        }
+        if (!actor.isGlobal()) {
+            adminPrincipalResolver.assertCanAccessTenant(actor, tenantId, "HRM_HMAC_ROTATE", null);
+        }
+
+        TenantEntity tenant = tenantRepository.findById(tenantId)
+                .orElseThrow(() -> new NotFoundException("Tenant not found: " + tenantId));
+        TenantHrmConfigEntity entity = tenantHrmConfigRepository.findByTenantId(tenantId)
+                .orElseThrow(() -> new NotFoundException("HRM config not found for tenant: " + tenant.getSlug()));
+
+        String secretPath = entity.getHmacSecretPath();
+        if (!StringUtils.hasText(secretPath) || HrmHmacVerifier.HRM_SECRET_PATH.equals(secretPath)) {
+            secretPath = HrmHmacVerifier.tenantHmacSecretPath(tenant.getSlug());
+        }
+        String oneTimeSecret = generateHmacSecret();
+        secretStore.putSecret(secretPath, Map.of(HrmHmacVerifier.SIGNING_KEY_FIELD, oneTimeSecret));
+        entity.setHmacSecretPath(secretPath);
+        entity.setUpdatedAt(Instant.now());
+        entity = tenantHrmConfigRepository.saveAndFlush(entity);
+
+        auditService.record(new AuditRecordCmd(
+                CorrelationIdFilter.currentCorrelationId(),
+                "hrm-rot-" + UUID.randomUUID(),
+                actor.issuer(),
+                actor.subject(),
+                tenantId,
+                "HRM_HMAC_ROTATE",
+                "TENANT_HRM_CONFIG",
+                entity.getId().toString(),
+                "SUCCESS",
+                toJson(Map.of("tenantSlug", tenant.getSlug(), "hmacSecretPath", secretPath))
+        ));
+
+        return new UpsertTenantHrmConfigResult(toView(entity, tenant), oneTimeSecret);
+    }
+
     public HrmSyncStatusSnapshot getStatus(AdminPrincipal viewer, UUID requestedTenantId) {
         Objects.requireNonNull(viewer, "viewer must not be null");
         ensureBootstrapConfigIfNeeded();

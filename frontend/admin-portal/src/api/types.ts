@@ -39,6 +39,7 @@ export type ApprovalStatus =
   | "PENDING"
   | "APPROVED"
   | "REJECTED"
+  | "WITHDRAWN"
   | "EXPIRED"
   | "EXECUTED"
   | "FAILED";
@@ -113,6 +114,10 @@ export interface DashboardSummaryResponse {
   securityHealthScore?: number;
   mfaEnforcedTenants?: number;
   brandedTenants?: number;
+  pendingApprovalsForMe?: number;
+  pendingApprovalsSubmittedByMe?: number;
+  oldestPendingApprovalAt?: string | null;
+  checkedAt?: string | null;
 }
 
 export interface TenantResponse {
@@ -149,6 +154,7 @@ export interface ServiceHealthItem {
   status: "OPERATIONAL" | "DEGRADED" | "OUTAGE" | string;
   latencyMs: number;
   detail: string;
+  impactGroup?: "SIGN_IN" | "AUTHENTICATION" | "SYNC" | string;
 }
 
 export interface SecurityControlItem {
@@ -156,6 +162,7 @@ export interface SecurityControlItem {
   title: string;
   status: string;
   description: string;
+  specUrl?: string | null;
 }
 
 export interface TrustStatusResponse {
@@ -175,6 +182,7 @@ export interface ActiveSessionView {
   startedAt: string | null;
   lastAccessAt: string | null;
   clients: string[];
+  current?: boolean;
 }
 
 export interface SecurityCredentialView {
@@ -199,6 +207,7 @@ export interface UserSecurityOverviewResponse {
   enrollPasskeyUrl: string;
   enrollTotpUrl: string;
   accountConsoleUrl: string;
+  currentSessionId?: string | null;
 }
 
 export interface PublicTenantOption {
@@ -484,6 +493,18 @@ export interface ApprovalRequestResponse {
   version: number;
   createdAt: string;
   updatedAt: string;
+  targetDisplayName?: string | null;
+  targetEmail?: string | null;
+  targetEmployeeCode?: string | null;
+  tenantSlug?: string | null;
+  tenantDisplayName?: string | null;
+  requesterDisplayName?: string | null;
+  approverDisplayName?: string | null;
+  actionImpactSummary?: string | null;
+  selfRequest?: boolean;
+  canApprove?: boolean;
+  canReject?: boolean;
+  canWithdraw?: boolean;
 }
 
 export interface ApprovalDecisionRequest {
@@ -504,6 +525,8 @@ export interface AuditLogResponse {
   outcome: string;
   detailsJson: string | null;
   createdAt: string;
+  actorDisplayName?: string | null;
+  tenantSlug?: string | null;
 }
 
 export interface DeliveryResponse {
@@ -515,6 +538,7 @@ export interface DeliveryResponse {
   attempts: number;
   createdAt: string;
   updatedAt: string;
+  targetAppName?: string | null;
 }
 
 export interface OutboxEventResponse {

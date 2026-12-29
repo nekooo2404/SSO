@@ -246,6 +246,54 @@ public class SiloDeploymentService {
         );
     }
 
+    /**
+     * Rotates the per-tenant Silo/HRM HMAC signing secret independently from Silo configuration saves.
+     */
+    public SiloBootstrapResult rotateSiloSecret(AdminPrincipal actor, UUID tenantId) {
+        Objects.requireNonNull(actor, "actor must not be null");
+        Objects.requireNonNull(tenantId, "tenantId must not be null");
+        if (actor.role() != AdminRole.GLOBAL_ADMIN) {
+            throw new ForbiddenException("Only GLOBAL_ADMIN can rotate enterprise Silo HMAC secrets");
+        }
+        TenantEntity tenant = tenantRepository.findById(tenantId)
+                .orElseThrow(() -> new NotFoundException("Tenant not found: " + tenantId));
+        SiloDeploymentEntity entity = resolveOrSeedFromHrmConfig(tenantId);
+        QSystemHrmReconciliationService.UpsertTenantHrmConfigResult rotated =
+                hrmReconciliationService.rotateTenantSecret(actor, tenantId);
+
+        String command = buildProvisionCommand(
+                entity.getTenantSlug(),
+                entity.getPublicDomain(),
+                entity.getOidcAppId() != null ? entity.getOidcAppId().toString() : "<SSO_APP_ID>",
+                "<ONE_TIME_HMAC_SECRET>",
+                "director@" + entity.getPublicDomain(),
+                "Giám đốc " + tenant.getDisplayName()
+        );
+
+        auditService.record(new AuditRecordCmd(
+                CorrelationIdFilter.currentCorrelationId(),
+                "silo-rot-" + UUID.randomUUID(),
+                actor.issuer(),
+                actor.subject(),
+                tenantId,
+                "SILO_HMAC_ROTATE",
+                "SILO_DEPLOYMENT",
+                entity.getId().toString(),
+                "SUCCESS",
+                toJson(Map.of(
+                        "tenantSlug", entity.getTenantSlug(),
+                        "hmacSecretPath", rotated.config().hmacSecretPath()
+                ))
+        ));
+
+        return new SiloBootstrapResult(
+                toView(entity),
+                command,
+                rotated.oneTimeHmacSecret(),
+                rotated.config().hmacSecretPath()
+        );
+    }
+
     public SiloDeploymentView probeSilo(AdminPrincipal actor, UUID tenantId) {
         Objects.requireNonNull(actor, "actor must not be null");
         Objects.requireNonNull(tenantId, "tenantId must not be null");

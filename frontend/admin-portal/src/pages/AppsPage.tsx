@@ -16,6 +16,8 @@ import {
   RefreshArrowsIcon
 } from "../components/Icons";
 import { ModalDialog } from "../components/ModalDialog";
+import { ActionMenu } from "../components/ui/ActionMenu";
+import { StatusBadge } from "../components/ui/StatusBadge";
 import { statusDotClass, statusLabel, statusPillClass } from "../components/statusStyles";
 import { messages, type Locale } from "../i18n/messages";
 
@@ -613,6 +615,24 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
               />
               {m.apps.sharedVipApproved}
             </label>
+            <div className="wm-alert-info px-3 py-2 text-xs">
+              {locale === "vi"
+                ? "Thay đổi IP/CIDR sẽ được gửi sang hàng đợi Phê duyệt 2 lớp (chưa áp dụng ngay cho tới khi được phê duyệt và chuyển đổi)."
+                : "IP/CIDR changes are submitted for 4-eyes approval and do not take effect until approved and cut over."}
+            </div>
+            {ipChangeApp.activeIpConfig && (
+              <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-3 text-xs space-y-1">
+                <div className="font-medium text-[var(--text-secondary)]">
+                  {locale === "vi" ? "So sánh CIDR hiện tại → dự kiến:" : "Current → Proposed CIDR diff:"}
+                </div>
+                <div className="font-mono text-[var(--text-muted)]">
+                  − {ipChangeApp.activeIpConfig.serviceCidrs.join(", ")} :{ipChangeApp.activeIpConfig.port}
+                </div>
+                <div className="font-mono font-semibold text-[var(--text-primary)]">
+                  + {splitList(ipServiceCidrs).join(", ") || "—"} :{ipPort || "443"}
+                </div>
+              </div>
+            )}
             <div className="flex justify-end gap-2 border-t border-[var(--border-subtle)] pt-4">
               <button
                 type="button"
@@ -625,7 +645,7 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
                 {m.common.cancel}
               </button>
               <button type="submit" className="wm-btn-primary">
-                {m.common.submit}
+                {locale === "vi" ? "Gửi yêu cầu đổi IP" : m.common.submit}
               </button>
             </div>
           </form>
@@ -641,6 +661,16 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
           apps.map((app) => {
             const canManageSecretAndIp =
               app.status === "REGISTERED" || app.status === "PILOT" || app.status === "ACTIVE";
+            const unitName =
+              tenants.find((t) => t.id === app.tenantId)?.displayName ??
+              tenants.find((t) => t.id === app.tenantId)?.slug ??
+              app.tenantId;
+            const looksLikeIp = /^\d{1,3}(\.\d{1,3}){3}(:\d+)?$/.test(app.fqdn.trim());
+            const addressLabel = looksLikeIp
+              ? locale === "vi"
+                ? "Địa chỉ máy chủ (IP)"
+                : "Host IP"
+              : m.apps.fqdn;
             return (
               <article
                 key={app.id}
@@ -653,6 +683,8 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
                       <h2 className="m-0 text-base font-semibold text-[var(--text-primary)]">
                         {app.displayName}
                       </h2>
+                      <StatusBadge tone="neutral" label={unitName} />
+                      <StatusBadge tone="blue" label={app.environment.toUpperCase()} />
                       <span
                         title={app.status}
                         className={`wm-pill shrink-0 ${statusPillClass(app.status)}`}
@@ -660,23 +692,26 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
                         <span className={`wm-dot ${statusDotClass(app.status)}`} aria-hidden="true" />
                         {statusLabel(app.status, locale)}
                       </span>
+                      {canManageSecretAndIp && app.secretHandedOff && (
+                        <StatusBadge
+                          tone="green"
+                          label={locale === "vi" ? "Đã bàn giao khóa bí mật" : "Secret handed off"}
+                        />
+                      )}
                     </div>
                     <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--text-secondary)] tabular-nums">
                       <span className="break-all">
-                        {m.apps.fqdn}:{" "}
+                        {addressLabel}:{" "}
                         <span className="font-mono text-[var(--text-primary)]">{app.fqdn}</span>
                       </span>
                       <span className="break-all">
                         Client ID:{" "}
                         <span className="font-mono text-[var(--text-primary)]">{app.clientId}</span>
                       </span>
-                      <span className="font-mono text-[var(--text-muted)]">
-                        {app.appCode} ({app.environment})
-                      </span>
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2 w-full sm:flex sm:w-auto sm:flex-wrap sm:gap-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
                     {app.status === "PENDING_NETWORK" && (
                       <button
                         type="button"
@@ -719,48 +754,24 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
                         {m.apps.activate}
                       </button>
                     )}
-                    {canManageSecretAndIp && (
-                      <>
-                        <button
-                          type="button"
-                          data-testid={`secret-handoff-btn-${app.id}`}
-                          disabled={app.secretHandedOff}
-                          onClick={() => void handleSecretHandoff(app)}
-                          className="wm-btn-secondary py-1.5 px-2.5 text-xs"
-                        >
-                          <KeyMarkIcon className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
-                          {app.secretHandedOff ? m.apps.secretAlreadyHandedOff : m.apps.secretHandoff}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => openIpChange(app)}
-                          className="wm-btn-secondary py-1.5 px-2.5 text-xs"
-                        >
-                          {m.apps.ipChangeButton}
-                        </button>
-                      </>
-                    )}
-                    {app.status !== "DETACHED" && app.status !== "DELETED" && app.status !== "DRAFT" && (
+                    {canManageSecretAndIp && !app.secretHandedOff && (
                       <button
                         type="button"
-                        onClick={() =>
-                          setConfirmState({
-                            title: m.apps.confirmOffboardTitle,
-                            description: m.apps.confirmOffboardBody(app.displayName),
-                            confirmLabel: m.apps.offboardButton,
-                            onConfirm: () =>
-                              runAction(
-                                () =>
-                                  apiClient.requestAppOffboard(app.id, {
-                                    expectedVersion: app.version
-                                  }),
-                                m.apps.offboardButton
-                              )
-                          })
-                        }
-                        className="wm-btn-danger col-span-2 w-full sm:w-auto py-1.5 px-2.5 text-xs"
+                        data-testid={`secret-handoff-btn-${app.id}`}
+                        onClick={() => void handleSecretHandoff(app)}
+                        className="wm-btn-primary py-1.5 px-3 text-xs"
                       >
-                        {m.apps.offboardButton}
+                        <KeyMarkIcon className="h-3.5 w-3.5" />
+                        {m.apps.secretHandoff}
+                      </button>
+                    )}
+                    {canManageSecretAndIp && (
+                      <button
+                        type="button"
+                        onClick={() => openIpChange(app)}
+                        className="wm-btn-secondary py-1.5 px-3 text-xs"
+                      >
+                        {m.apps.ipChangeButton}
                       </button>
                     )}
                     {app.status === "DETACHED" && (
@@ -771,6 +782,7 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
                             title: m.apps.confirmFinalizeOffboardTitle,
                             description: m.apps.confirmFinalizeOffboardBody(app.displayName),
                             confirmLabel: m.apps.finalizeOffboardButton,
+                            destructive: true,
                             onConfirm: () =>
                               runAction(
                                 () => apiClient.finalizeAppOffboard(app.id),
@@ -778,10 +790,41 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
                               )
                           })
                         }
-                        className="wm-btn-danger-solid py-1.5 px-2.5 text-xs"
+                        className="wm-btn-danger-solid py-1.5 px-3 text-xs"
                       >
                         {m.apps.finalizeOffboardButton}
                       </button>
+                    )}
+                    {app.status !== "DETACHED" && app.status !== "DELETED" && app.status !== "DRAFT" && (
+                      <ActionMenu
+                        ariaLabel={
+                          locale === "vi"
+                            ? `Thao tác nâng cao cho ${app.displayName}`
+                            : `More actions for ${app.displayName}`
+                        }
+                        items={[
+                          {
+                            id: "offboard",
+                            label: m.apps.offboardButton,
+                            danger: true,
+                            onSelect: () =>
+                              setConfirmState({
+                                title: m.apps.confirmOffboardTitle,
+                                description: m.apps.confirmOffboardBody(app.displayName),
+                                confirmLabel: m.apps.offboardButton,
+                                destructive: true,
+                                onConfirm: () =>
+                                  runAction(
+                                    () =>
+                                      apiClient.requestAppOffboard(app.id, {
+                                        expectedVersion: app.version
+                                      }),
+                                    m.apps.offboardButton
+                                  )
+                              })
+                          }
+                        ]}
+                      />
                     )}
                   </div>
                 </div>

@@ -94,7 +94,18 @@ public class AuditAndOutboxController {
             long activeTenants = tenantRepository.countByStatus(TenantStatus.ACTIVE);
             long totalApps = applicationRepository.countByStatusNot(AppStatus.DELETED);
             long activeApps = applicationRepository.countByStatus(AppStatus.ACTIVE);
-            long pendingApprovals = approvalRequestRepository.countByStatus(ApprovalStatus.PENDING);
+            List<vn.company.sso.management.governance.ApprovalRequestEntity> pendingList =
+                    approvalRequestRepository.findByStatusOrderByCreatedAtDesc(ApprovalStatus.PENDING);
+            long pendingApprovals = pendingList.size();
+            long pendingSubmittedByMe = pendingList.stream()
+                    .filter(r -> isOwnPendingRequest(r, principal))
+                    .count();
+            long pendingForMe = pendingApprovals - pendingSubmittedByMe;
+            Instant oldestPendingAt = pendingList.stream()
+                    .map(vn.company.sso.management.governance.ApprovalRequestEntity::getCreatedAt)
+                    .filter(Objects::nonNull)
+                    .min(Instant::compareTo)
+                    .orElse(null);
             long pendingOutboxEvents = outboxEventRepository.countByStatus("PENDING");
             long failedOutboxEvents = outboxEventRepository.countByStatus("FAILED");
             long pendingDeliveries = eventDeliveryRepository.countByStatus("PENDING");
@@ -124,20 +135,37 @@ public class AuditAndOutboxController {
                     dlqDeliveries,
                     healthScore,
                     mfaEnforcedTenants,
-                    brandedTenants
+                    brandedTenants,
+                    pendingForMe,
+                    pendingSubmittedByMe,
+                    oldestPendingAt,
+                    Instant.now()
             );
         }
 
         UUID tenantId = principal.tenantId();
         if (tenantId == null) {
-            return new DashboardSummaryResponse(0, 0, 0, 0, 0, 0, 0, 0, 0, 100, 0, 0);
+            return new DashboardSummaryResponse(0, 0, 0, 0, 0, 0, 0, 0, 0, 100, 0, 0, 0, 0, null, Instant.now());
         }
         Optional<TenantEntity> tenantOpt = tenantRepository.findById(tenantId);
         long totalTenants = tenantOpt.filter(t -> t.getStatus() != TenantStatus.DELETED).isPresent() ? 1L : 0L;
         long activeTenants = tenantOpt.filter(t -> t.getStatus() == TenantStatus.ACTIVE).isPresent() ? 1L : 0L;
         long totalApps = applicationRepository.countByTenantIdAndStatusNot(tenantId, AppStatus.DELETED);
         long activeApps = applicationRepository.countByTenantIdAndStatus(tenantId, AppStatus.ACTIVE);
-        long pendingApprovals = approvalRequestRepository.countByTenantIdAndStatus(tenantId, ApprovalStatus.PENDING);
+        List<vn.company.sso.management.governance.ApprovalRequestEntity> tenantPendingList =
+                approvalRequestRepository.findByTenantIdOrderByCreatedAtDesc(tenantId).stream()
+                        .filter(r -> r.getStatus() == ApprovalStatus.PENDING)
+                        .toList();
+        long pendingApprovals = tenantPendingList.size();
+        long pendingSubmittedByMe = tenantPendingList.stream()
+                .filter(r -> isOwnPendingRequest(r, principal))
+                .count();
+        long pendingForMe = pendingApprovals - pendingSubmittedByMe;
+        Instant oldestPendingAt = tenantPendingList.stream()
+                .map(vn.company.sso.management.governance.ApprovalRequestEntity::getCreatedAt)
+                .filter(Objects::nonNull)
+                .min(Instant::compareTo)
+                .orElse(null);
         long pendingOutboxEvents = outboxEventRepository.countByTenantIdAndStatus(tenantId, "PENDING");
         long failedOutboxEvents = outboxEventRepository.countByTenantIdAndStatus(tenantId, "FAILED");
         long pendingDeliveries = eventDeliveryRepository.countByTenantIdAndStatus(tenantId, "PENDING");
@@ -165,8 +193,20 @@ public class AuditAndOutboxController {
                 dlqDeliveries,
                 healthScore,
                 mfaEnforcedTenants,
-                brandedTenants
+                brandedTenants,
+                pendingForMe,
+                pendingSubmittedByMe,
+                oldestPendingAt,
+                Instant.now()
         );
+    }
+
+    private static boolean isOwnPendingRequest(
+            vn.company.sso.management.governance.ApprovalRequestEntity req,
+            AdminPrincipal viewer
+    ) {
+        return Objects.equals(viewer.subject(), req.getRequesterSub())
+                && (req.getRequesterIss() == null || Objects.equals(viewer.issuer(), req.getRequesterIss()));
     }
 
     private int computeSecurityHealthScore(
@@ -204,12 +244,23 @@ public class AuditAndOutboxController {
             @RequestParam(value = "operationId", required = false) String operationId,
             @RequestParam(value = "correlationId", required = false) String correlationId,
             @RequestParam(value = "tenantId", required = false) UUID tenantId,
+            @RequestParam(value = "source", required = false) String source,
+            @RequestParam(value = "outcome", required = false) String outcome,
+            @RequestParam(value = "action", required = false) String actionFilter,
+            @RequestParam(value = "q", required = false) String queryText,
+            @RequestParam(value = "from", required = false) String fromIso,
+            @RequestParam(value = "to", required = false) String toIso,
             @RequestParam(value = "limit", required = false, defaultValue = "100") int limit,
             @RequestParam(value = "offset", required = false, defaultValue = "0") int offset,
             Authentication authentication
     ) {
         AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
-        List<AuditLogEntity> logs = queryAuditLogs(principal, operationId, correlationId, tenantId);
+        List<AuditLogEntity> logs = filterAuditLogs(
+                queryAuditLogs(principal, operationId, correlationId, tenantId),
+                source, outcome, actionFilter, queryText,
+                parseOptionalInstant(fromIso, "from"),
+                parseOptionalInstant(toIso, "to")
+        );
         if (logs.isEmpty()) {
             return List.of();
         }
@@ -220,6 +271,58 @@ public class AuditAndOutboxController {
                 .limit(safeLimit)
                 .map(AuditLogResponse::from)
                 .toList();
+    }
+
+    private List<AuditLogEntity> filterAuditLogs(
+            List<AuditLogEntity> base,
+            String source,
+            String outcome,
+            String actionFilter,
+            String queryText,
+            Instant fromInstant,
+            Instant toInstant
+    ) {
+        String normalizedSource = StringUtils.hasText(source) ? source.trim().toUpperCase(java.util.Locale.ROOT) : "ALL";
+        String normalizedOutcome = StringUtils.hasText(outcome) ? outcome.trim().toUpperCase(java.util.Locale.ROOT) : null;
+        String normalizedAction = StringUtils.hasText(actionFilter) ? actionFilter.trim().toUpperCase(java.util.Locale.ROOT) : null;
+        String normalizedQuery = StringUtils.hasText(queryText) ? queryText.trim().toLowerCase(java.util.Locale.ROOT) : null;
+
+        return base.stream()
+                .filter(item -> {
+                    boolean automated = isAutomatedAudit(item);
+                    if ("MANUAL".equals(normalizedSource)) return !automated;
+                    if ("AUTOMATED".equals(normalizedSource)) return automated;
+                    return true;
+                })
+                .filter(item -> normalizedOutcome == null
+                        || (item.getOutcome() != null && item.getOutcome().equalsIgnoreCase(normalizedOutcome)))
+                .filter(item -> normalizedAction == null
+                        || (item.getAction() != null && item.getAction().toUpperCase(java.util.Locale.ROOT).contains(normalizedAction)))
+                .filter(item -> fromInstant == null
+                        || (item.getCreatedAt() != null && !item.getCreatedAt().isBefore(fromInstant)))
+                .filter(item -> toInstant == null
+                        || (item.getCreatedAt() != null && !item.getCreatedAt().isAfter(toInstant)))
+                .filter(item -> normalizedQuery == null || matchesAuditQuery(item, normalizedQuery))
+                .toList();
+    }
+
+    private static boolean isAutomatedAudit(AuditLogEntity item) {
+        String act = item.getAction() != null ? item.getAction().toUpperCase(java.util.Locale.ROOT) : "";
+        String iss = item.getActorIss() != null ? item.getActorIss().toUpperCase(java.util.Locale.ROOT) : "";
+        return act.startsWith("HRM_RECONCILE") || act.equals("HRM_SYNC_RUN") || iss.startsWith("SYSTEM:");
+    }
+
+    private static boolean matchesAuditQuery(AuditLogEntity item, String q) {
+        return containsIgnoreCase(item.getAction(), q)
+                || containsIgnoreCase(item.getActorSub(), q)
+                || containsIgnoreCase(item.getTargetId(), q)
+                || containsIgnoreCase(item.getOperationId(), q)
+                || containsIgnoreCase(item.getCorrelationId(), q)
+                || containsIgnoreCase(item.getDetailsJson(), q);
+    }
+
+    private static boolean containsIgnoreCase(String value, String loweredNeedle) {
+        return value != null && value.toLowerCase(java.util.Locale.ROOT).contains(loweredNeedle);
     }
 
     private List<AuditLogEntity> queryAuditLogs(
@@ -281,7 +384,10 @@ public class AuditAndOutboxController {
             @RequestParam(value = "operationId", required = false) String operationId,
             @RequestParam(value = "correlationId", required = false) String correlationId,
             @RequestParam(value = "tenantId", required = false) UUID tenantId,
+            @RequestParam(value = "source", required = false) String source,
+            @RequestParam(value = "outcome", required = false) String outcome,
             @RequestParam(value = "action", required = false) String actionFilter,
+            @RequestParam(value = "q", required = false) String queryText,
             @RequestParam(value = "from", required = false) String fromIso,
             @RequestParam(value = "to", required = false) String toIso,
             @RequestParam(value = "limit", required = false, defaultValue = "1000") int limit,
@@ -290,16 +396,12 @@ public class AuditAndOutboxController {
         AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
         Instant fromInstant = parseOptionalInstant(fromIso, "from");
         Instant toInstant = parseOptionalInstant(toIso, "to");
-        String normalizedAction = StringUtils.hasText(actionFilter) ? actionFilter.trim().toUpperCase(java.util.Locale.ROOT) : null;
         int safeLimit = Math.min(Math.max(1, limit), 2000);
 
-        List<AuditLogResponse> filtered = queryAuditLogs(principal, operationId, correlationId, tenantId).stream()
-                .filter(item -> normalizedAction == null
-                        || (item.getAction() != null && item.getAction().toUpperCase(java.util.Locale.ROOT).contains(normalizedAction)))
-                .filter(item -> fromInstant == null
-                        || (item.getCreatedAt() != null && !item.getCreatedAt().isBefore(fromInstant)))
-                .filter(item -> toInstant == null
-                        || (item.getCreatedAt() != null && !item.getCreatedAt().isAfter(toInstant)))
+        List<AuditLogResponse> filtered = filterAuditLogs(
+                queryAuditLogs(principal, operationId, correlationId, tenantId),
+                source, outcome, actionFilter, queryText, fromInstant, toInstant
+        ).stream()
                 .limit(safeLimit)
                 .map(AuditLogResponse::from)
                 .toList();
@@ -429,11 +531,21 @@ public class AuditAndOutboxController {
         List<String> eventIds = events.stream().map(OutboxEventEntity::getEventId).toList();
         List<EventDeliveryEntity> deliveries =
                 eventDeliveryRepository.findByEventIdInOrderByCreatedAtAsc(eventIds);
+        java.util.Set<UUID> appIds = deliveries.stream()
+                .map(EventDeliveryEntity::getApplicationId)
+                .filter(Objects::nonNull)
+                .collect(java.util.stream.Collectors.toSet());
+        Map<UUID, String> appNamesById = new java.util.HashMap<>();
+        if (!appIds.isEmpty()) {
+            for (var app : applicationRepository.findAllById(appIds)) {
+                appNamesById.put(app.getId(), StringUtils.hasText(app.getDisplayName()) ? app.getDisplayName() : app.getClientId());
+            }
+        }
         Map<String, List<DeliveryResponse>> deliveriesByEventId = new LinkedHashMap<>();
         for (EventDeliveryEntity delivery : deliveries) {
             deliveriesByEventId
                     .computeIfAbsent(delivery.getEventId(), ignored -> new ArrayList<>())
-                    .add(DeliveryResponse.from(delivery));
+                    .add(DeliveryResponse.from(delivery, appNamesById.get(delivery.getApplicationId())));
         }
 
         return events.stream()
@@ -576,7 +688,11 @@ public class AuditAndOutboxController {
             long dlqDeliveries,
             int securityHealthScore,
             long mfaEnforcedTenants,
-            long brandedTenants
+            long brandedTenants,
+            long pendingApprovalsForMe,
+            long pendingApprovalsSubmittedByMe,
+            Instant oldestPendingApprovalAt,
+            Instant checkedAt
     ) {
         public DashboardSummaryResponse(
                 long totalTenants,
@@ -601,7 +717,11 @@ public class AuditAndOutboxController {
                     dlqDeliveries,
                     100,
                     activeTenants,
-                    0
+                    0,
+                    pendingApprovals,
+                    0,
+                    null,
+                    Instant.now()
             );
         }
     }
@@ -646,9 +766,14 @@ public class AuditAndOutboxController {
             Instant ackedAt,
             int attempts,
             Instant createdAt,
-            Instant updatedAt
+            Instant updatedAt,
+            String targetAppName
     ) {
         public static DeliveryResponse from(EventDeliveryEntity entity) {
+            return from(entity, null);
+        }
+
+        public static DeliveryResponse from(EventDeliveryEntity entity, String targetAppName) {
             return new DeliveryResponse(
                     entity.getId(),
                     entity.getEventId(),
@@ -657,7 +782,8 @@ public class AuditAndOutboxController {
                     entity.getAckedAt(),
                     entity.getAttempts(),
                     entity.getCreatedAt(),
-                    entity.getUpdatedAt()
+                    entity.getUpdatedAt(),
+                    targetAppName
             );
         }
     }

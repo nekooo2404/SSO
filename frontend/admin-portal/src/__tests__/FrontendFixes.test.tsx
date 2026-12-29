@@ -140,7 +140,8 @@ describe("Frontend security & bug fixes", () => {
     render(<SecurityCenterPage locale="en" />);
 
     await waitFor(() => {
-      expect(screen.getByText(/Permitted \(0 devices registered\)/i)).toBeInTheDocument();
+      expect(screen.getByText(/Browser permission: Granted/i)).toBeInTheDocument();
+      expect(screen.getByText(/Subscribed: 0 devices/i)).toBeInTheDocument();
     });
     expect(screen.queryByText(/Active \(1 device\)/i)).not.toBeInTheDocument();
     const directLinks = screen.getAllByRole("link", { name: /Open directly/i });
@@ -188,7 +189,7 @@ describe("Frontend security & bug fixes", () => {
     });
 
     await waitFor(() => {
-      expect(screen.getByText("All Systems Operational")).toBeInTheDocument();
+      expect(screen.getByText(/All systems operational/i)).toBeInTheDocument();
     });
     expect(screen.queryByText("Invalid Date")).not.toBeInTheDocument();
   });

@@ -29,6 +29,7 @@ import java.util.UUID;
 public class ApprovalController {
 
     private final ApprovalService approvalService;
+    private final ApprovalSummaryEnricher approvalSummaryEnricher;
     private final AdminPrincipalResolver adminPrincipalResolver;
     private final TenantRepository tenantRepository;
     private final SessionContextService sessionContextService;
@@ -36,12 +37,14 @@ public class ApprovalController {
 
     public ApprovalController(
             ApprovalService approvalService,
+            ApprovalSummaryEnricher approvalSummaryEnricher,
             AdminPrincipalResolver adminPrincipalResolver,
             TenantRepository tenantRepository,
             SessionContextService sessionContextService,
             TenantEntitlementService entitlementService
     ) {
         this.approvalService = approvalService;
+        this.approvalSummaryEnricher = approvalSummaryEnricher;
         this.adminPrincipalResolver = adminPrincipalResolver;
         this.tenantRepository = tenantRepository;
         this.sessionContextService = sessionContextService;
@@ -106,9 +109,7 @@ public class ApprovalController {
     @GetMapping("/api/v1/admin/approvals")
     public List<ApprovalRequestResponse> listApprovals(Authentication authentication) {
         AdminPrincipal viewer = adminPrincipalResolver.resolve(authentication);
-        return approvalService.listRequests(viewer).stream()
-                .map(ApprovalRequestResponse::from)
-                .toList();
+        return approvalSummaryEnricher.enrichAll(approvalService.listRequests(viewer), viewer);
     }
 
     @PostMapping("/api/v1/admin/approvals/{id}/approve")
@@ -119,7 +120,7 @@ public class ApprovalController {
     ) {
         AdminPrincipal approver = adminPrincipalResolver.resolve(authentication);
         ApprovalRequestEntity updated = approvalService.approve(id, approver, body.expectedVersion(), body.reason());
-        return ApprovalRequestResponse.from(updated);
+        return approvalSummaryEnricher.enrichOne(updated, approver);
     }
 
     @PostMapping("/api/v1/admin/approvals/{id}/reject")
@@ -130,7 +131,18 @@ public class ApprovalController {
     ) {
         AdminPrincipal approver = adminPrincipalResolver.resolve(authentication);
         ApprovalRequestEntity updated = approvalService.reject(id, approver, body.expectedVersion(), body.reason());
-        return ApprovalRequestResponse.from(updated);
+        return approvalSummaryEnricher.enrichOne(updated, approver);
+    }
+
+    @PostMapping("/api/v1/admin/approvals/{id}/withdraw")
+    public ApprovalRequestResponse withdraw(
+            @PathVariable("id") UUID id,
+            @Valid @RequestBody ApprovalDecisionRequest body,
+            Authentication authentication
+    ) {
+        AdminPrincipal requester = adminPrincipalResolver.resolve(authentication);
+        ApprovalRequestEntity updated = approvalService.withdraw(id, requester, body.expectedVersion(), body.reason());
+        return approvalSummaryEnricher.enrichOne(updated, requester);
     }
 
     public record ApprovalDecisionRequest(
@@ -187,7 +199,19 @@ public class ApprovalController {
             Instant expiresAt,
             Long version,
             Instant createdAt,
-            Instant updatedAt
+            Instant updatedAt,
+            String targetDisplayName,
+            String targetEmail,
+            String targetEmployeeCode,
+            String tenantSlug,
+            String tenantDisplayName,
+            String requesterDisplayName,
+            String approverDisplayName,
+            String actionImpactSummary,
+            boolean selfRequest,
+            boolean canApprove,
+            boolean canReject,
+            boolean canWithdraw
     ) {
         public static ApprovalRequestResponse from(ApprovalRequestEntity entity) {
             return new ApprovalRequestResponse(
@@ -206,7 +230,19 @@ public class ApprovalController {
                     entity.getExpiresAt(),
                     entity.getVersion(),
                     entity.getCreatedAt(),
-                    entity.getUpdatedAt()
+                    entity.getUpdatedAt(),
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    entity.getRequesterSub(),
+                    entity.getApproverSub(),
+                    null,
+                    false,
+                    false,
+                    false,
+                    false
             );
         }
     }
