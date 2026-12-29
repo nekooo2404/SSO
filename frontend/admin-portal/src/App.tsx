@@ -318,8 +318,8 @@ export function App() {
         }
         setDiscoveryNotice(
           locale === "vi"
-            ? "Email này không gắn tên miền doanh nghiệp tự động. Vui lòng nhập Mã công ty (VD: cty-b) để tiếp tục."
-            : "This email is not linked to an automatic enterprise domain. Enter your Company ID (e.g. cty-b) to continue."
+            ? "Email này không gắn tên miền doanh nghiệp tự động. Vui lòng nhập ID doanh nghiệp để tiếp tục."
+            : "This email is not linked to an automatic enterprise domain. Enter your Company ID to continue."
         );
       } catch {
         setDiscoveryNotice(
@@ -683,9 +683,7 @@ export function App() {
                     autoCapitalize="none"
                     spellCheck={false}
                     enterKeyHint="go"
-                    placeholder={
-                      locale === "vi" ? "VD: ten@congty.vn hoặc cty-b" : "e.g. name@company.vn or cty-b"
-                    }
+                    placeholder={locale === "vi" ? "ID doanh nghiệp" : "Company ID"}
                     className="wm-input h-12 px-4 text-base font-mono"
                   />
                   {discoveryNotice && (
