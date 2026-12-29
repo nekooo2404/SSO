@@ -252,7 +252,8 @@ docker network inspect infra_default >/dev/null 2>&1 || docker network create in
 # Vault-safe UI rollout: rebuild admin-portal (and restart keycloak only when theme changed; NEVER recreate sso-vault)
 docker compose -f docker-compose.yml -f docker-compose.lan.yml up -d --no-deps --build --force-recreate admin-portal
 {kc_restart_line}
-for i in $(seq 1 45); do
+"""
+            + """for i in $(seq 1 45); do
   kc=$(docker inspect -f '{{.State.Health.Status}}' sso-keycloak 2>/dev/null || echo starting)
   ap=$(docker inspect -f '{{.State.Health.Status}}' sso-admin-portal 2>/dev/null || echo starting)
   echo "health tick=$i keycloak=$kc admin-portal=$ap"
