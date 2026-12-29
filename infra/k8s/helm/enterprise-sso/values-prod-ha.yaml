@@ -77,7 +77,7 @@ managementApi:
     SSO_PLATFORM_ISSUER: "https://login.sso.example.com/realms/platform"
     SSO_HRM_AUDIENCE: "management-api"
     SSO_HRM_REQUIRED_SCOPE: "hrm:sync"
-    SSO_ADMIN_BEARER_ENABLED: "true"
+    SSO_ADMIN_BEARER_ENABLED: "false"
     SSO_ADMIN_AUDIENCE: "sso-management-admin-api"
     SSO_ADMIN_REQUIRED_SCOPE: "sso:admin"
     SSO_REALM_PORTAL_BASE_URL: "https://admin.sso.example.com"

@@ -69,7 +69,7 @@ services:
       SSO_KEYCLOAK_PUBLIC_BASE_URL: https://${SSO_PUBLIC_DOMAIN:-sso.qtsgroup.vn}
       SSO_SECURITY_PLATFORM_ISSUER: https://${SSO_PUBLIC_DOMAIN:-sso.qtsgroup.vn}/realms/platform
       SSO_SECURITY_TRUSTED_ISSUERS_0: https://${SSO_PUBLIC_DOMAIN:-sso.qtsgroup.vn}/realms/platform
-      SSO_ADMIN_BEARER_ENABLED: ${SSO_ADMIN_BEARER_ENABLED:-true}
+      SSO_ADMIN_BEARER_ENABLED: ${SSO_ADMIN_BEARER_ENABLED:-false}
       SSO_ADMIN_AUDIENCE: ${SSO_ADMIN_AUDIENCE:-sso-management-admin-api}
       SSO_ADMIN_REQUIRED_SCOPE: ${SSO_ADMIN_REQUIRED_SCOPE:-sso:admin}
       SSO_REALM_PORTAL_BASE_URL: https://${SSO_PUBLIC_DOMAIN:-sso.qtsgroup.vn}
