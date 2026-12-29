@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 concurrency:
   group: sso-ci-${{ github.ref }}
   cancel-in-progress: true
@@ -61,11 +64,16 @@ jobs:
           grep -q "Content-Security-Policy" infra/docker/nginx/nginx.lan.conf
           grep -q "location = /metrics" infra/docker/nginx/nginx.lan.conf
           grep -q "location = /actuator" infra/docker/nginx/nginx.lan.conf
-      - name: Validate Ops Shell Scripts
+      - name: Validate Ops, Silo & Vault Shell Scripts
         run: |
           bash -n infra/ops/backup-sso-and-qsystem.sh
-          bash -n infra/ops/restore-backup.sh
+          bash -n infra/ops/configure-production-smtp.sh
           bash -n infra/ops/health-watchdog.sh
-      - name: Ensure no private keys or env secrets committed
+          bash -n infra/ops/onboard-enterprise-silo.sh
+          bash -n infra/ops/restore-backup.sh
+          bash -n infra/silo/deprovision-silo.sh
+          bash -n infra/silo/provision-silo.sh
+          bash -n infra/docker/vault/raft-entrypoint.sh
+      - name: Ensure no private keys, keystores, or env secrets committed
         run: |
-          ! git ls-files | grep -E '\.(pem|key)$|infra/docker/\.env$'
+          ! git ls-files | grep -E '\.(pem|key|p12|pfx|jks)$|(^|/)\.env(\.deploy)?$|(^|/)\.vault-init\.json$|(^|/)unseal\.key$'

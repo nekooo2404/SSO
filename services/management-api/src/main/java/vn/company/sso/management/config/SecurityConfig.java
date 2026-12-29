@@ -141,6 +141,8 @@ public class SecurityConfig {
                 .addFilterAfter(new CsrfCookieFilter(), BasicAuthenticationFilter.class)
                 .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED))
                 .authorizeHttpRequests(auth -> auth
+                        // /actuator/prometheus stays internally reachable for Prometheus scrape & Phase 4 probes;
+                        // public exposure is blocked (HTTP 403) at Nginx & K8s Ingress edge.
                         .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/prometheus", "/oauth2/**", "/login/oauth2/**", "/api/v1/auth/tenants", "/api/v1/auth/discover", "/api/v1/public/**").permitAll()
                         .requestMatchers("/api/v1/admin/**", "/api/v1/auth/me", "/api/v1/auth/logout", "/api/v1/auth/security/**", "/api/v1/workspace/**").authenticated()
                         .anyRequest().denyAll()
@@ -212,13 +214,20 @@ public class SecurityConfig {
         return url.toString();
     }
 
-    private String resolveOrigin(HttpServletRequest request) {
+    private static final java.util.regex.Pattern SAFE_FORWARDED_HOST_PATTERN = java.util.regex.Pattern.compile(
+            "^(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*|\\[[0-9a-fA-F:]+\\])(?::[0-9]{1,5})?$"
+    );
+
+    String resolveOrigin(HttpServletRequest request) {
         String proto = request.getHeader("X-Forwarded-Proto");
         String host = request.getHeader("X-Forwarded-Host");
         if (proto != null && !proto.isBlank() && host != null && !host.isBlank()) {
-            String firstProto = proto.split(",")[0].trim();
+            String firstProto = proto.split(",")[0].trim().toLowerCase(java.util.Locale.ROOT);
             String firstHost = host.split(",")[0].trim();
-            return firstProto + "://" + firstHost;
+            if (("http".equals(firstProto) || "https".equals(firstProto))
+                    && SAFE_FORWARDED_HOST_PATTERN.matcher(firstHost).matches()) {
+                return firstProto + "://" + firstHost;
+            }
         }
         String scheme = request.getScheme();
         String serverName = request.getServerName();

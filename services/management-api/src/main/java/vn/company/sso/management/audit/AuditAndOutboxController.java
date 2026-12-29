@@ -209,8 +209,26 @@ public class AuditAndOutboxController {
             Authentication authentication
     ) {
         AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
-        List<AuditLogEntity> logs;
+        List<AuditLogEntity> logs = queryAuditLogs(principal, operationId, correlationId, tenantId);
+        if (logs.isEmpty()) {
+            return List.of();
+        }
+        int safeOffset = Math.max(0, offset);
+        int safeLimit = Math.min(Math.max(1, limit), 200);
+        return logs.stream()
+                .skip(safeOffset)
+                .limit(safeLimit)
+                .map(AuditLogResponse::from)
+                .toList();
+    }
 
+    private List<AuditLogEntity> queryAuditLogs(
+            AdminPrincipal principal,
+            String operationId,
+            String correlationId,
+            UUID tenantId
+    ) {
+        List<AuditLogEntity> logs;
         if (principal.isGlobal()) {
             if (StringUtils.hasText(operationId)) {
                 logs = auditLogRepository.findByOperationIdOrderByCreatedAtDesc(operationId.trim());
@@ -229,38 +247,32 @@ public class AuditAndOutboxController {
             if (tenantId != null) {
                 logs = logs.stream().filter(l -> tenantId.equals(l.getTenantId())).toList();
             }
-        } else {
-            if (tenantId != null) {
-                adminPrincipalResolver.assertCanAccessTenant(principal, tenantId, "AUDIT_LOG_LIST", null);
-            }
-            UUID scopedTenantId = principal.tenantId();
-            if (scopedTenantId == null) {
-                return List.of();
-            }
-            if (StringUtils.hasText(operationId)) {
-                logs = auditLogRepository.findByTenantIdAndOperationIdOrderByCreatedAtDesc(
-                        scopedTenantId, operationId.trim()
-                );
-            } else if (StringUtils.hasText(correlationId)) {
-                logs = auditLogRepository.findByTenantIdAndCorrelationIdOrderByCreatedAtDesc(
-                        scopedTenantId, correlationId.trim()
-                );
-            } else {
-                logs = auditLogRepository.findByTenantIdOrderByCreatedAtDesc(scopedTenantId);
-            }
-            if (StringUtils.hasText(correlationId) && StringUtils.hasText(operationId)) {
-                String corr = correlationId.trim();
-                logs = logs.stream().filter(l -> corr.equals(l.getCorrelationId())).toList();
-            }
+            return logs;
         }
 
-        int safeOffset = Math.max(0, offset);
-        int safeLimit = Math.min(Math.max(1, limit), 200);
-        return logs.stream()
-                .skip(safeOffset)
-                .limit(safeLimit)
-                .map(AuditLogResponse::from)
-                .toList();
+        if (tenantId != null) {
+            adminPrincipalResolver.assertCanAccessTenant(principal, tenantId, "AUDIT_LOG_LIST", null);
+        }
+        UUID scopedTenantId = principal.tenantId();
+        if (scopedTenantId == null) {
+            return List.of();
+        }
+        if (StringUtils.hasText(operationId)) {
+            logs = auditLogRepository.findByTenantIdAndOperationIdOrderByCreatedAtDesc(
+                    scopedTenantId, operationId.trim()
+            );
+        } else if (StringUtils.hasText(correlationId)) {
+            logs = auditLogRepository.findByTenantIdAndCorrelationIdOrderByCreatedAtDesc(
+                    scopedTenantId, correlationId.trim()
+            );
+        } else {
+            logs = auditLogRepository.findByTenantIdOrderByCreatedAtDesc(scopedTenantId);
+        }
+        if (StringUtils.hasText(correlationId) && StringUtils.hasText(operationId)) {
+            String corr = correlationId.trim();
+            logs = logs.stream().filter(l -> corr.equals(l.getCorrelationId())).toList();
+        }
+        return logs;
     }
 
     @GetMapping("/audit-logs/export")
@@ -276,26 +288,20 @@ public class AuditAndOutboxController {
             Authentication authentication
     ) {
         AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
-        List<AuditLogResponse> baseLogs = listAuditLogs(
-                operationId,
-                correlationId,
-                tenantId,
-                Math.min(Math.max(1, limit), 2000),
-                0,
-                authentication
-        );
-
-        Instant fromInstant = parseOptionalInstant(fromIso);
-        Instant toInstant = parseOptionalInstant(toIso);
+        Instant fromInstant = parseOptionalInstant(fromIso, "from");
+        Instant toInstant = parseOptionalInstant(toIso, "to");
         String normalizedAction = StringUtils.hasText(actionFilter) ? actionFilter.trim().toUpperCase(java.util.Locale.ROOT) : null;
+        int safeLimit = Math.min(Math.max(1, limit), 2000);
 
-        List<AuditLogResponse> filtered = baseLogs.stream()
+        List<AuditLogResponse> filtered = queryAuditLogs(principal, operationId, correlationId, tenantId).stream()
                 .filter(item -> normalizedAction == null
-                        || (item.action() != null && item.action().toUpperCase(java.util.Locale.ROOT).contains(normalizedAction)))
+                        || (item.getAction() != null && item.getAction().toUpperCase(java.util.Locale.ROOT).contains(normalizedAction)))
                 .filter(item -> fromInstant == null
-                        || (item.createdAt() != null && !item.createdAt().isBefore(fromInstant)))
+                        || (item.getCreatedAt() != null && !item.getCreatedAt().isBefore(fromInstant)))
                 .filter(item -> toInstant == null
-                        || (item.createdAt() != null && !item.createdAt().isAfter(toInstant)))
+                        || (item.getCreatedAt() != null && !item.getCreatedAt().isAfter(toInstant)))
+                .limit(safeLimit)
+                .map(AuditLogResponse::from)
                 .toList();
 
         boolean isJson = "json".equalsIgnoreCase(format);
@@ -349,14 +355,16 @@ public class AuditAndOutboxController {
                 .body(sb.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
     }
 
-    private static Instant parseOptionalInstant(String raw) {
+    private static Instant parseOptionalInstant(String raw, String fieldName) {
         if (!StringUtils.hasText(raw)) {
             return null;
         }
         try {
             return Instant.parse(raw.trim());
-        } catch (Exception ignored) {
-            return null;
+        } catch (Exception ex) {
+            throw new IllegalArgumentException(
+                    "Invalid ISO-8601 timestamp for query parameter '" + fieldName + "': " + raw.trim()
+            );
         }
     }
 

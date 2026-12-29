@@ -155,7 +155,19 @@ public class EntitlementAdminController {
     ) {
         AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
         TenantGovernanceOverview result = entitlementService.updateCommercialProfile(principal, tenantId, request);
-        siloDeploymentService.pushEntitlementsQuietly(tenantId, "qsystem", principal);
+        List<String> activeProducts = result.entitlements() == null
+                ? List.of()
+                : result.entitlements().stream()
+                        .filter(vn.company.sso.management.entitlement.EntitlementDtos.TenantProductEntitlementView::enabled)
+                        .map(vn.company.sso.management.entitlement.EntitlementDtos.TenantProductEntitlementView::productCode)
+                        .toList();
+        if (activeProducts.isEmpty()) {
+            siloDeploymentService.pushEntitlementsQuietly(tenantId, null, principal);
+        } else {
+            for (String productCode : activeProducts) {
+                siloDeploymentService.pushEntitlementsQuietly(tenantId, productCode, principal);
+            }
+        }
         return result;
     }
 

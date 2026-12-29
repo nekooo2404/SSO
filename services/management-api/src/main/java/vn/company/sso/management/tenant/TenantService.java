@@ -481,6 +481,38 @@ public class TenantService {
     private static final Pattern HEX_COLOR_PATTERN = Pattern.compile("^#[0-9a-fA-F]{6}$");
     private static final Set<String> VALID_MFA_POLICIES = Set.of("RISK_BASED", "REQUIRED_ALL", "OPTIONAL");
 
+    public static String normalizeLogoUrl(String rawLogoUrl) {
+        if (!StringUtils.hasText(rawLogoUrl)) {
+            return null;
+        }
+        String trimmed = rawLogoUrl.trim();
+        if (trimmed.length() > 512) {
+            throw new IllegalArgumentException("logoUrl must not exceed 512 characters");
+        }
+        String lower = trimmed.toLowerCase(java.util.Locale.ROOT);
+        if (lower.startsWith("javascript:") || lower.startsWith("data:")) {
+            throw new IllegalArgumentException("logoUrl contains a forbidden scheme");
+        }
+        if (!trimmed.startsWith("https://") && !trimmed.startsWith("/")) {
+            throw new IllegalArgumentException("logoUrl must use https:// or a relative / path");
+        }
+        if (trimmed.startsWith("//") || trimmed.contains("\\")) {
+            throw new IllegalArgumentException("logoUrl contains an unsafe path prefix");
+        }
+        return trimmed;
+    }
+
+    public static String normalizePrimaryColor(String rawColor) {
+        if (!StringUtils.hasText(rawColor)) {
+            return null;
+        }
+        String trimmed = rawColor.trim();
+        if (!HEX_COLOR_PATTERN.matcher(trimmed).matches()) {
+            throw new IllegalArgumentException("primaryColor must be a valid 6-digit hex color (e.g. #1d4ed8)");
+        }
+        return trimmed.toLowerCase(java.util.Locale.ROOT);
+    }
+
     public TenantEntity updateTenantBranding(AdminPrincipal actor, UUID tenantId, UpdateTenantBrandingCmd cmd) {
         Objects.requireNonNull(actor, "actor must not be null");
         Objects.requireNonNull(tenantId, "tenantId must not be null");
@@ -495,29 +527,8 @@ public class TenantService {
         TenantEntity tenant = tenantRepository.findById(tenantId)
                 .orElseThrow(() -> new NotFoundException("Tenant not found: " + tenantId));
 
-        String normalizedLogo = null;
-        if (StringUtils.hasText(cmd.logoUrl())) {
-            String trimmed = cmd.logoUrl().trim();
-            if (trimmed.length() > 512) {
-                throw new IllegalArgumentException("logoUrl must not exceed 512 characters");
-            }
-            if (!trimmed.startsWith("https://") && !trimmed.startsWith("/")) {
-                throw new IllegalArgumentException("logoUrl must use https:// or a relative / path");
-            }
-            if (trimmed.startsWith("//") || trimmed.contains("\\")) {
-                throw new IllegalArgumentException("logoUrl contains an unsafe path prefix");
-            }
-            normalizedLogo = trimmed;
-        }
-
-        String normalizedColor = null;
-        if (StringUtils.hasText(cmd.primaryColor())) {
-            String trimmed = cmd.primaryColor().trim();
-            if (!HEX_COLOR_PATTERN.matcher(trimmed).matches()) {
-                throw new IllegalArgumentException("primaryColor must be a valid 6-digit hex color (e.g. #1d4ed8)");
-            }
-            normalizedColor = trimmed.toLowerCase(java.util.Locale.ROOT);
-        }
+        String normalizedLogo = normalizeLogoUrl(cmd.logoUrl());
+        String normalizedColor = normalizePrimaryColor(cmd.primaryColor());
 
         String normalizedPolicy = tenant.getMfaPolicy();
         if (StringUtils.hasText(cmd.mfaPolicy())) {

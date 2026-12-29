@@ -72,6 +72,15 @@ function isSafeBrandLogo(url?: string | null): boolean {
   return (trimmed.startsWith("https://") || trimmed.startsWith("/")) && !trimmed.startsWith("//") && !trimmed.includes("\\");
 }
 
+function darkenHex(hex: string, factor = 0.84): string {
+  const clean = hex.trim().slice(1);
+  const clamp = (v: number) => Math.max(0, Math.min(255, Math.round(v * factor)));
+  const r = clamp(parseInt(clean.slice(0, 2), 16)).toString(16).padStart(2, "0");
+  const g = clamp(parseInt(clean.slice(2, 4), 16)).toString(16).padStart(2, "0");
+  const b = clamp(parseInt(clean.slice(4, 6), 16)).toString(16).padStart(2, "0");
+  return `#${r}${g}${b}`;
+}
+
 export function Template({
   kcContext,
   title,
@@ -122,8 +131,10 @@ export function Template({
       const accent = tenantBranding?.primaryColor;
       if (accent && hexContrastOnWhite(accent) >= 4.5 && theme === "light") {
         document.documentElement.style.setProperty("--accent-primary", accent);
+        document.documentElement.style.setProperty("--accent-primary-hover", darkenHex(accent));
       } else {
         document.documentElement.style.removeProperty("--accent-primary");
+        document.documentElement.style.removeProperty("--accent-primary-hover");
       }
     }
   }, [lang, theme, tenantBranding]);

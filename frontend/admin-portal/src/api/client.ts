@@ -86,7 +86,12 @@ function readXsrfTokenFromCookie(): string | null {
   for (const raw of cookies) {
     const trimmed = raw.trim();
     if (trimmed.startsWith("XSRF-TOKEN=")) {
-      return decodeURIComponent(trimmed.slice("XSRF-TOKEN=".length));
+      const rawValue = trimmed.slice("XSRF-TOKEN=".length);
+      try {
+        return decodeURIComponent(rawValue);
+      } catch {
+        return rawValue;
+      }
     }
   }
   return null;

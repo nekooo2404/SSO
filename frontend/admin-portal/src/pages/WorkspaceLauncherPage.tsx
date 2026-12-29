@@ -5,6 +5,7 @@ import type { NavKey } from "../App";
 import { QtsBrandMark } from "../components/QtsBrandMark";
 import { ModalDialog } from "../components/ModalDialog";
 import type { Locale } from "../i18n/messages";
+import { isSafeHttpUrl, isSafeLogoUrl } from "../utils/wcag";
 
 interface WorkspaceLauncherPageProps {
   locale: Locale;
@@ -56,11 +57,11 @@ export function WorkspaceLauncherPage({ locale, currentUser, onNavigate }: Works
           {/* QTS-First Co-branding Lockup: QTS logo is always anchored first */}
           <div className="flex shrink-0 items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] px-2.5 py-1.5">
             <QtsBrandMark size={30} />
-            {currentUser.logoUrl && (
+            {isSafeLogoUrl(currentUser.logoUrl) && (
               <>
                 <span className="text-xs font-medium text-[var(--text-muted)]" aria-hidden="true">×</span>
                 <img
-                  src={currentUser.logoUrl}
+                  src={currentUser.logoUrl!.trim()}
                   alt={currentUser.tenantDisplayName ?? "Enterprise logo"}
                   className="h-7 w-7 rounded-md object-contain bg-white p-0.5"
                 />
@@ -83,11 +84,11 @@ export function WorkspaceLauncherPage({ locale, currentUser, onNavigate }: Works
           </div>
         </div>
         <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-          {(onNavigate || currentUser.accountConsoleUrl) && (
+          {(onNavigate || isSafeHttpUrl(currentUser.accountConsoleUrl)) && (
             <a
-              href={currentUser.accountConsoleUrl ?? "#/security"}
+              href={isSafeHttpUrl(currentUser.accountConsoleUrl) ? currentUser.accountConsoleUrl!.trim() : "#/security"}
               target={onNavigate ? undefined : "_blank"}
-              rel={onNavigate ? undefined : "noreferrer"}
+              rel={onNavigate ? undefined : "noopener noreferrer"}
               data-testid="self-service-security-link"
               onClick={(e) => {
                 if (onNavigate) {
@@ -180,11 +181,11 @@ export function WorkspaceLauncherPage({ locale, currentUser, onNavigate }: Works
               </div>
 
               <div>
-                {app.launchUrl ? (
+                {isSafeHttpUrl(app.launchUrl) ? (
                   <a
-                    href={app.launchUrl}
+                    href={app.launchUrl!.trim()}
                     target="_blank"
-                    rel="noreferrer"
+                    rel="noopener noreferrer"
                     data-testid={`launch-app-${app.productCode}`}
                     className="wm-btn-primary min-h-[44px] w-full text-sm font-medium no-underline"
                   >

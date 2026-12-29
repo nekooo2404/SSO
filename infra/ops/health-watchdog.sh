@@ -3,7 +3,7 @@
 # Runs via cron every 5 minutes; deduplicates alerts using state transition tracking.
 set -euo pipefail
 
-STATE_FILE="${WATCHDOG_STATE_FILE:-/tmp/qts-watchdog.state}"
+STATE_FILE="${WATCHDOG_STATE_FILE:-${SSO_WATCHDOG_STATE:-/home/dev/.qts-watchdog.state}}"
 ENV_FILE="${SSO_ENV_FILE:-/home/dev/SSO/infra/docker/.env}"
 SSO_TRUST_URL="${WATCHDOG_SSO_TRUST_URL:-https://sso.qtsgroup.vn/api/v1/public/trust-status}"
 QSYSTEM_URL="${WATCHDOG_QSYSTEM_URL:-https://qsystem.is-local.org/login}"
@@ -41,8 +41,8 @@ if [ "$QS_CODE" != "200" ] && [ "$QS_CODE" != "302" ] && [ "$QS_CODE" != "307" ]
   ISSUES+=("QSystem endpoint returned HTTP ${QS_CODE}")
 fi
 
-# 3. Check unhealthy critical containers
-UNHEALTHY="$(docker ps --format '{{.Names}}:{{.Status}}' | grep -E '^(sso-|infra-(web|api|postgres))' | grep -iE 'unhealthy|restarting|exited' || true)"
+# 3. Check unhealthy/restarting/exited critical containers (including dedicated silo stacks)
+UNHEALTHY="$(docker ps -a --format '{{.Names}}:{{.Status}}' | grep -E '^(sso-|infra-(web|api|postgres)|qsystem-[a-z0-9-]+-)' | grep -iE 'unhealthy|restarting|exited' || true)"
 if [ -n "$UNHEALTHY" ]; then
   ISSUES+=("Unhealthy containers: ${UNHEALTHY}")
 fi

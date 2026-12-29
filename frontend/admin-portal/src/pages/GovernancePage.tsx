@@ -7,7 +7,8 @@ import type {
   MfaPolicy,
   ProductCatalogResponse,
   TenantGovernanceOverview,
-  TenantResponse
+  TenantResponse,
+  UpdateTenantBrandingRequest
 } from "../api/types";
 import { ModalDialog } from "../components/ModalDialog";
 import { QtsBrandMark } from "../components/QtsBrandMark";
@@ -52,6 +53,8 @@ export function GovernancePage({ locale, currentUser }: GovernancePageProps) {
   const [brandLogoUrl, setBrandLogoUrl] = useState("");
   const [brandPrimaryColor, setBrandPrimaryColor] = useState("#1d4ed8");
   const [brandMfaPolicy, setBrandMfaPolicy] = useState<MfaPolicy>("RISK_BASED");
+  const [brandMfaPolicyKnown, setBrandMfaPolicyKnown] = useState(false);
+  const [brandMfaPolicyDirty, setBrandMfaPolicyDirty] = useState(false);
 
   // Commercial & White-Label Branding modal (Global Admin)
   const [commModalOpen, setCommModalOpen] = useState(false);
@@ -107,14 +110,11 @@ export function GovernancePage({ locale, currentUser }: GovernancePageProps) {
 
       const activeTenants = tenantList.filter((t) => t.status === "ACTIVE");
       const targetId =
-        selectedTenantId ||
         currentUser?.tenantId ||
         activeTenants[0]?.id ||
         tenantList[0]?.id ||
         "";
-      if (targetId && targetId !== selectedTenantId) {
-        setSelectedTenantId(targetId);
-      }
+      setSelectedTenantId(targetId);
       if (targetId) {
         const [ov, reqs] = await Promise.all([
           apiClient.getTenantGovernance(targetId),
@@ -133,7 +133,7 @@ export function GovernancePage({ locale, currentUser }: GovernancePageProps) {
     } finally {
       setLoading(false);
     }
-  }, [currentUser?.tenantId, isGlobalAdmin, selectedTenantId]);
+  }, [currentUser?.tenantId, isGlobalAdmin]);
 
   const reloadOverview = useCallback(
     async (tenantId: string) => {
@@ -197,26 +197,24 @@ export function GovernancePage({ locale, currentUser }: GovernancePageProps) {
   }
 
   function toggleConfigModule(modCode: string, featureCodes: string[]) {
-    setCfgModules((prev) => {
-      const has = prev.includes(modCode);
-      if (has) {
-        setCfgFeatures((fPrev) => fPrev.filter((f) => !featureCodes.includes(f)));
-        return prev.filter((c) => c !== modCode);
-      }
+    const has = cfgModules.includes(modCode);
+    if (has) {
+      setCfgModules((prev) => prev.filter((c) => c !== modCode));
+      setCfgFeatures((fPrev) => fPrev.filter((f) => !featureCodes.includes(f)));
+    } else {
+      setCfgModules((prev) => (prev.includes(modCode) ? prev : [...prev, modCode]));
       setCfgFeatures((fPrev) => Array.from(new Set([...fPrev, ...featureCodes])));
-      return [...prev, modCode];
-    });
+    }
   }
 
   function toggleConfigFeature(modCode: string, featCode: string) {
-    setCfgFeatures((prev) => {
-      const has = prev.includes(featCode);
-      if (has) {
-        return prev.filter((f) => f !== featCode);
-      }
+    const has = cfgFeatures.includes(featCode);
+    if (has) {
+      setCfgFeatures((prev) => prev.filter((f) => f !== featCode));
+    } else {
+      setCfgFeatures((prev) => (prev.includes(featCode) ? prev : [...prev, featCode]));
       setCfgModules((mPrev) => (mPrev.includes(modCode) ? mPrev : [...mPrev, modCode]));
-      return [...prev, featCode];
-    });
+    }
   }
 
   async function handleSaveEntitlement(e: FormEvent) {
@@ -408,9 +406,13 @@ export function GovernancePage({ locale, currentUser }: GovernancePageProps) {
   function openBrandMfaModal() {
     const c = overview?.commercial;
     const matchedTenant = tenants.find((t) => t.id === selectedTenantId);
+    const knownPolicy =
+      (matchedTenant?.mfaPolicy as MfaPolicy | undefined) ?? c?.mfaPolicy;
     setBrandLogoUrl(matchedTenant?.logoUrl ?? c?.logoUrl ?? "");
     setBrandPrimaryColor(matchedTenant?.primaryColor ?? c?.primaryColor ?? "#1d4ed8");
-    setBrandMfaPolicy((matchedTenant?.mfaPolicy as MfaPolicy | undefined) ?? "RISK_BASED");
+    setBrandMfaPolicy(knownPolicy ?? "RISK_BASED");
+    setBrandMfaPolicyKnown(Boolean(knownPolicy));
+    setBrandMfaPolicyDirty(false);
     setBrandModalOpen(true);
   }
 
@@ -421,11 +423,14 @@ export function GovernancePage({ locale, currentUser }: GovernancePageProps) {
     setError(null);
     setNotice(null);
     try {
-      const updatedTenant = await apiClient.updateTenantBranding(selectedTenantId, {
+      const payload: UpdateTenantBrandingRequest = {
         logoUrl: brandLogoUrl.trim() || null,
-        primaryColor: brandPrimaryColor.trim() || null,
-        mfaPolicy: brandMfaPolicy
-      });
+        primaryColor: brandPrimaryColor.trim() || null
+      };
+      if (brandMfaPolicyKnown || brandMfaPolicyDirty) {
+        payload.mfaPolicy = brandMfaPolicy;
+      }
+      const updatedTenant = await apiClient.updateTenantBranding(selectedTenantId, payload);
       setTenants((prev) => prev.map((t) => (t.id === updatedTenant.id ? updatedTenant : t)));
       await reloadOverview(selectedTenantId);
       setBrandModalOpen(false);
@@ -1511,18 +1516,19 @@ export function GovernancePage({ locale, currentUser }: GovernancePageProps) {
                                 type="checkbox"
                                 checked={modChecked}
                                 onChange={() => {
-                                  setGrantModules((prev) => {
-                                    if (prev.includes(mod.code)) {
-                                      setGrantFeatures((fPrev) =>
-                                        fPrev.filter((f) => !allowedFeatCodes.includes(f))
-                                      );
-                                      return prev.filter((c) => c !== mod.code);
-                                    }
+                                  if (modChecked) {
+                                    setGrantModules((prev) => prev.filter((c) => c !== mod.code));
+                                    setGrantFeatures((fPrev) =>
+                                      fPrev.filter((f) => !allowedFeatCodes.includes(f))
+                                    );
+                                  } else {
+                                    setGrantModules((prev) =>
+                                      prev.includes(mod.code) ? prev : [...prev, mod.code]
+                                    );
                                     setGrantFeatures((fPrev) =>
                                       Array.from(new Set([...fPrev, ...allowedFeatCodes]))
                                     );
-                                    return [...prev, mod.code];
-                                  });
+                                  }
                                 }}
                                 className="h-4 w-4"
                               />
@@ -1538,15 +1544,17 @@ export function GovernancePage({ locale, currentUser }: GovernancePageProps) {
                                     type="checkbox"
                                     checked={grantFeatures.includes(feat.code)}
                                     onChange={() => {
-                                      setGrantFeatures((prev) => {
-                                        if (prev.includes(feat.code)) {
-                                          return prev.filter((f) => f !== feat.code);
-                                        }
+                                      const has = grantFeatures.includes(feat.code);
+                                      if (has) {
+                                        setGrantFeatures((prev) => prev.filter((f) => f !== feat.code));
+                                      } else {
+                                        setGrantFeatures((prev) =>
+                                          prev.includes(feat.code) ? prev : [...prev, feat.code]
+                                        );
                                         setGrantModules((mPrev) =>
                                           mPrev.includes(mod.code) ? mPrev : [...mPrev, mod.code]
                                         );
-                                        return [...prev, feat.code];
-                                      });
+                                      }
                                     }}
                                     className="h-3.5 w-3.5"
                                   />
@@ -1806,7 +1814,10 @@ export function GovernancePage({ locale, currentUser }: GovernancePageProps) {
                   id="brand-mfa-policy"
                   data-testid="brand-mfa-policy-select"
                   value={brandMfaPolicy}
-                  onChange={(e) => setBrandMfaPolicy(e.target.value as MfaPolicy)}
+                  onChange={(e) => {
+                    setBrandMfaPolicy(e.target.value as MfaPolicy);
+                    setBrandMfaPolicyDirty(true);
+                  }}
                   className="wm-select h-10 w-full px-3 text-sm"
                 >
                   <option value="RISK_BASED">

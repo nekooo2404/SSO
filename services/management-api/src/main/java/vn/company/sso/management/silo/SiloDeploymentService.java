@@ -134,7 +134,7 @@ public class SiloDeploymentService {
                 ? normalizeDomain(cmd.publicDomain())
                 : slug + ".qsystem.vn";
         String apiBaseUrl = StringUtils.hasText(cmd.apiBaseUrl())
-                ? stripTrailingSlash(cmd.apiBaseUrl().trim())
+                ? vn.company.sso.management.security.OutboundUrlValidator.validateBaseUrl(cmd.apiBaseUrl())
                 : "http://qsystem-" + slug + "-api:3001";
 
         // Resolve existing active QSystem OIDC app for this tenant if any
@@ -447,13 +447,18 @@ public class SiloDeploymentService {
             String adminEmail,
             String adminName
     ) {
-        return "./infra/silo/provision-silo.sh " + slug + " " + domain
-                + " --sso-app-id \"" + appId + "\""
-                + " --client-secret \"<OIDC_CLIENT_SECRET>\""
-                + " --hmac-secret \"" + hmacPlaceholder + "\""
-                + " --admin-email \"" + adminEmail + "\""
-                + " --admin-name \"" + adminName.replace("\"", "") + "\""
+        return "./infra/silo/provision-silo.sh " + shellQuote(slug) + " " + shellQuote(domain)
+                + " --sso-app-id " + shellQuote(appId)
+                + " --client-secret '<OIDC_CLIENT_SECRET>'"
+                + " --hmac-secret " + shellQuote(hmacPlaceholder)
+                + " --admin-email " + shellQuote(adminEmail)
+                + " --admin-name " + shellQuote(adminName)
                 + " --register-caddy";
+    }
+
+    static String shellQuote(String value) {
+        String safe = value == null ? "" : value.replace("\r", "").replace("\n", "");
+        return "'" + safe.replace("'", "'\\''") + "'";
     }
 
     private static String normalizeDomain(String raw) {

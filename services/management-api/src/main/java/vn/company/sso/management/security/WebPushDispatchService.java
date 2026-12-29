@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import nl.martijndwars.webpush.Notification;
 import nl.martijndwars.webpush.PushService;
 import org.apache.http.HttpResponse;
+import org.apache.http.util.EntityUtils;
 import org.bouncycastle.jce.provider.BouncyCastleProvider;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -181,27 +182,47 @@ public class WebPushDispatchService {
                         sub.getAuthSecret(),
                         payloadJson
                 );
-                HttpResponse response = pushService.send(notification);
-                int status = response.getStatusLine().getStatusCode();
-                lastStatus = status;
-                if (status >= 200 && status < 300) {
-                    delivered++;
-                    sub.setLastUsedAt(now);
-                    subscriptionRepository.save(sub);
-                } else if (status == 404 || status == 410) {
-                    pruned++;
-                    subscriptionRepository.delete(sub);
-                } else {
-                    lastError = "HTTP_" + status;
-                    log.warn("Web Push endpoint returned HTTP {} for subject={}", status, subject);
+                HttpResponse response = null;
+                try {
+                    response = pushService.send(notification);
+                    int status = response.getStatusLine().getStatusCode();
+                    lastStatus = status;
+                    if (status >= 200 && status < 300) {
+                        delivered++;
+                        sub.setLastUsedAt(now);
+                        subscriptionRepository.save(sub);
+                    } else if (status == 404 || status == 410) {
+                        pruned++;
+                        subscriptionRepository.delete(sub);
+                    } else {
+                        lastError = "HTTP_" + status;
+                        log.warn("Web Push endpoint returned HTTP {} for subject={}", status, subject);
+                    }
+                } finally {
+                    if (response != null) {
+                        EntityUtils.consumeQuietly(response.getEntity());
+                    }
                 }
             } catch (Exception ex) {
-                lastError = ex.getClass().getSimpleName() + ": " + ex.getMessage();
-                log.warn("Web Push dispatch failed for subject={}: {}", subject, ex.getMessage());
+                lastError = sanitizeError(ex);
+                log.warn("Web Push dispatch failed for subject={}: {}", subject, lastError);
             }
         }
 
         return new PushDispatchSummary(subs.size(), delivered, pruned, true, lastStatus, lastError);
+    }
+
+    static String sanitizeError(Exception ex) {
+        String type = ex.getClass().getSimpleName();
+        String msg = ex.getMessage();
+        if (!StringUtils.hasText(msg)) {
+            return type;
+        }
+        String cleaned = msg.replaceAll("[\\r\\n\\t\\p{Cntrl}]+", " ").trim();
+        if (cleaned.length() > 120) {
+            cleaned = cleaned.substring(0, 120) + "...";
+        }
+        return type + ": " + cleaned;
     }
 
     private PushService resolvePushService() throws Exception {

@@ -176,7 +176,7 @@ services:
       SSO_APP_ID: ${SSO_APP_ID}
       SSO_TENANT_SLUG: ${TENANT_SLUG}
       SSO_QSYSTEM_QUEUE: sso.app.qsystem.${TENANT_SLUG}.events
-      SSO_RABBITMQ_URL: ${SSO_RABBITMQ_URL:-amqp://sso_broker:dev_rmq_change_me@sso-rabbitmq:5672}
+      SSO_RABBITMQ_URL: ${SSO_RABBITMQ_URL:?SSO_RABBITMQ_URL must be set}
       SSO_JIT_PROVISIONING: 'false'
       SSO_ENFORCED: 'true'
       BREAK_GLASS_EMAILS: ${BREAK_GLASS_EMAILS:-superadmin@qtsgroup.vn}

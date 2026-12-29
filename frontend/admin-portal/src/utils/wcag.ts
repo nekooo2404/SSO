@@ -21,3 +21,17 @@ export function isSafeLogoUrl(url: string | null | undefined): boolean {
   if (trimmed.startsWith("//") || trimmed.includes("\\")) return false;
   return trimmed.startsWith("https://") || trimmed.startsWith("/");
 }
+
+export function isSafeHttpUrl(url: string | null | undefined): boolean {
+  if (!url) return false;
+  const trimmed = url.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith("//") || trimmed.includes("\\")) return false;
+  if (trimmed.startsWith("/")) return true;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "https:" || parsed.protocol === "http:";
+  } catch {
+    return false;
+  }
+}

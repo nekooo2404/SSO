@@ -20,16 +20,32 @@ while [ "$i" -lt 45 ]; do
        printf '%s' "$STATUS_JSON" | grep -q '"sealed": true'; then
       if [ -r "$UNSEAL_FILE" ]; then
         echo "[vault-raft] Sealed Raft storage detected; applying local auto-unseal key..."
+        UNSEAL_APPLIED=0
         while IFS= read -r key || [ -n "$key" ]; do
           key="$(printf '%s' "$key" | tr -d '\r\n ')"
           if [ -n "$key" ]; then
-            vault operator unseal "$key" >/dev/null 2>&1 || true
+            UNSEAL_APPLIED=1
+            if ! vault operator unseal "$key" >/dev/null; then
+              echo "[vault-raft] ERROR: vault operator unseal failed." >&2
+              kill -TERM "$VAULT_PID" 2>/dev/null || true
+              wait "$VAULT_PID" 2>/dev/null || true
+              exit 1
+            fi
           fi
         done < "$UNSEAL_FILE"
+        if [ "$UNSEAL_APPLIED" -eq 0 ]; then
+          echo "[vault-raft] ERROR: No unseal key found in $UNSEAL_FILE." >&2
+          kill -TERM "$VAULT_PID" 2>/dev/null || true
+          wait "$VAULT_PID" 2>/dev/null || true
+          exit 1
+        fi
         if vault status >/dev/null 2>&1; then
           echo "[vault-raft] Auto-unseal succeeded."
         else
-          echo "[vault-raft] Auto-unseal did not reach unsealed state." >&2
+          echo "[vault-raft] ERROR: Auto-unseal did not reach unsealed state." >&2
+          kill -TERM "$VAULT_PID" 2>/dev/null || true
+          wait "$VAULT_PID" 2>/dev/null || true
+          exit 1
         fi
       else
         echo "[vault-raft] Sealed and no readable unseal key at $UNSEAL_FILE; waiting for manual unseal."

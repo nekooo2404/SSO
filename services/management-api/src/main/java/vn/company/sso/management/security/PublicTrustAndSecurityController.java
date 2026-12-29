@@ -430,8 +430,13 @@ public class PublicTrustAndSecurityController {
         final String safeUa = (rawUa != null && rawUa.length() > 500) ? rawUa.substring(0, 500) : rawUa;
         WebPushSubscriptionEntity entity = webPushSubscriptionRepository.findByEndpoint(endpoint)
                 .map(existing -> {
-                    existing.setUserIssuer(session.issuer());
-                    existing.setUserSubject(session.subject());
+                    boolean sameOwner = session.issuer().equals(existing.getUserIssuer())
+                            && session.subject().equals(existing.getUserSubject());
+                    if (!sameOwner) {
+                        throw new vn.company.sso.management.exception.ConflictException(
+                                "Push endpoint is already registered to another user"
+                        );
+                    }
                     existing.setTenantId(session.tenantId());
                     existing.setP256dh(body.p256dh().trim());
                     existing.setAuthSecret(body.auth().trim());

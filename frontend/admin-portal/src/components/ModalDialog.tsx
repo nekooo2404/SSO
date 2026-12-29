@@ -62,16 +62,6 @@ export function ModalDialog({
           el.setAttribute("open", "");
         }
       }
-    } else if (el.open) {
-      try {
-        if (typeof el.close === "function") {
-          el.close();
-        } else {
-          el.removeAttribute("open");
-        }
-      } catch {
-        el.removeAttribute("open");
-      }
     }
   }, [open]);
 

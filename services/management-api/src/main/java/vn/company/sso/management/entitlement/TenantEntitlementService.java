@@ -65,6 +65,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
 
 @Service
 public class TenantEntitlementService {
@@ -87,6 +88,7 @@ public class TenantEntitlementService {
     private final AuditService auditService;
     private final ObjectMapper objectMapper;
     private final TransactionTemplate transactionTemplate;
+    private final AtomicLong lastSnapshotVersion = new AtomicLong(0L);
 
     public TenantEntitlementService(
             ProductCatalogRepository productCatalogRepository,
@@ -819,8 +821,8 @@ public class TenantEntitlementService {
                     .toList();
             tenant.setAllowedEmailDomains(normalizedDomains.isEmpty() ? null : writeJson(normalizedDomains));
         }
-        tenant.setLogoUrl(StringUtils.hasText(req.logoUrl()) ? req.logoUrl().trim() : null);
-        tenant.setPrimaryColor(StringUtils.hasText(req.primaryColor()) ? req.primaryColor().trim() : null);
+        tenant.setLogoUrl(vn.company.sso.management.tenant.TenantService.normalizeLogoUrl(req.logoUrl()));
+        tenant.setPrimaryColor(vn.company.sso.management.tenant.TenantService.normalizePrimaryColor(req.primaryColor()));
         tenant.setUpdatedAt(Instant.now());
         tenant = tenantRepository.saveAndFlush(tenant);
 
@@ -1259,7 +1261,8 @@ public class TenantEntitlementService {
         SiloEntitlementSnapshotResponse snapshot = buildSiloSnapshot(tenant, productCode);
         Map<String, Object> payload = objectMapper.convertValue(snapshot, new TypeReference<>() {});
         payload.put("eventType", eventType);
-        long version = Instant.now().toEpochMilli();
+        long nowMs = Instant.now().toEpochMilli();
+        long version = lastSnapshotVersion.updateAndGet(prev -> Math.max(nowMs, prev + 1L));
         outboxService.enqueueEvent(
                 tenant.getId(),
                 tenant.getSlug(),

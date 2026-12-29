@@ -143,51 +143,62 @@ public class IdentityLifecycle {
                     ));
         }
 
-        IdentityRecordEntity saved = Objects.requireNonNull(transactionTemplate.execute(tx -> {
-            Instant now = Instant.now();
-            IdentityRecordEntity created = new IdentityRecordEntity(
-                    UUID.randomUUID(),
-                    tenant.getId(),
-                    employeeCode,
-                    tenant.getIssuerUrl(),
-                    subject,
-                    email,
-                    fullName,
-                    cmd.identitySource(),
-                    1L,
-                    IdentityStatus.ACTIVE,
-                    false,
-                    now,
-                    now
-            );
-            created = identityRecordRepository.saveAndFlush(created);
+        IdentityRecordEntity saved;
+        try {
+            saved = Objects.requireNonNull(transactionTemplate.execute(tx -> {
+                Instant now = Instant.now();
+                IdentityRecordEntity created = new IdentityRecordEntity(
+                        UUID.randomUUID(),
+                        tenant.getId(),
+                        employeeCode,
+                        tenant.getIssuerUrl(),
+                        subject,
+                        email,
+                        fullName,
+                        cmd.identitySource(),
+                        1L,
+                        IdentityStatus.ACTIVE,
+                        false,
+                        now,
+                        now
+                );
+                created = identityRecordRepository.saveAndFlush(created);
 
-            Map<String, Object> payload = new LinkedHashMap<>();
-            payload.put("identityId", created.getId().toString());
-            payload.put("tenantId", tenant.getId().toString());
-            payload.put("tenantSlug", tenant.getSlug());
-            payload.put("employeeCode", created.getEmployeeCode());
-            payload.put("issuer", created.getIssuer());
-            payload.put("subject", created.getSubject());
-            payload.put("email", created.getEmail());
-            payload.put("fullName", created.getFullName());
-            payload.put("identitySource", created.getIdentitySource().name());
-            if (cmd.companyOwner()) {
-                payload.put("companyOwner", true);
+                Map<String, Object> payload = new LinkedHashMap<>();
+                payload.put("identityId", created.getId().toString());
+                payload.put("tenantId", tenant.getId().toString());
+                payload.put("tenantSlug", tenant.getSlug());
+                payload.put("employeeCode", created.getEmployeeCode());
+                payload.put("issuer", created.getIssuer());
+                payload.put("subject", created.getSubject());
+                payload.put("email", created.getEmail());
+                payload.put("fullName", created.getFullName());
+                payload.put("identitySource", created.getIdentitySource().name());
+                if (cmd.companyOwner()) {
+                    payload.put("companyOwner", true);
+                }
+                payload.put("reason", cmd.outboxReason());
+
+                outboxService.enqueueEvent(
+                        tenant.getId(),
+                        tenant.getSlug(),
+                        created.getIssuer(),
+                        created.getSubject(),
+                        "USER_CREATED",
+                        1L,
+                        payload
+                );
+                return created;
+            }));
+        } catch (RuntimeException ex) {
+            try {
+                keycloakAdminGateway.deleteUser(tenant.getSlug(), subject);
+            } catch (RuntimeException cleanupEx) {
+                log.error("Failed compensating Keycloak deleteUser for orphaned user tenant={} sub={}: {}",
+                        tenant.getSlug(), subject, cleanupEx.getMessage());
             }
-            payload.put("reason", cmd.outboxReason());
-
-            outboxService.enqueueEvent(
-                    tenant.getId(),
-                    tenant.getSlug(),
-                    created.getIssuer(),
-                    created.getSubject(),
-                    "USER_CREATED",
-                    1L,
-                    payload
-            );
-            return created;
-        }));
+            throw ex;
+        }
 
         recordAudit(correlationId, cmd.actor(), tenant.getId(), cmd.auditAction(), saved.getId().toString(), "SUCCESS",
                 Map.of("employeeCode", employeeCode, "email", email, "subject", subject,
@@ -252,7 +263,7 @@ public class IdentityLifecycle {
             }
             managed.setEmail(updatedEmail);
             managed.setFullName(updatedFullName);
-            managed.setSourceVersion(Math.max(managed.getSourceVersion() + 1L, Instant.now().toEpochMilli()));
+            managed.setSourceVersion(managed.getSourceVersion() + 1L);
             managed.setUpdatedAt(Instant.now());
             managed = identityRecordRepository.saveAndFlush(managed);
 

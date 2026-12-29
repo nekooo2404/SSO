@@ -29,6 +29,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -119,6 +120,7 @@ class PrometheusMetricsTest {
             assertThat(hrmBulkThrottleGuard.tryAcquire(tenantKey, limit).allowed()).isTrue();
             assertThat(hrmBulkThrottleGuard.tryAcquire(tenantKey, 1).allowed()).isFalse();
 
+            // Internal Prometheus scrape remains reachable (public edge blocked by Nginx/Ingress)
             MvcResult result = mockMvc.perform(get("/actuator/prometheus"))
                     .andExpect(status().isOk())
                     .andReturn();

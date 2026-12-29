@@ -113,6 +113,19 @@ function readNavFromHash(): NavKey {
   return (VALID_NAV_KEYS as readonly string[]).includes(raw) ? (raw as NavKey) : "dashboard";
 }
 
+function resolveNavForUser(raw: NavKey, user: AdminMeResponse | null): NavKey {
+  if (!user) {
+    return raw;
+  }
+  if (user.persona === "EMPLOYEE" || user.persona === "APP_ADMIN") {
+    return raw === "security" ? "security" : "launcher";
+  }
+  if (!user.global && (raw === "tenants" || raw === "apps" || raw === "audit")) {
+    return "governance";
+  }
+  return raw;
+}
+
 class PageErrorBoundary extends Component<
   { resetKey: string; locale: Locale; children: ReactNode },
   { hasError: boolean; message: string }
@@ -209,7 +222,7 @@ export function App() {
     }
     const onHashChange = () => {
       setPublicTrustView(isPublicTrustLocation());
-      setActiveNav(readNavFromHash());
+      setActiveNav(resolveNavForUser(readNavFromHash(), currentUser));
     };
     window.addEventListener("hashchange", onHashChange);
     window.addEventListener("popstate", onHashChange);
@@ -217,7 +230,7 @@ export function App() {
       window.removeEventListener("hashchange", onHashChange);
       window.removeEventListener("popstate", onHashChange);
     };
-  }, []);
+  }, [currentUser]);
 
   const selectNav = useCallback((key: NavKey) => {
     setActiveNav(key);
@@ -252,13 +265,7 @@ export function App() {
             setCompanyId(authenticatedRealm);
             setWasRemembered(true);
           }
-          if (me.persona === "EMPLOYEE" || me.persona === "APP_ADMIN") {
-            if (activeNav !== "security") {
-              setActiveNav("launcher");
-            }
-          } else if (!me.global && (activeNav === "tenants" || activeNav === "apps" || activeNav === "audit")) {
-            setActiveNav("governance");
-          }
+          setActiveNav(resolveNavForUser(readNavFromHash(), me));
         }
       })
       .catch((err) => {

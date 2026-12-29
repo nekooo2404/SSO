@@ -620,6 +620,7 @@ export interface CommercialProfileSummary {
   allowedEmailDomains: string[];
   logoUrl: string | null;
   primaryColor: string | null;
+  mfaPolicy?: MfaPolicy;
 }
 
 export interface UpdateCommercialProfileRequest {

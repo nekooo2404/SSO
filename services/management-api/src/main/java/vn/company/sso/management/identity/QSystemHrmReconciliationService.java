@@ -891,24 +891,7 @@ public class QSystemHrmReconciliationService {
     }
 
     private static String validateBaseUrl(String rawUrl) {
-        if (!StringUtils.hasText(rawUrl)) {
-            throw new IllegalArgumentException("baseUrl must not be blank");
-        }
-        String trimmed = stripTrailingSlash(rawUrl.trim());
-        URI uri;
-        try {
-            uri = URI.create(trimmed);
-        } catch (IllegalArgumentException ex) {
-            throw new IllegalArgumentException("Invalid baseUrl: " + rawUrl);
-        }
-        String scheme = uri.getScheme();
-        if (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) {
-            throw new IllegalArgumentException("baseUrl must use http:// or https://");
-        }
-        if (!StringUtils.hasText(uri.getHost())) {
-            throw new IllegalArgumentException("baseUrl must include a valid host");
-        }
-        return trimmed;
+        return vn.company.sso.management.security.OutboundUrlValidator.validateBaseUrl(rawUrl);
     }
 
     private static String stripTrailingSlash(String value) {

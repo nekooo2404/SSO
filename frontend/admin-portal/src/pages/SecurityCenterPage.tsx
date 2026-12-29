@@ -9,6 +9,13 @@ import {
 } from "../components/Icons";
 import { ModalDialog } from "../components/ModalDialog";
 import type { Locale } from "../i18n/messages";
+import { isSafeHttpUrl } from "../utils/wcag";
+
+function formatDateSafe(value: string | null | undefined, localeTag: string): string {
+  if (!value) return "—";
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? "—" : d.toLocaleString(localeTag);
+}
 
 interface SecurityCenterPageProps {
   locale: Locale;
@@ -200,12 +207,18 @@ export function SecurityCenterPage({ locale }: SecurityCenterPageProps) {
             ? `Đã gửi hướng dẫn thiết lập ${method === "PASSKEY" ? "Passkey (FaceID/Vân tay)" : "mã OTP"} vào email của bạn. Bạn cũng có thể mở trực tiếp trang cấu hình.`
             : `Setup link for ${method} was sent to your email. You can also open the setup page directly.`
         );
-      } else if (res.redirectUrl) {
-        window.open(res.redirectUrl, "_blank", "noopener,noreferrer");
+      } else if (isSafeHttpUrl(res.redirectUrl)) {
+        window.open(res.redirectUrl.trim(), "_blank", "noopener,noreferrer");
         setNotice(
           isVi
             ? "Đã mở trang thiết lập xác thực bảo mật QTS trong tab mới."
             : "Opened QTS security enrollment in a new tab."
+        );
+      } else if (res.redirectUrl) {
+        setError(
+          isVi
+            ? "Đường dẫn thiết lập xác thực không hợp lệ."
+            : "Invalid security enrollment redirect URL."
         );
       }
     } catch (err) {
@@ -375,14 +388,16 @@ export function SecurityCenterPage({ locale }: SecurityCenterPageProps) {
                 >
                   {isVi ? "Thiết lập Passkey" : "Enroll Passkey"}
                 </button>
-                <a
-                  href={data.enrollPasskeyUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="wm-btn-secondary min-h-[42px] px-3 text-xs no-underline"
-                >
-                  {isVi ? "Mở trực tiếp" : "Open directly"}
-                </a>
+                {isSafeHttpUrl(data.enrollPasskeyUrl) && (
+                  <a
+                    href={data.enrollPasskeyUrl.trim()}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="wm-btn-secondary min-h-[42px] px-3 text-xs no-underline"
+                  >
+                    {isVi ? "Mở trực tiếp" : "Open directly"}
+                  </a>
+                )}
               </div>
             </article>
 
@@ -418,14 +433,16 @@ export function SecurityCenterPage({ locale }: SecurityCenterPageProps) {
                 >
                   {isVi ? "Thiết lập mã OTP" : "Enroll OTP"}
                 </button>
-                <a
-                  href={data.enrollTotpUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="wm-btn-secondary min-h-[42px] px-3 text-xs no-underline"
-                >
-                  {isVi ? "Mở trực tiếp" : "Open directly"}
-                </a>
+                {isSafeHttpUrl(data.enrollTotpUrl) && (
+                  <a
+                    href={data.enrollTotpUrl.trim()}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="wm-btn-secondary min-h-[42px] px-3 text-xs no-underline"
+                  >
+                    {isVi ? "Mở trực tiếp" : "Open directly"}
+                  </a>
+                )}
               </div>
             </article>
           </div>
@@ -439,18 +456,20 @@ export function SecurityCenterPage({ locale }: SecurityCenterPageProps) {
                 </h2>
                 <span
                   className={
-                    pushPermission === "granted" || pushSubscribedCount > 0
-                      ? "wm-pill wm-pill-green"
-                      : "wm-pill wm-pill-neutral"
+                    pushSubscribedCount > 0 ? "wm-pill wm-pill-green" : "wm-pill wm-pill-neutral"
                   }
                 >
-                  {pushPermission === "granted" || pushSubscribedCount > 0
+                  {pushSubscribedCount > 0
                     ? isVi
-                      ? `Đang bật (${Math.max(1, pushSubscribedCount)} thiết bị)`
-                      : `Active (${Math.max(1, pushSubscribedCount)} device)`
-                    : isVi
-                      ? "Chưa bật"
-                      : "Off"}
+                      ? `Đang bật (${pushSubscribedCount} thiết bị)`
+                      : `Active (${pushSubscribedCount} device${pushSubscribedCount === 1 ? "" : "s"})`
+                    : pushPermission === "granted"
+                      ? isVi
+                        ? "Đã cấp quyền (0 thiết bị đăng ký)"
+                        : "Permitted (0 devices registered)"
+                      : isVi
+                        ? "Chưa bật"
+                        : "Off"}
                 </span>
               </div>
               <p className="m-0 text-xs text-[var(--text-secondary)]">
@@ -544,9 +563,7 @@ export function SecurityCenterPage({ locale }: SecurityCenterPageProps) {
                       </div>
                       <div className="text-xs text-[var(--text-secondary)] tabular-nums">
                         {isVi ? "Hoạt động gần nhất: " : "Last active: "}
-                        {sess.lastAccessAt
-                          ? new Date(sess.lastAccessAt).toLocaleString(isVi ? "vi-VN" : "en-US")
-                          : "—"}
+                        {formatDateSafe(sess.lastAccessAt, isVi ? "vi-VN" : "en-US")}
                       </div>
                     </div>
                     <button

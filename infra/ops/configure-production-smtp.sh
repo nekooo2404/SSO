@@ -57,7 +57,7 @@ SMTP_FROM_DISPLAY_NAME="${SMTP_FROM_DISPLAY_NAME:-QTS Identity Security}"
 
 echo "=== Verifying TCP reachability to ${SMTP_HOST}:${SMTP_PORT} ==="
 if [ "$DRY_RUN" -eq 0 ]; then
-  timeout 5 bash -c "cat < /dev/null > /dev/tcp/${SMTP_HOST}/${SMTP_PORT}" || {
+  timeout 5 bash -c 'exec 3<>"/dev/tcp/$1/$2"' _ "$SMTP_HOST" "$SMTP_PORT" || {
     echo "ERROR: Cannot reach ${SMTP_HOST}:${SMTP_PORT} from host." >&2
     exit 1
   }
@@ -69,9 +69,16 @@ if [ "$DRY_RUN" -eq 1 ]; then
   exit 0
 fi
 
-docker exec sso-keycloak sh -c '/opt/keycloak/bin/kcadm.sh config credentials \
+KCADM_CFG="/tmp/kcadm-smtp-$$.config"
+cleanup_kcadm() {
+  docker exec sso-keycloak rm -f "$KCADM_CFG" >/dev/null 2>&1 || true
+}
+trap cleanup_kcadm EXIT
+
+docker exec sso-keycloak sh -c "/opt/keycloak/bin/kcadm.sh config credentials \
+  --config '${KCADM_CFG}' \
   --server http://localhost:8080 --realm master \
-  --user "$KC_BOOTSTRAP_ADMIN_USERNAME" --password "$KC_BOOTSTRAP_ADMIN_PASSWORD"' >/dev/null
+  --user \"\$KC_BOOTSTRAP_ADMIN_USERNAME\" --password \"\$KC_BOOTSTRAP_ADMIN_PASSWORD\"" >/dev/null
 
 REALMS=("platform")
 while IFS= read -r slug; do
@@ -80,16 +87,24 @@ done < <(docker exec sso-postgres sh -c 'psql -U "${POSTGRES_USER:-postgres}" -d
 
 for realm in "${REALMS[@]}"; do
   echo "Configuring production SMTP on Keycloak realm '${realm}'..."
-  docker exec sso-keycloak /opt/keycloak/bin/kcadm.sh update "realms/${realm}" \
-    -s "smtpServer.host=${SMTP_HOST}" \
-    -s "smtpServer.port=${SMTP_PORT}" \
-    -s "smtpServer.from=${SMTP_FROM}" \
-    -s "smtpServer.fromDisplayName=${SMTP_FROM_DISPLAY_NAME}" \
-    -s "smtpServer.starttls=${SMTP_STARTTLS}" \
-    -s "smtpServer.ssl=${SMTP_SSL}" \
-    -s "smtpServer.auth=${SMTP_AUTH}" \
-    ${SMTP_USER:+-s "smtpServer.user=${SMTP_USER}"} \
-    ${SMTP_PASSWORD:+-s "smtpServer.password=${SMTP_PASSWORD}"} >/dev/null
+  kcadm_args=(
+    update "realms/${realm}"
+    --config "$KCADM_CFG"
+    -s "smtpServer.host=${SMTP_HOST}"
+    -s "smtpServer.port=${SMTP_PORT}"
+    -s "smtpServer.from=${SMTP_FROM}"
+    -s "smtpServer.fromDisplayName=${SMTP_FROM_DISPLAY_NAME}"
+    -s "smtpServer.starttls=${SMTP_STARTTLS}"
+    -s "smtpServer.ssl=${SMTP_SSL}"
+    -s "smtpServer.auth=${SMTP_AUTH}"
+  )
+  if [ -n "${SMTP_USER:-}" ]; then
+    kcadm_args+=(-s "smtpServer.user=${SMTP_USER}")
+  fi
+  if [ -n "${SMTP_PASSWORD:-}" ]; then
+    kcadm_args+=(-s "smtpServer.password=${SMTP_PASSWORD}")
+  fi
+  docker exec sso-keycloak /opt/keycloak/bin/kcadm.sh "${kcadm_args[@]}" >/dev/null
   echo "  -> Realm '${realm}' updated."
 done
 

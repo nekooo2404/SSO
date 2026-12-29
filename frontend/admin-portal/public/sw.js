@@ -1,6 +1,6 @@
 // QTS Identity PWA Service Worker — safe network-first shell + branded offline fallback + Web Push
-const CACHE_NAME = "qts-sso-shell-v1";
-const OFFLINE_ASSETS = ["/offline.html", "/qts-logo.png", "/manifest.webmanifest"];
+const CACHE_NAME = "qts-sso-shell-v2";
+const OFFLINE_ASSETS = ["/offline.html", "/offline.js", "/qts-logo.png", "/manifest.webmanifest"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -73,7 +73,25 @@ self.addEventListener("push", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const targetUrl = (event.notification.data && event.notification.data.url) || "/";
+  const rawUrl = (event.notification.data && event.notification.data.url) || "/";
+  let targetUrl = "/";
+  try {
+    if (
+      typeof rawUrl === "string" &&
+      rawUrl.startsWith("/") &&
+      !rawUrl.startsWith("//") &&
+      !rawUrl.includes("\\")
+    ) {
+      targetUrl = rawUrl;
+    } else if (typeof rawUrl === "string") {
+      const parsed = new URL(rawUrl, self.location.origin);
+      if (parsed.origin === self.location.origin) {
+        targetUrl = parsed.href;
+      }
+    }
+  } catch {
+    targetUrl = "/";
+  }
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clientList) => {
       for (const client of clientList) {

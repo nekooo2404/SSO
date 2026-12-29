@@ -11,7 +11,7 @@ ENV_FILE="${SSO_ENV_FILE:-/home/dev/SSO/infra/docker/.env}"
 if [ -f "$ENV_FILE" ]; then
   set -a
   # shellcheck disable=SC1090
-  source "$ENV_FILE" || true
+  source "$ENV_FILE"
   set +a
 fi
 
@@ -64,25 +64,30 @@ if docker ps --format '{{.Names}}' | grep -qx 'sso-postgres'; then
   docker exec sso-postgres sh -c 'pg_dumpall -U "${POSTGRES_USER:-postgres}"' > "$WORKDIR/sso-postgres.sql"
 fi
 
-# 2. QSystem PostgreSQL dump (if running on same host)
-QSYSTEM_PG="$(docker ps --format '{{.Names}}' | grep -E 'infra-postgres|qsystem-postgres' | head -n 1 || true)"
+# 2. QSystem PostgreSQL dump(s) — shared DB + all dedicated Silo DB containers
+QSYSTEM_PG="$(docker ps --format '{{.Names}}' | grep -E '^(infra-postgres|qsystem-postgres)' | head -n 1 || true)"
 if [ -n "$QSYSTEM_PG" ]; then
   echo "[backup] Dumping ${QSYSTEM_PG}..."
   docker exec "$QSYSTEM_PG" sh -c 'pg_dumpall -U "${POSTGRES_USER:-postgres}"' > "$WORKDIR/qsystem-postgres.sql"
 fi
 
-# 3. Vault Raft snapshot (or encrypted raft data backup)
+while IFS= read -r silo_pg; do
+  [ -z "$silo_pg" ] && continue
+  echo "[backup] Dumping dedicated silo Postgres ${silo_pg}..."
+  docker exec "$silo_pg" sh -c 'pg_dumpall -U "${POSTGRES_USER:-qsystem}"' > "$WORKDIR/${silo_pg}.sql"
+done < <(docker ps --format '{{.Names}}' | grep -E '^qsystem-[a-z0-9-]+-postgres' || true)
+
+# 3. Vault Raft snapshot (fail loudly on error; warn explicitly when falling back to tar)
 if docker ps --format '{{.Names}}' | grep -qx 'sso-vault'; then
   echo "[backup] Capturing sso-vault Raft state..."
   if [ -n "${VAULT_BACKUP_TOKEN:-}" ]; then
     docker exec -e "VAULT_TOKEN=${VAULT_BACKUP_TOKEN}" sso-vault \
-      vault operator raft snapshot save /tmp/vault.snap >/dev/null 2>&1 \
-      && docker cp sso-vault:/tmp/vault.snap "$WORKDIR/vault-raft.snap" \
-      && docker exec sso-vault rm -f /tmp/vault.snap || true
-  fi
-  if [ ! -f "$WORKDIR/vault-raft.snap" ]; then
-    # Fallback: copy encrypted Raft storage directory directly (Vault data at rest is already AES-GCM encrypted by Shamir master key)
-    docker exec sso-vault sh -c 'tar -czf - -C /vault/data .' > "$WORKDIR/vault-raft-data.tar.gz" 2>/dev/null || true
+      vault operator raft snapshot save /tmp/vault.snap >/dev/null
+    docker cp sso-vault:/tmp/vault.snap "$WORKDIR/vault-raft.snap"
+    docker exec sso-vault rm -f /tmp/vault.snap
+  else
+    echo "[backup][WARN] VAULT_BACKUP_TOKEN is not set; falling back to raw /vault/data tar archive (less safe than raft snapshot)." >&2
+    docker exec sso-vault sh -c 'tar -czf - -C /vault/data .' > "$WORKDIR/vault-raft-data.tar.gz"
   fi
 fi
 
@@ -115,6 +120,10 @@ if [ -n "$OFFSITE_TARGET" ] && [ -f "$OFFSITE_SSH_KEY" ]; then
   scp -i "$OFFSITE_SSH_KEY" -P "$OFFSITE_SSH_PORT" -o BatchMode=yes -o StrictHostKeyChecking=accept-new \
     "$ARCHIVE_ENC" "$ARCHIVE_SHA" "${OFFSITE_TARGET}/"
   OFFSITE_STATUS="synced(${OFFSITE_TARGET})"
+elif [ -z "$OFFSITE_TARGET" ]; then
+  echo "[backup][WARN] Off-site WireGuard sync skipped: BACKUP_OFFSITE_TARGET is not set." >&2
+else
+  echo "[backup][WARN] Off-site WireGuard sync skipped: SSH key not found at ${OFFSITE_SSH_KEY}." >&2
 fi
 
 # 7. Optional S3 / Cloudflare R2 sync
@@ -122,6 +131,8 @@ if [ -n "$S3_URI" ] && command -v aws >/dev/null 2>&1; then
   aws s3 cp "$ARCHIVE_ENC" "${S3_URI}/" --only-show-errors
   aws s3 cp "$ARCHIVE_SHA" "${S3_URI}/" --only-show-errors
   OFFSITE_STATUS="${OFFSITE_STATUS}+s3"
+elif [ -n "$S3_URI" ]; then
+  echo "[backup][WARN] Off-site S3 sync skipped: aws CLI not installed." >&2
 fi
 
 echo "[backup] Completed successfully (${SIZE_HUMAN}, ${OFFSITE_STATUS})"

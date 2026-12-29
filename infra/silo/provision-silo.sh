@@ -32,11 +32,11 @@ CADDYFILE_PATH="${CADDYFILE_PATH:-/home/dev/QSystem/qsystem-packages/infra/deplo
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --sso-app-id) SSO_APP_ID="$2"; shift 2 ;;
-    --client-secret) OIDC_CLIENT_SECRET="$2"; shift 2 ;;
-    --hmac-secret) HRM_HMAC_SECRET="$2"; shift 2 ;;
-    --admin-email) ADMIN_EMAIL="$2"; shift 2 ;;
-    --admin-name) ADMIN_NAME="$2"; shift 2 ;;
+    --sso-app-id) [ $# -ge 2 ] || { echo "ERROR: Missing value for $1" >&2; exit 2; }; SSO_APP_ID="$2"; shift 2 ;;
+    --client-secret) [ $# -ge 2 ] || { echo "ERROR: Missing value for $1" >&2; exit 2; }; OIDC_CLIENT_SECRET="$2"; shift 2 ;;
+    --hmac-secret) [ $# -ge 2 ] || { echo "ERROR: Missing value for $1" >&2; exit 2; }; HRM_HMAC_SECRET="$2"; shift 2 ;;
+    --admin-email) [ $# -ge 2 ] || { echo "ERROR: Missing value for $1" >&2; exit 2; }; ADMIN_EMAIL="$2"; shift 2 ;;
+    --admin-name) [ $# -ge 2 ] || { echo "ERROR: Missing value for $1" >&2; exit 2; }; ADMIN_NAME="$2"; shift 2 ;;
     --register-caddy) REGISTER_CADDY="true"; shift 1 ;;
     *) echo "Unknown option: $1" >&2; exit 2 ;;
   esac
@@ -90,7 +90,8 @@ elif [ ! -f "$SECRETS_DIR/sso_hrm_client_secret" ]; then
   exit 1
 fi
 
-# Directory stays 0700 (blocks other host users); files are 0644 so non-root container UIDs (rustfs, node, postgres) can read /run/secrets/*
+# Directory is 0700 (blocks all other host users); files are 0644 so non-root container UIDs
+# (rustfs, node, postgres) mounted inside /run/secrets/* can read them without host GID mapping.
 chmod 700 "$SECRETS_DIR"
 chmod 644 "$SECRETS_DIR"/*
 
@@ -108,27 +109,45 @@ PROJECT="qsystem-${TENANT_SLUG}"
 echo "=== [1/5] Starting isolated Postgres & running QSystem migrations (${PROJECT}) ==="
 docker compose -p "$PROJECT" --env-file "$SILO_DIR/.env" -f "$SCRIPT_DIR/docker-compose.silo.yml" up -d postgres
 
+sql_escape() {
+  printf '%s' "${1//\'/\'\'}"
+}
+
+APP_PASS_SQL="$(sql_escape "$APP_PASS")"
+WRK_PASS_SQL="$(sql_escape "$WRK_PASS")"
+ADMIN_EMAIL_SQL="$(sql_escape "$ADMIN_EMAIL")"
+ADMIN_NAME_SQL="$(sql_escape "$ADMIN_NAME")"
+
 PG_CONTAINER="${PROJECT}-postgres-1"
+PG_READY=0
 for i in $(seq 1 30); do
-  if docker exec "$PG_CONTAINER" pg_isready -U qsystem -d qsystem >/dev/null 2>&1; then break; fi
+  if docker exec "$PG_CONTAINER" pg_isready -U qsystem -d qsystem >/dev/null 2>&1; then
+    PG_READY=1
+    break
+  fi
   sleep 1
 done
+if [ "$PG_READY" -ne 1 ]; then
+  echo "ERROR: ${PG_CONTAINER} failed to become ready within 30s" >&2
+  docker logs --tail 40 "$PG_CONTAINER" >&2 || true
+  exit 1
+fi
 
 docker compose -p "$PROJECT" --env-file "$SILO_DIR/.env" -f "$SCRIPT_DIR/docker-compose.silo.yml" run --rm migrate
 
 echo "=== [2/5] Syncing RLS DB role passwords & installing SSO HRM functions (${PG_CONTAINER}) ==="
-docker exec -i "$PG_CONTAINER" psql -U qsystem -d qsystem <<SQL
+docker exec -i "$PG_CONTAINER" psql -v ON_ERROR_STOP=1 -U qsystem -d qsystem <<SQL
 DO \$\$
 BEGIN
   IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'qsystem_app') THEN
-    CREATE ROLE qsystem_app LOGIN PASSWORD '${APP_PASS}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+    CREATE ROLE qsystem_app LOGIN PASSWORD '${APP_PASS_SQL}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
   ELSE
-    ALTER ROLE qsystem_app WITH LOGIN PASSWORD '${APP_PASS}';
+    ALTER ROLE qsystem_app WITH LOGIN PASSWORD '${APP_PASS_SQL}';
   END IF;
   IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'qsystem_worker') THEN
-    CREATE ROLE qsystem_worker LOGIN PASSWORD '${WRK_PASS}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+    CREATE ROLE qsystem_worker LOGIN PASSWORD '${WRK_PASS_SQL}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
   ELSE
-    ALTER ROLE qsystem_worker WITH LOGIN PASSWORD '${WRK_PASS}';
+    ALTER ROLE qsystem_worker WITH LOGIN PASSWORD '${WRK_PASS_SQL}';
   END IF;
 END \$\$;
 GRANT USAGE ON SCHEMA public TO qsystem_app, qsystem_worker;
@@ -315,18 +334,18 @@ SQL
 
 if [ -n "$ADMIN_EMAIL" ]; then
   echo "=== [3/5] Bootstrapping initial HRM director record (${ADMIN_EMAIL}) ==="
-  docker exec -i "$PG_CONTAINER" psql -U qsystem -d qsystem <<SQL
+  docker exec -i "$PG_CONTAINER" psql -v ON_ERROR_STOP=1 -U qsystem -d qsystem <<SQL
 INSERT INTO tenants (id, slug, name, status, created_at, updated_at)
 VALUES ('qsystem-default', '${TENANT_SLUG}', '${TENANT_SLUG}', 'ACTIVE', NOW(), NOW())
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO users (id, email, name, password_hash, role, status, tenant_id, created_at, updated_at, legal_hold)
-VALUES ('user-director-${TENANT_SLUG}', LOWER('${ADMIN_EMAIL}'), '${ADMIN_NAME}', 'sso-only-managed', 'DIRECTOR', 'ACTIVE', 'qsystem-default', NOW(), NOW(), false)
+VALUES ('user-director-${TENANT_SLUG}', LOWER('${ADMIN_EMAIL_SQL}'), '${ADMIN_NAME_SQL}', 'sso-only-managed', 'DIRECTOR', 'ACTIVE', 'qsystem-default', NOW(), NOW(), false)
 ON CONFLICT (email) DO NOTHING;
 
 INSERT INTO hrm_employee_profiles (id, user_id, employee_code, dependents_count, created_at, updated_at)
 SELECT 'hrm-prof-dir-${TENANT_SLUG}', id, 'NV-DIR-001', 0, NOW(), NOW()
-FROM users WHERE email = LOWER('${ADMIN_EMAIL}')
+FROM users WHERE email = LOWER('${ADMIN_EMAIL_SQL}')
 ON CONFLICT (user_id) DO NOTHING;
 SQL
 fi
@@ -356,7 +375,7 @@ echo "RabbitMQ Queue: sso.app.qsystem.${TENANT_SLUG}.events (bound to ${TENANT_S
 echo "Secrets Dir   : ${SECRETS_DIR}"
 
 if [ "$REGISTER_CADDY" = "true" ] && [ -f "$CADDYFILE_PATH" ]; then
-  if ! grep -q "^${SILO_DOMAIN} {" "$CADDYFILE_PATH"; then
+  if ! grep -Fq "${SILO_DOMAIN} {" "$CADDYFILE_PATH"; then
     cat <<CADDY >> "$CADDYFILE_PATH"
 
 # Dedicated QSystem Silo: ${TENANT_SLUG}

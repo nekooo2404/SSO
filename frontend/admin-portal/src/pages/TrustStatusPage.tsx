@@ -47,7 +47,13 @@ export function TrustStatusPage({
     void load();
   }, [load]);
 
+  const isInitialLoading = loading && !data;
   const isOperational = data?.overallStatus === "OPERATIONAL";
+  const checkedAtLabel = (() => {
+    if (!data?.checkedAt) return "—";
+    const d = new Date(data.checkedAt);
+    return Number.isNaN(d.getTime()) ? "—" : d.toLocaleString(isVi ? "vi-VN" : "en-US");
+  })();
 
   return (
     <div
@@ -105,9 +111,11 @@ export function TrustStatusPage({
         {/* Hero live overall status */}
         <section
           className={`wm-card p-5 sm:p-7 border ${
-            isOperational
-              ? "border-[var(--sem-green-border)]"
-              : "border-[var(--sem-amber-border)]"
+            isInitialLoading
+              ? "border-[var(--border-subtle)]"
+              : isOperational
+                ? "border-[var(--sem-green-border)]"
+                : "border-[var(--sem-amber-border)]"
           }`}
         >
           <div className="flex flex-wrap items-start justify-between gap-4">
@@ -115,7 +123,11 @@ export function TrustStatusPage({
               <div className="inline-flex items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3 py-1 text-xs font-medium">
                 <span
                   className={`h-2.5 w-2.5 rounded-full ${
-                    isOperational ? "bg-emerald-500" : "bg-amber-500"
+                    isInitialLoading
+                      ? "bg-[var(--text-muted)]"
+                      : isOperational
+                        ? "bg-emerald-500"
+                        : "bg-amber-500"
                   }`}
                   aria-hidden="true"
                 />
@@ -186,7 +198,7 @@ export function TrustStatusPage({
                   {isVi ? "Kiểm tra lúc" : "Last Checked"}
                 </div>
                 <div className="mt-1 text-xs font-medium text-[var(--text-secondary)] tabular-nums">
-                  {new Date(data.checkedAt).toLocaleString(isVi ? "vi-VN" : "en-US")}
+                  {checkedAtLabel}
                 </div>
               </div>
             </div>

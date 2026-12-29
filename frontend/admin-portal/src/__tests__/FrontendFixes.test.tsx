@@ -1,0 +1,310 @@
+import { act, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { apiClient } from "../api/client";
+import type { AdminMeResponse, TenantGovernanceOverview } from "../api/types";
+import { App } from "../App";
+import { GovernancePage } from "../pages/GovernancePage";
+import { SecurityCenterPage } from "../pages/SecurityCenterPage";
+import { TrustStatusPage } from "../pages/TrustStatusPage";
+import { WorkspaceLauncherPage } from "../pages/WorkspaceLauncherPage";
+import { isSafeHttpUrl, isSafeLogoUrl } from "../utils/wcag";
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" }
+  });
+}
+
+describe("Frontend security & bug fixes", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    window.history.replaceState(null, "", "/");
+    document.cookie = "XSRF-TOKEN=csrf-ok; path=/";
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    document.cookie = "XSRF-TOKEN=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
+  });
+
+  it("validates safe HTTP and logo URLs strictly", () => {
+    expect(isSafeHttpUrl("https://app.qts.vn")).toBe(true);
+    expect(isSafeHttpUrl("http://localhost:8080/app")).toBe(true);
+    expect(isSafeHttpUrl("/workspace")).toBe(true);
+    expect(isSafeHttpUrl("javascript:alert(1)")).toBe(false);
+    expect(isSafeHttpUrl("data:text/html,<script>")).toBe(false);
+    expect(isSafeHttpUrl("//evil.example.com")).toBe(false);
+    expect(isSafeHttpUrl("/\\evil.example.com")).toBe(false);
+
+    expect(isSafeLogoUrl("https://cdn.qts.vn/logo.png")).toBe(true);
+    expect(isSafeLogoUrl("/qts-logo.png")).toBe(true);
+    expect(isSafeLogoUrl("javascript:alert(1)")).toBe(false);
+    expect(isSafeLogoUrl("//evil.example.com/x.png")).toBe(false);
+  });
+
+  it("does not throw URIError when XSRF-TOKEN cookie contains malformed encoding", async () => {
+    document.cookie = "XSRF-TOKEN=%E0%A4%A; path=/";
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ ok: true }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(apiClient.request("/api/v1/auth/logout", { method: "POST" })).resolves.toEqual({
+      ok: true
+    });
+    const headers = new Headers(fetchMock.mock.calls[0][1]?.headers);
+    expect(headers.get("X-XSRF-TOKEN")).toBe("%E0%A4%A");
+  });
+
+  it("WorkspaceLauncherPage drops unsafe logoUrl and launchUrl", () => {
+    const user: AdminMeResponse = {
+      issuer: "https://sso.qts.vn/realms/acme",
+      subject: "emp-1",
+      email: "emp@acme.vn",
+      role: null,
+      tenantId: "t-1",
+      authTime: null,
+      global: false,
+      persona: "EMPLOYEE",
+      tenantDisplayName: "ACME",
+      logoUrl: "javascript:alert(1)",
+      entitledApps: [
+        {
+          productCode: "safeapp",
+          displayName: "Safe App",
+          launchUrl: "https://app.acme.vn",
+          appRole: "EMPLOYEE",
+          appAdmin: false,
+          effectiveModules: [],
+          effectiveFeatures: []
+        },
+        {
+          productCode: "badapp",
+          displayName: "Bad App",
+          launchUrl: "javascript:alert(1)",
+          appRole: "EMPLOYEE",
+          appAdmin: false,
+          effectiveModules: [],
+          effectiveFeatures: []
+        }
+      ]
+    };
+
+    render(<WorkspaceLauncherPage locale="en" currentUser={user} />);
+    expect(screen.queryByAltText("ACME")).not.toBeInTheDocument();
+    expect(screen.getByTestId("launch-app-safeapp")).toHaveAttribute("href", "https://app.acme.vn");
+    expect(screen.queryByTestId("launch-app-badapp")).not.toBeInTheDocument();
+  });
+
+  it("SecurityCenterPage shows honest 0 push count, filters unsafe MFA URLs, and guards invalid dates", async () => {
+    vi.stubGlobal("Notification", { permission: "granted", requestPermission: vi.fn() });
+    const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/api/v1/auth/security/overview")) {
+        return Promise.resolve(
+          jsonResponse({
+            accountLabel: "user@acme.vn",
+            persona: "EMPLOYEE",
+            realmSlug: "acme",
+            mfaPolicy: "RISK_BASED",
+            mfaRequiredForRole: false,
+            hasTotp: false,
+            hasPasskey: false,
+            securityScore: 50,
+            keycloakSynced: true,
+            sessions: [
+              {
+                id: "sess-1",
+                ipAddress: "10.0.0.1",
+                startedAt: "not-a-date",
+                lastAccessAt: "not-a-date",
+                clients: []
+              }
+            ],
+            credentials: [],
+            enrollPasskeyUrl: "javascript:alert(1)",
+            enrollTotpUrl: "https://sso.qts.vn/totp",
+            accountConsoleUrl: "https://sso.qts.vn/account"
+          })
+        );
+      }
+      if (url.includes("/api/v1/auth/security/push/config")) {
+        return Promise.resolve(
+          jsonResponse({ vapidConfigured: true, vapidPublicKey: "abc", subscribedDevices: 0 })
+        );
+      }
+      return Promise.resolve(jsonResponse({}));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<SecurityCenterPage locale="en" />);
+
+    await waitFor(() => {
+      expect(screen.getByText(/Permitted \(0 devices registered\)/i)).toBeInTheDocument();
+    });
+    expect(screen.queryByText(/Active \(1 device\)/i)).not.toBeInTheDocument();
+    const directLinks = screen.getAllByRole("link", { name: /Open directly/i });
+    expect(directLinks).toHaveLength(1);
+    expect(directLinks[0]).toHaveAttribute("href", "https://sso.qts.vn/totp");
+    expect(screen.getByTestId("active-session-sess-1")).toHaveTextContent("—");
+    expect(screen.getByTestId("active-session-sess-1")).not.toHaveTextContent("Invalid Date");
+  });
+
+  it("TrustStatusPage renders neutral dot while loading and guards invalid checkedAt", async () => {
+    let resolveProbe!: (value: Response) => void;
+    const pending = new Promise<Response>((resolve) => {
+      resolveProbe = resolve;
+    });
+    vi.stubGlobal("fetch", vi.fn().mockReturnValue(pending));
+
+    render(
+      <TrustStatusPage
+        locale="en"
+        theme="light"
+        onToggleTheme={() => undefined}
+        onToggleLocale={() => undefined}
+        onBackToPortal={() => undefined}
+      />
+    );
+
+    const statusText = screen.getByText("Checking live status...");
+    const card = statusText.closest("section")!;
+    expect(card.className).toContain("border-[var(--border-subtle)]");
+    expect(card.className).not.toContain("border-[var(--sem-amber-border)]");
+
+    await act(async () => {
+      resolveProbe(
+        jsonResponse({
+          overallStatus: "OPERATIONAL",
+          checkedAt: "invalid-timestamp",
+          uptimeTarget: "99.9%",
+          platformVersion: "1.0.0",
+          activeTenants: 2,
+          activeApps: 3,
+          services: [],
+          controls: []
+        })
+      );
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText("All Systems Operational")).toBeInTheDocument();
+    });
+    expect(screen.queryByText("Invalid Date")).not.toBeInTheDocument();
+  });
+
+  it("GovernancePage omits mfaPolicy for non-Global Admin when unknown & untouched, and fetches overview once", async () => {
+    const overview: TenantGovernanceOverview = {
+      tenantId: "t-1",
+      tenantSlug: "acme",
+      tenantDisplayName: "ACME",
+      governanceMode: "SINGLE_APP_OWNER",
+      activeProductCount: 1,
+      canDelegateAppAdmins: false,
+      commercial: {
+        commercialStatus: "ACTIVE",
+        seatLimit: 50,
+        activeSeats: 10,
+        seatWarning: false,
+        expiresAt: null,
+        gracePeriodDays: 7,
+        graceEndsAt: null,
+        allowedEmailDomains: ["acme.vn"],
+        logoUrl: null,
+        primaryColor: "#1d4ed8"
+      },
+      companyOwner: null,
+      entitlements: [],
+      employees: []
+    };
+
+    const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/api/v1/admin/entitlements/catalog")) {
+        return Promise.resolve(jsonResponse([]));
+      }
+      if (url.includes("/api/v1/admin/entitlements/tenants/t-1") && (!init?.method || init.method === "GET")) {
+        return Promise.resolve(jsonResponse(overview));
+      }
+      if (url.includes("/api/v1/admin/entitlements/access-requests")) {
+        return Promise.resolve(jsonResponse([]));
+      }
+      if (url.includes("/branding") && init?.method === "PATCH") {
+        return Promise.resolve(jsonResponse({ id: "t-1", slug: "acme", displayName: "ACME" }));
+      }
+      return Promise.resolve(jsonResponse({}));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const tenantAdmin: AdminMeResponse = {
+      issuer: "https://sso.qts.vn/realms/acme",
+      subject: "owner-1",
+      email: "owner@acme.vn",
+      role: "TENANT_ADMIN",
+      tenantId: "t-1",
+      authTime: null,
+      global: false
+    };
+
+    const user = userEvent.setup();
+    render(<GovernancePage locale="en" currentUser={tenantAdmin} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("configure-brand-mfa-btn")).toBeInTheDocument();
+    });
+
+    const initialOverviewCalls = fetchMock.mock.calls.filter(
+      ([u, i]) => String(u).endsWith("/api/v1/admin/entitlements/tenants/t-1") && (!i?.method || i.method === "GET")
+    );
+    expect(initialOverviewCalls).toHaveLength(1);
+
+    await user.click(screen.getByTestId("configure-brand-mfa-btn"));
+    await user.click(screen.getByTestId("save-brand-mfa-btn"));
+
+    await waitFor(() => {
+      const patchCall = fetchMock.mock.calls.find(([u, i]) => String(u).includes("/branding") && i?.method === "PATCH");
+      expect(patchCall).toBeDefined();
+      const body = JSON.parse(String(patchCall?.[1]?.body));
+      expect(body).not.toHaveProperty("mfaPolicy");
+    });
+  });
+
+  it("App clamps EMPLOYEE hash routes on initial load and hashchange", async () => {
+    window.history.replaceState(null, "", "/#/tenants");
+    const employee: AdminMeResponse = {
+      issuer: "https://sso.qts.vn/realms/acme",
+      subject: "emp-1",
+      email: "emp@acme.vn",
+      role: null,
+      tenantId: "t-1",
+      authTime: null,
+      global: false,
+      persona: "EMPLOYEE",
+      tenantDisplayName: "ACME",
+      entitledApps: []
+    };
+    const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/api/v1/auth/me")) {
+        return Promise.resolve(jsonResponse(employee));
+      }
+      return Promise.resolve(jsonResponse({}));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("workspace-launcher-page")).toBeInTheDocument();
+    });
+
+    act(() => {
+      window.location.hash = "#/audit";
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId("workspace-launcher-page")).toBeInTheDocument();
+    });
+  });
+});

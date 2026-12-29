@@ -9,9 +9,19 @@ if [ $# -lt 1 ]; then
 fi
 
 TENANT_SLUG="$1"
+if ! [[ "$TENANT_SLUG" =~ ^[a-z0-9][a-z0-9-]{1,48}$ ]] || [ "$TENANT_SLUG" = "platform" ] || [ "$TENANT_SLUG" = "master" ]; then
+  echo "ERROR: Invalid tenant_slug '$TENANT_SLUG'. Must match ^[a-z0-9][a-z0-9-]{1,48}$ and not be platform/master." >&2
+  exit 2
+fi
+
 PURGE="false"
-if [ "${2:-}" = "--purge-volumes" ]; then
-  PURGE="true"
+if [ -n "${2:-}" ]; then
+  if [ "$2" = "--purge-volumes" ]; then
+    PURGE="true"
+  else
+    echo "ERROR: Unknown option '$2'. Usage: $0 <tenant_slug> [--purge-volumes]" >&2
+    exit 2
+  fi
 fi
 
 SILO_ROOT="${SILO_ROOT:-/home/dev/QSystem/silos}"
