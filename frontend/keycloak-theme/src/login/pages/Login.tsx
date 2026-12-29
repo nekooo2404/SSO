@@ -43,6 +43,19 @@ export function Login({ kcContext }: { kcContext: any }) {
   const [submitting, setSubmitting] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
 
+  const realmName = typeof kcContext.realm?.name === "string" ? kcContext.realm.name.trim() : "";
+  const isPlatformRealm = realmName.toLowerCase() === "platform";
+  const unitDisplayName =
+    (typeof kcContext.realm?.displayName === "string" && kcContext.realm.displayName.trim()) ||
+    realmName;
+
+  const pageTitle = isPlatformRealm
+    ? t.signInPlatformTitle
+    : unitDisplayName
+      ? `${t.signInIntoUnitTitle} ${unitDisplayName}`
+      : t.signInTitle;
+  const pageSubtitle = isPlatformRealm ? t.signInPlatformSubtitle : t.signInSubtitle;
+
   // Proposal v2.3 H11 Step 03: never leak whether an account exists on auth error
   const hasAuthError =
     kcContext.message?.type === "error" ||
@@ -51,10 +64,21 @@ export function Login({ kcContext }: { kcContext: any }) {
   return (
     <Template
       kcContext={kcContext}
-      title={t.signInTitle}
-      subtitle={t.signInSubtitle}
+      title={pageTitle}
+      subtitle={pageSubtitle}
       hideGlobalAlert={hasAuthError}
     >
+      {!isPlatformRealm && kcContext.client?.clientId === "admin-portal" && (
+        <div className="mb-4 flex items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3 py-2 text-xs">
+          <span className="text-[var(--text-secondary)]">
+            {t.realmLabel}: <strong className="text-[var(--text-primary)]">{unitDisplayName}</strong>
+          </span>
+          <a href="/" className="font-medium sso-link">
+            {t.switchUnitShort}
+          </a>
+        </div>
+      )}
+
       {hasAuthError && (
         <div role="alert" className="mb-5 sso-alert-error">
           {t.genericAuthError}
@@ -88,7 +112,7 @@ export function Login({ kcContext }: { kcContext: any }) {
               spellCheck={false}
               enterKeyHint="next"
               required
-              placeholder={t.usernamePlaceholder}
+              placeholder={isPlatformRealm ? t.platformUsernamePlaceholder : t.usernamePlaceholder}
               className="sso-input h-11 text-[0.9375rem]"
             />
           </div>
@@ -180,6 +204,9 @@ export function Login({ kcContext }: { kcContext: any }) {
             </svg>
             <span>{t.signInWithPasskeyOrOther}</span>
           </button>
+          <p className="mt-1.5 mb-0 text-center text-[11px] text-[var(--text-muted)]">
+            {t.passkeyHelperHint}
+          </p>
         </form>
       )}
 
@@ -236,7 +263,7 @@ export function Login({ kcContext }: { kcContext: any }) {
       {kcContext.client?.clientId === "admin-portal" && (
         <div className="mt-5 pt-4 border-t border-[var(--border-subtle)] text-center">
           <a id="switchCompanyHome" href="/" className="text-xs font-medium sso-link">
-            {t.backToHomeLink}
+            {isPlatformRealm ? t.backToUnitLoginLink : t.backToHomeLink}
           </a>
         </div>
       )}

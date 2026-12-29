@@ -104,7 +104,7 @@ describe("Enterprise SSO Keycloakify Login Pages (Proposal v2.3 H02, H11, H12)",
     expect(
       screen.getByText(/Nếu tài khoản hợp lệ, hướng dẫn đặt lại mật khẩu sẽ được gửi qua email đã xác minh/i)
     ).toBeInTheDocument();
-    expect(screen.getByText(/Active Directory|AD|IT Helpdesk/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/Active Directory|AD|IT Helpdesk/i).length).toBeGreaterThanOrEqual(1);
     // Raw backend SMTP/account error MUST NOT be leaked verbatim
     expect(screen.queryByText(/SMTP connection refused/i)).not.toBeInTheDocument();
   });
@@ -252,7 +252,7 @@ describe("Enterprise SSO Keycloakify Login Pages (Proposal v2.3 H02, H11, H12)",
 
     const { container, unmount } = render(<KcPage kcContext={errorCtx} />);
     expect(screen.getByRole("alert")).toBeInTheDocument();
-    expect(screen.getByText(/Không thể hoàn tất yêu cầu xác thực/i)).toBeInTheDocument();
+    expect(screen.getByText(/Chưa thể đăng nhập/i)).toBeInTheDocument();
     expect(screen.queryByText(/Unexpected error when handling/i)).not.toBeInTheDocument();
     const backLink = container.querySelector("a#backToApplication");
     expect(backLink).not.toBeNull();
@@ -312,7 +312,7 @@ describe("Enterprise SSO Keycloakify Login Pages (Proposal v2.3 H02, H11, H12)",
     };
 
     const { container } = render(<KcPage kcContext={expiredCtx} />);
-    expect(screen.getByText(/Trang đăng nhập đã hết hạn/i)).toBeInTheDocument();
+    expect(screen.getByText(/Phiên đăng nhập đã hết hạn/i)).toBeInTheDocument();
     const restartLink = container.querySelector("a#loginRestartLink");
     expect(restartLink?.getAttribute("href")).toBe("/oauth2/authorization/cty-b");
     expect(restartLink?.getAttribute("href")).not.toContain("login-actions");
@@ -356,5 +356,50 @@ describe("Enterprise SSO Keycloakify Login Pages (Proposal v2.3 H02, H11, H12)",
       "https://sso.qtsgroup.vn/realms/cty-b/broker/platform-sso/login"
     );
     expect(appContainer.querySelector("a#switchCompanyHome")).toBeNull();
+  });
+
+  it("Wave 3 UX (A03-A06): Enterprise realm shows unit-specific title + concise Passkey button; Platform realm shows central admin title + superadmin placeholder; Error uses honest non-expired heading", () => {
+    const qtsCtx: any = {
+      pageId: "login.ftl",
+      themeType: "login",
+      realm: { ...baseRealm, name: "qts", displayName: "QTS" },
+      client: { clientId: "admin-portal" },
+      locale: baseLocale,
+      url: { loginAction: "https://sso.qtsgroup.vn/realms/qts/login-actions/authenticate" },
+      login: { username: "" },
+      auth: { showTryAnotherWayLink: true },
+      usernameHidden: false
+    };
+
+    const { unmount } = render(<KcPage kcContext={qtsCtx} />);
+    expect(screen.getByRole("heading", { name: /Đăng nhập vào QTS/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Dùng passkey$/i })).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: /Đổi đơn vị/i }).length).toBeGreaterThanOrEqual(1);
+    unmount();
+
+    const platformCtx: any = {
+      ...qtsCtx,
+      realm: { ...baseRealm, name: "platform", displayName: "Platform" }
+    };
+    const { unmount: unmountPlat } = render(<KcPage kcContext={platformCtx} />);
+    expect(screen.getByRole("heading", { name: /Đăng nhập quản trị trung tâm/i })).toBeInTheDocument();
+    expect((screen.getByLabelText(/Tên đăng nhập/i) as HTMLInputElement).placeholder).toBe("superadmin");
+    expect(screen.getByRole("link", { name: /Về đăng nhập đơn vị/i })).toBeInTheDocument();
+    unmountPlat();
+
+    const genericErrCtx: any = {
+      pageId: "error.ftl",
+      themeType: "login",
+      realm: { ...baseRealm, name: "qts", displayName: "QTS" },
+      client: { clientId: "admin-portal", baseUrl: "https://sso.qtsgroup.vn/" },
+      locale: baseLocale,
+      url: { loginUrl: "https://sso.qtsgroup.vn/realms/qts/login-actions/authenticate" },
+      message: { type: "error", summary: "Unexpected error when handling authentication request." },
+      skipLink: false
+    };
+    render(<KcPage kcContext={genericErrCtx} />);
+    expect(screen.getByRole("heading", { name: /Chưa thể đăng nhập/i })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /^Đăng nhập lại$/i })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /^Đổi đơn vị$/i })).toBeInTheDocument();
   });
 });

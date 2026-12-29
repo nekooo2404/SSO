@@ -280,8 +280,10 @@ class AdminApiClient {
     });
   }
 
-  getPublicTrustStatus(): Promise<TrustStatusResponse> {
-    return this.request<TrustStatusResponse>("/api/v1/public/trust-status");
+  getPublicTrustStatus(lang?: "vi" | "en"): Promise<TrustStatusResponse> {
+    return this.request<TrustStatusResponse>(
+      `/api/v1/public/trust-status${buildQuery({ lang })}`
+    );
   }
 
   getSecurityOverview(): Promise<UserSecurityOverviewResponse> {
@@ -292,6 +294,13 @@ class AdminApiClient {
     return this.request<{ revoked: boolean; sessionId: string }>(
       `/api/v1/auth/security/sessions/${encodeURIComponent(sessionId)}`,
       { method: "DELETE" }
+    );
+  }
+
+  revokeOtherOwnSessions(): Promise<{ revokedCount: number; preservedSessionId: string | null }> {
+    return this.request<{ revokedCount: number; preservedSessionId: string | null }>(
+      "/api/v1/auth/security/sessions/revoke-others",
+      { method: "POST" }
     );
   }
 
@@ -348,6 +357,11 @@ class AdminApiClient {
     correlationId?: string;
     tenantId?: string;
     action?: string;
+    outcome?: string;
+    source?: "ALL" | "MANUAL" | "AUTOMATED";
+    q?: string;
+    from?: string;
+    to?: string;
     limit?: number;
   }): string {
     return `${this.baseUrl}/api/v1/admin/audit-logs/export${buildQuery(params)}`;
@@ -487,6 +501,13 @@ class AdminApiClient {
     );
   }
 
+  rotateTenantHrmSecret(tenantId: string): Promise<UpsertTenantHrmConfigResponse> {
+    return this.request<UpsertTenantHrmConfigResponse>(
+      `/api/v1/admin/hrm/configs/${encodeURIComponent(tenantId)}/rotate-secret`,
+      { method: "POST" }
+    );
+  }
+
   createLocalUser(req: CreateLocalUserRequest): Promise<UserResponse> {
     return this.request<UserResponse>("/api/v1/admin/users/local", {
       method: "POST",
@@ -556,10 +577,26 @@ class AdminApiClient {
     );
   }
 
+  withdrawRequest(id: string, req: ApprovalDecisionRequest): Promise<ApprovalRequestResponse> {
+    return this.request<ApprovalRequestResponse>(
+      `/api/v1/admin/approvals/${encodeURIComponent(id)}/withdraw`,
+      {
+        method: "POST",
+        body: JSON.stringify(req)
+      }
+    );
+  }
+
   listAuditLogs(params?: {
     operationId?: string;
     correlationId?: string;
     tenantId?: string;
+    action?: string;
+    outcome?: string;
+    source?: "ALL" | "MANUAL" | "AUTOMATED";
+    q?: string;
+    from?: string;
+    to?: string;
     limit?: number;
     offset?: number;
   }): Promise<AuditLogResponse[]> {
@@ -753,6 +790,13 @@ class AdminApiClient {
   ): Promise<import("./types").SiloPushResult> {
     return this.request<import("./types").SiloPushResult>(
       `/api/v1/admin/tenants/${encodeURIComponent(tenantId)}/silo/push-entitlements${buildQuery({ productCode })}`,
+      { method: "POST" }
+    );
+  }
+
+  rotateSiloSecret(tenantId: string): Promise<import("./types").SiloBootstrapResult> {
+    return this.request<import("./types").SiloBootstrapResult>(
+      `/api/v1/admin/tenants/${encodeURIComponent(tenantId)}/silo/rotate-secret`,
       { method: "POST" }
     );
   }

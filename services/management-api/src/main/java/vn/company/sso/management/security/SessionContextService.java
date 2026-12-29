@@ -275,6 +275,31 @@ public class SessionContextService {
         return trimmed + "/account";
     }
 
+    /**
+     * Extracts the OIDC session identifier (`sid`) from the active authentication principal.
+     * Returns null when absent so callers never guess the current device session by IP address.
+     */
+    public String extractCurrentSessionId(Authentication authentication) {
+        if (authentication == null) {
+            return null;
+        }
+        if (authentication instanceof JwtAuthenticationToken jwtAuth) {
+            String sid = jwtAuth.getToken().getClaimAsString("sid");
+            return StringUtils.hasText(sid) ? sid.trim() : null;
+        }
+        Object principal = authentication instanceof OAuth2AuthenticationToken oauth2
+                ? oauth2.getPrincipal()
+                : authentication.getPrincipal();
+        if (principal instanceof OidcUser oidcUser) {
+            String sid = oidcUser.getClaimAsString("sid");
+            if (!StringUtils.hasText(sid) && oidcUser.getIdToken() != null) {
+                sid = oidcUser.getIdToken().getClaimAsString("sid");
+            }
+            return StringUtils.hasText(sid) ? sid.trim() : null;
+        }
+        return null;
+    }
+
     private RawClaims extractClaims(Authentication authentication) {
         if (authentication instanceof JwtAuthenticationToken jwtAuth) {
             Jwt jwt = jwtAuth.getToken();

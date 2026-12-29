@@ -76,6 +76,15 @@ public class HrmAdminController {
         );
     }
 
+    @PostMapping("/configs/{tenantId}/rotate-secret")
+    public QSystemHrmReconciliationService.UpsertTenantHrmConfigResult rotateSecret(
+            @PathVariable("tenantId") UUID tenantId,
+            Authentication authentication
+    ) {
+        AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
+        return reconciliationService.rotateTenantSecret(principal, tenantId);
+    }
+
     public record UpsertHrmConfigRequest(
             @NotBlank String baseUrl,
             String externalTenantSlug,

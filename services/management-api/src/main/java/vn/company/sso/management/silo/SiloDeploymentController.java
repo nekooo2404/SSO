@@ -83,4 +83,13 @@ public class SiloDeploymentController {
         AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
         return siloDeploymentService.pushEntitlementsNow(principal, tenantId, productCode);
     }
+
+    @PostMapping("/tenants/{tenantId}/silo/rotate-secret")
+    public SiloBootstrapResult rotateSiloSecret(
+            @PathVariable("tenantId") UUID tenantId,
+            Authentication authentication
+    ) {
+        AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
+        return siloDeploymentService.rotateSiloSecret(principal, tenantId);
+    }
 }

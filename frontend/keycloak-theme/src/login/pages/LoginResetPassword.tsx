@@ -16,9 +16,14 @@ export function LoginResetPassword({ kcContext }: { kcContext: any }) {
       subtitle={t.resetSubtitle}
       hideGlobalAlert={hasBackendError}
     >
-      <div className="mb-5 sso-alert-info text-xs leading-relaxed space-y-1.5">
+      <div className="mb-5 sso-alert-info text-xs leading-relaxed space-y-2">
         <p className="m-0 font-medium">{t.resetNeutralNotice}</p>
-        <p className="m-0 text-[var(--text-body)]">{t.resetAdNotice}</p>
+        <details className="pt-1">
+          <summary className="cursor-pointer font-medium text-[var(--text-secondary)]">
+            {t.resetAdSummary}
+          </summary>
+          <p className="mt-1.5 mb-0 text-[var(--text-body)]">{t.resetAdNotice}</p>
+        </details>
       </div>
 
       <form

@@ -63,6 +63,7 @@ public class PublicTrustAndSecurityController {
     private final WebPushDispatchService webPushDispatchService;
     private final AuditService auditService;
     private final ObjectMapper objectMapper;
+    private final TrustStatusPresenter trustStatusPresenter;
 
     public PublicTrustAndSecurityController(
             JdbcTemplate jdbcTemplate,
@@ -76,7 +77,8 @@ public class PublicTrustAndSecurityController {
             WebPushSubscriptionRepository webPushSubscriptionRepository,
             WebPushDispatchService webPushDispatchService,
             AuditService auditService,
-            ObjectMapper objectMapper
+            ObjectMapper objectMapper,
+            TrustStatusPresenter trustStatusPresenter
     ) {
         this.jdbcTemplate = Objects.requireNonNull(jdbcTemplate);
         this.tenantRepository = Objects.requireNonNull(tenantRepository);
@@ -90,11 +92,13 @@ public class PublicTrustAndSecurityController {
         this.webPushDispatchService = Objects.requireNonNull(webPushDispatchService);
         this.auditService = Objects.requireNonNull(auditService);
         this.objectMapper = Objects.requireNonNull(objectMapper);
+        this.trustStatusPresenter = Objects.requireNonNull(trustStatusPresenter);
     }
 
     @GetMapping("/api/v1/public/trust-status")
-    public TrustStatusResponse publicTrustStatus() {
-        List<ServiceHealthItem> services = new ArrayList<>();
+    public TrustStatusResponse publicTrustStatus(
+            @RequestParam(value = "lang", required = false, defaultValue = "vi") String lang
+    ) {
         boolean allOperational = true;
 
         // 1. PostgreSQL live probe
@@ -102,42 +106,39 @@ public class PublicTrustAndSecurityController {
         long activeTenants = 0;
         long activeApps = 0;
         long dlqCount = 0;
+        boolean postgresOk = false;
+        long dbMs;
         try {
             Integer ping = jdbcTemplate.queryForObject("SELECT 1", Integer.class);
-            long dbMs = Math.max(1L, (System.nanoTime() - dbStart) / 1_000_000L);
+            dbMs = Math.max(1L, (System.nanoTime() - dbStart) / 1_000_000L);
             if (ping != null && ping == 1) {
+                postgresOk = true;
                 activeTenants = tenantRepository.countByStatus(TenantStatus.ACTIVE);
                 activeApps = applicationRepository.countByStatus(AppStatus.ACTIVE);
                 dlqCount = eventDeliveryRepository.countByStatusIn(List.of("FAILED", "DLQ"));
-                services.add(new ServiceHealthItem("postgres", "Primary Identity Database", "OPERATIONAL", dbMs, "Encrypted transactional store"));
             } else {
                 allOperational = false;
-                services.add(new ServiceHealthItem("postgres", "Primary Identity Database", "DEGRADED", dbMs, "Unexpected probe result"));
             }
         } catch (Exception ex) {
-            long dbMs = Math.max(1L, (System.nanoTime() - dbStart) / 1_000_000L);
+            dbMs = Math.max(1L, (System.nanoTime() - dbStart) / 1_000_000L);
             allOperational = false;
-            services.add(new ServiceHealthItem("postgres", "Primary Identity Database", "OUTAGE", dbMs, "Database unreachable"));
         }
 
         // 2. Keycloak Identity Provider live probe
         long kcStart = System.nanoTime();
+        boolean keycloakOk;
+        long kcMs;
         try {
-            boolean reachable = keycloakAdminGateway.realmExists("platform");
-            long kcMs = Math.max(1L, (System.nanoTime() - kcStart) / 1_000_000L);
-            if (reachable) {
-                services.add(new ServiceHealthItem("keycloak", "OIDC Identity Engine", "OPERATIONAL", kcMs, "PKCE S256 · Passkey & OTP active"));
-            } else {
-                services.add(new ServiceHealthItem("keycloak", "OIDC Identity Engine", "OPERATIONAL", kcMs, "Identity engine responding"));
-            }
+            keycloakAdminGateway.realmExists("platform");
+            kcMs = Math.max(1L, (System.nanoTime() - kcStart) / 1_000_000L);
+            keycloakOk = true;
         } catch (Exception ex) {
-            long kcMs = Math.max(1L, (System.nanoTime() - kcStart) / 1_000_000L);
+            kcMs = Math.max(1L, (System.nanoTime() - kcStart) / 1_000_000L);
+            keycloakOk = false;
             allOperational = false;
-            services.add(new ServiceHealthItem("keycloak", "OIDC Identity Engine", "DEGRADED", kcMs, "Admin probe delayed"));
         }
 
-        // 3. Edge Gateway & Live Vault KMS probe + Sync Bus status
-        services.add(new ServiceHealthItem("gateway", "QTS Zero-Trust Edge Gateway", "OPERATIONAL", 1L, "TLS 1.3 · HSTS · CSP · Active ingress path"));
+        // 3. Vault KMS live probe
         long vaultStart = System.nanoTime();
         boolean vaultHealthy = false;
         try {
@@ -146,32 +147,18 @@ public class PublicTrustAndSecurityController {
             vaultHealthy = false;
         }
         long vaultMs = Math.max(1L, (System.nanoTime() - vaultStart) / 1_000_000L);
-        if (vaultHealthy) {
-            services.add(new ServiceHealthItem("vault", "Vault Raft Key Management", "OPERATIONAL", vaultMs, "Initialized & unsealed KMS store"));
-        } else {
+        if (!vaultHealthy) {
             allOperational = false;
-            services.add(new ServiceHealthItem("vault", "Vault Raft Key Management", "DEGRADED", vaultMs, "Vault sealed or health probe failed"));
         }
-        String syncStatus = dlqCount > 0 ? "DEGRADED" : "OPERATIONAL";
         if (dlqCount > 0) {
             allOperational = false;
         }
-        services.add(new ServiceHealthItem(
-                "sync",
-                "HRM & Entitlement Sync Bus",
-                syncStatus,
-                1L,
-                dlqCount > 0 ? dlqCount + " delivery item(s) awaiting retry" : "Real-time Back-Channel Logout & HRM sync"
-        ));
 
-        List<SecurityControlItem> controls = List.of(
-                new SecurityControlItem("OIDC_PKCE", "OIDC + PKCE (S256)", "ACTIVE", "Every login flow enforces cryptographic code challenge verification."),
-                new SecurityControlItem("BCL", "RFC 8962 Back-Channel Logout", "ACTIVE", "Instant global session termination across all connected apps."),
-                new SecurityControlItem("SILO", "Multi-Tenant Silo Isolation", "ACTIVE", "Dedicated enterprise database & realm isolation per customer."),
-                new SecurityControlItem("MFA_POLICY", "Risk-Based Passkey & MFA", "ACTIVE", "Mandatory MFA for privileged roles with optional org-wide enforcement."),
-                new SecurityControlItem("FOUR_EYES", "4-Eyes Maker-Checker Governance", "ACTIVE", "Sensitive tenant & client operations require independent approval."),
-                new SecurityControlItem("EDGE_HARDENING", "HSTS, Strict CSP & Edge Rate Limits", "ACTIVE", "Public metrics/actuators blocked and brute-force protection active.")
+        List<ServiceHealthItem> services = trustStatusPresenter.buildServices(
+                new TrustStatusPresenter.ProbeSnapshot(postgresOk, dbMs, keycloakOk, kcMs, vaultHealthy, vaultMs, dlqCount),
+                lang
         );
+        List<SecurityControlItem> controls = trustStatusPresenter.buildControls(lang);
 
         return new TrustStatusResponse(
                 allOperational ? "OPERATIONAL" : "DEGRADED",
@@ -229,13 +216,16 @@ public class PublicTrustAndSecurityController {
             }
         }
 
+        String currentSessionId = sessionContextService.extractCurrentSessionId(authentication);
+
         List<ActiveSessionView> sessions = rawSessions.stream()
                 .map(s -> new ActiveSessionView(
                         s.id(),
                         StringUtils.hasText(s.ipAddress()) ? s.ipAddress() : "Hidden",
                         s.startedAtEpochMs() > 0 ? Instant.ofEpochMilli(s.startedAtEpochMs()) : null,
                         s.lastAccessEpochMs() > 0 ? Instant.ofEpochMilli(s.lastAccessEpochMs()) : null,
-                        s.clients() != null ? s.clients() : List.of()
+                        s.clients() != null ? s.clients() : List.of(),
+                        currentSessionId != null && currentSessionId.equals(s.id())
                 ))
                 .toList();
 
@@ -287,7 +277,8 @@ public class PublicTrustAndSecurityController {
                 credentials,
                 enrollPasskeyUrl,
                 enrollTotpUrl,
-                accountConsoleUrl
+                accountConsoleUrl,
+                currentSessionId
         );
     }
 
@@ -321,6 +312,44 @@ public class PublicTrustAndSecurityController {
                 toJson(Map.of("realm", realmSlug))
         ));
         return ResponseEntity.ok(Map.of("revoked", true, "sessionId", sessionId));
+    }
+
+    @PostMapping("/api/v1/auth/security/sessions/revoke-others")
+    public ResponseEntity<Map<String, Object>> revokeOtherOwnSessions(Authentication authentication) {
+        SessionContextService.SessionContextResponse session = sessionContextService.resolveSession(authentication);
+        String realmSlug = extractRealmSlug(session.issuer());
+        if (!StringUtils.hasText(realmSlug)) {
+            throw new ForbiddenException("Unable to determine user realm");
+        }
+        String currentSessionId = sessionContextService.extractCurrentSessionId(authentication);
+        if (!StringUtils.hasText(currentSessionId)) {
+            throw new IllegalArgumentException("Current session ID (sid) is unavailable; use full sign-out instead");
+        }
+        List<KeycloakAdminGateway.KeycloakUserSession> ownSessions =
+                keycloakAdminGateway.listUserSessions(realmSlug, session.subject());
+        int revokedCount = 0;
+        for (KeycloakAdminGateway.KeycloakUserSession s : ownSessions) {
+            if (StringUtils.hasText(s.id()) && !currentSessionId.equals(s.id())) {
+                keycloakAdminGateway.deleteSession(realmSlug, s.id());
+                revokedCount++;
+            }
+        }
+        auditService.record(new AuditRecordCmd(
+                CorrelationIdFilter.currentCorrelationId(),
+                null,
+                session.issuer(),
+                session.subject(),
+                session.tenantId(),
+                "SELF_SESSION_REVOKE_OTHERS",
+                "USER",
+                session.subject(),
+                "REVOKED",
+                toJson(Map.of("realm", realmSlug, "revokedCount", revokedCount, "preservedSessionId", currentSessionId))
+        ));
+        return ResponseEntity.ok(Map.of(
+                "revokedCount", revokedCount,
+                "preservedSessionId", currentSessionId
+        ));
     }
 
     @PostMapping("/api/v1/auth/security/sessions/revoke-all")
@@ -543,7 +572,8 @@ public class PublicTrustAndSecurityController {
             String name,
             String status,
             long latencyMs,
-            String detail
+            String detail,
+            String impactGroup
     ) {
     }
 
@@ -551,7 +581,8 @@ public class PublicTrustAndSecurityController {
             String code,
             String title,
             String status,
-            String description
+            String description,
+            String specUrl
     ) {
     }
 
@@ -585,7 +616,8 @@ public class PublicTrustAndSecurityController {
             String ipAddress,
             Instant startedAt,
             Instant lastAccessAt,
-            List<String> clients
+            List<String> clients,
+            boolean current
     ) {
     }
 
@@ -611,7 +643,8 @@ public class PublicTrustAndSecurityController {
             List<SecurityCredentialView> credentials,
             String enrollPasskeyUrl,
             String enrollTotpUrl,
-            String accountConsoleUrl
+            String accountConsoleUrl,
+            String currentSessionId
     ) {
     }
 }
