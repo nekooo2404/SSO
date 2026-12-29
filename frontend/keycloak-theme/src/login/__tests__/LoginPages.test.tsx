@@ -235,11 +235,12 @@ describe("Enterprise SSO Keycloakify Login Pages (Proposal v2.3 H02, H11, H12)",
     expect(reqOpts.allowCredentials?.[0]?.transports).toEqual(["internal", "hybrid"]);
   });
 
-  it("Error page renders friendly message and hides raw technical stack traces", () => {
+  it("Error page renders friendly message, hides raw traces, and restarts a fresh OIDC login instead of stale loginUrl", () => {
     const errorCtx: any = {
       pageId: "error.ftl",
       themeType: "login",
       realm: baseRealm,
+      client: { clientId: "admin-portal", baseUrl: "https://sso.qtsgroup.vn/" },
       locale: baseLocale,
       url: { loginUrl: "https://login.sso.local/realms/cty-b/login-actions/authenticate" },
       message: {
@@ -249,8 +250,12 @@ describe("Enterprise SSO Keycloakify Login Pages (Proposal v2.3 H02, H11, H12)",
       skipLink: false
     };
 
-    render(<KcPage kcContext={errorCtx} />);
+    const { container } = render(<KcPage kcContext={errorCtx} />);
     expect(screen.getByRole("alert")).toBeInTheDocument();
     expect(screen.getByText(/Không thể hoàn tất yêu cầu xác thực/i)).toBeInTheDocument();
+    const backLink = container.querySelector("a#backToApplication");
+    expect(backLink).not.toBeNull();
+    expect(backLink?.getAttribute("href")).toBe("/oauth2/authorization/cty-b");
+    expect(backLink?.getAttribute("href")).not.toContain("login-actions/authenticate");
   });
 });
