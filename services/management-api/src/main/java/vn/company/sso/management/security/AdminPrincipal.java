@@ -9,8 +9,20 @@ public record AdminPrincipal(
         String email,
         AdminRole role,
         UUID tenantId,
-        Instant authTime
+        Instant authTime,
+        String acr
 ) {
+
+    public AdminPrincipal(
+            String issuer,
+            String subject,
+            String email,
+            AdminRole role,
+            UUID tenantId,
+            Instant authTime
+    ) {
+        this(issuer, subject, email, role, tenantId, authTime, null);
+    }
 
     public boolean isGlobal() {
         return role == AdminRole.GLOBAL_ADMIN || role == AdminRole.SECURITY_APPROVER;

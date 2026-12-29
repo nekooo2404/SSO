@@ -408,9 +408,15 @@ public class KeycloakAdminHttpGateway implements KeycloakAdminGateway {
 
     @Override
     public void syncRealmMfaPolicy(String realmSlug, String mfaPolicy) {
+        syncRealmMfaPolicy(realmSlug, mfaPolicy, java.util.Set.of());
+    }
+
+    @Override
+    public void syncRealmMfaPolicy(String realmSlug, String mfaPolicy, java.util.Set<String> protectedAdminSubjects) {
         if (!StringUtils.hasText(realmSlug) || "master".equalsIgnoreCase(realmSlug) || "platform".equalsIgnoreCase(realmSlug)) {
             return;
         }
+        java.util.Set<String> adminSubs = protectedAdminSubjects != null ? protectedAdminSubjects : java.util.Set.of();
         boolean requireAll = "REQUIRED_ALL".equalsIgnoreCase(mfaPolicy);
         executeVoidWithClassification("syncRealmMfaPolicy(" + realmSlug + "," + mfaPolicy + ")", () -> {
             // 1. Update realm-level CONFIGURE_TOTP defaultAction so new users inherit the MFA policy
@@ -437,7 +443,9 @@ public class KeycloakAdminHttpGateway implements KeycloakAdminGateway {
                 // Realm does not define CONFIGURE_TOTP action
             }
 
-            // 2. Sync existing enabled users in this realm so REQUIRED_ALL forces enrollment immediately
+            // 2. Sync existing enabled users in this realm:
+            //    - REQUIRED_ALL forces enrollment for every unenrolled user.
+            //    - Protected active admins ALWAYS retain minimum MFA enrollment even under OPTIONAL / RISK_BASED.
             JsonNode users = restClient.get()
                     .uri(uriBuilder -> uriBuilder
                             .path("/admin/realms/{realm}/users")
@@ -455,6 +463,7 @@ public class KeycloakAdminHttpGateway implements KeycloakAdminGateway {
                 if (!StringUtils.hasText(uid) || !enabled) {
                     continue;
                 }
+                boolean mustRequireMfa = requireAll || adminSubs.contains(uid);
                 java.util.ArrayList<String> actions = new java.util.ArrayList<>();
                 JsonNode reqActions = user.path("requiredActions");
                 if (reqActions != null && reqActions.isArray()) {
@@ -465,7 +474,7 @@ public class KeycloakAdminHttpGateway implements KeycloakAdminGateway {
                     }
                 }
                 boolean hasAction = actions.contains("CONFIGURE_TOTP");
-                if (requireAll) {
+                if (mustRequireMfa) {
                     if (hasAction) {
                         continue;
                     }

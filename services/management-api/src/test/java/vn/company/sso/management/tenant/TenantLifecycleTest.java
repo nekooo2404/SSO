@@ -152,7 +152,8 @@ class TenantLifecycleTest {
                 "maker@company.vn",
                 AdminRole.GLOBAL_ADMIN,
                 null,
-                Instant.now().minusSeconds(60)
+                Instant.now().minusSeconds(60),
+                vn.company.sso.management.security.TestAuthSupport.LOA2_ACR
         );
         securityApprover = new AdminPrincipal(
                 PLATFORM_ISS,
@@ -160,7 +161,8 @@ class TenantLifecycleTest {
                 "checker@company.vn",
                 AdminRole.SECURITY_APPROVER,
                 null,
-                Instant.now().minusSeconds(60)
+                Instant.now().minusSeconds(60),
+                vn.company.sso.management.security.TestAuthSupport.LOA2_ACR
         );
     }
 

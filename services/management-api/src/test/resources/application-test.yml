@@ -15,6 +15,15 @@ spring:
 sso:
   governance:
     auto-approve-enabled: false
+    step-up-enforce-acr: true
+    step-up-required-acr: urn:qts:loa:2
+    step-up-max-age-seconds: 900
+    step-up-secret-handoff-max-age-seconds: 300
+    step-up-policy-change-max-age-seconds: 300
+    acr-loa-map:
+      "[urn:qts:loa:1]": 1
+      "[urn:qts:loa:2]": 2
+      "[1]": 1
   security:
     platform-issuer: https://login.sso.local/realms/platform
     hrm-audience: management-api

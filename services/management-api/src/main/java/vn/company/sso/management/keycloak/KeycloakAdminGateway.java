@@ -36,6 +36,10 @@ public interface KeycloakAdminGateway {
     }
 
     default void syncRealmMfaPolicy(String realmSlug, String mfaPolicy) {
+        syncRealmMfaPolicy(realmSlug, mfaPolicy, java.util.Set.of());
+    }
+
+    default void syncRealmMfaPolicy(String realmSlug, String mfaPolicy, java.util.Set<String> protectedAdminSubjects) {
     }
 
     void sendExecuteActionsEmail(String realmSlug, String userId, List<String> actions);

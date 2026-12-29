@@ -47,6 +47,10 @@ export interface ApiErrorBody {
   error?: string;
   message?: string;
   maxAge?: number;
+  requiredAcr?: string;
+  currentAcr?: string;
+  reason?: string;
+  operation?: string;
 }
 
 export type SessionPersona =
@@ -133,7 +137,10 @@ export interface TenantResponse {
 export interface UpdateTenantBrandingRequest {
   logoUrl?: string | null;
   primaryColor?: string | null;
-  mfaPolicy?: MfaPolicy;
+}
+
+export interface UpdateTenantMfaPolicyRequest {
+  mfaPolicy: MfaPolicy;
 }
 
 export interface ServiceHealthItem {

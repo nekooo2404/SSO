@@ -79,7 +79,11 @@ public class AdminPrincipalResolver {
                 : oidcUser.getClaimAsString("iss");
         String subject = oidcUser.getSubject();
         Instant authTime = extractAuthTime(oidcUser.getClaim("auth_time"));
-        return resolveByClaims(issuer, subject, authTime);
+        String acr = extractAcr(oidcUser.getClaim("acr"));
+        if (acr == null && oidcUser.getIdToken() != null) {
+            acr = extractAcr(oidcUser.getIdToken().getAuthenticationContextClass());
+        }
+        return resolveByClaims(issuer, subject, authTime, acr);
     }
 
     public AdminPrincipal resolve(Jwt jwt) {
@@ -94,10 +98,11 @@ public class AdminPrincipalResolver {
             throw new ForbiddenException("Bearer token rejected for admin API: " + tokenViolation);
         }
         Instant authTime = extractAuthTime(jwt.getClaim("auth_time"));
-        return resolveByClaims(issuer, subject, authTime);
+        String acr = extractAcr(jwt.getClaim("acr"));
+        return resolveByClaims(issuer, subject, authTime, acr);
     }
 
-    private AdminPrincipal resolveByClaims(String issuer, String subject, Instant authTime) {
+    private AdminPrincipal resolveByClaims(String issuer, String subject, Instant authTime, String acr) {
         if (issuer == null || issuer.isBlank() || subject == null || subject.isBlank()) {
             recordDenied(issuer, subject, null, "ADMIN_AUTH", "ADMIN_BINDING", subject, null, "missing_iss_or_sub");
             throw new ForbiddenException("Principal missing issuer or subject claim");
@@ -122,8 +127,17 @@ public class AdminPrincipalResolver {
                 binding.getEmail(),
                 binding.getRole(),
                 binding.getTenantId(),
-                authTime
+                authTime,
+                acr
         );
+    }
+
+    private String extractAcr(Object claim) {
+        if (claim == null) {
+            return null;
+        }
+        String text = String.valueOf(claim).trim();
+        return text.isEmpty() ? null : text;
     }
 
     public void assertCanAccessTenant(

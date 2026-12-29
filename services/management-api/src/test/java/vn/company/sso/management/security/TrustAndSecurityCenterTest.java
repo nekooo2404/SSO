@@ -141,23 +141,42 @@ class TrustAndSecurityCenterTest {
                         .with(TestAuthSupport.adminJwt(PLATFORM_ISS, GLOBAL_SUB, "global-wavea@qtsgroup.vn"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"logoUrl":"javascript:alert(1)","primaryColor":"#0f766e","mfaPolicy":"REQUIRED_ALL"}
+                                {"logoUrl":"javascript:alert(1)","primaryColor":"#0f766e"}
                                 """))
                 .andExpect(status().isBadRequest());
 
-        // Accept valid co-branding + MFA policy -> MUST sync Keycloak MFA policy
+        // Attempting to smuggle mfaPolicy through /branding is rejected (must use dedicated /mfa-policy)
         mockMvc.perform(patch("/api/v1/admin/tenants/{id}/branding", activeTenant.getId())
                         .with(TestAuthSupport.adminJwt(PLATFORM_ISS, GLOBAL_SUB, "global-wavea@qtsgroup.vn"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"logoUrl":"https://cdn.wavea.vn/brand.svg","primaryColor":"#0f766e","mfaPolicy":"REQUIRED_ALL"}
                                 """))
+                .andExpect(status().isBadRequest());
+
+        // Accept valid co-branding ONLY (no mfaPolicy)
+        mockMvc.perform(patch("/api/v1/admin/tenants/{id}/branding", activeTenant.getId())
+                        .with(TestAuthSupport.adminJwt(PLATFORM_ISS, GLOBAL_SUB, "global-wavea@qtsgroup.vn"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"logoUrl":"https://cdn.wavea.vn/brand.svg","primaryColor":"#0f766e"}
+                                """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.logoUrl").value("https://cdn.wavea.vn/brand.svg"))
-                .andExpect(jsonPath("$.primaryColor").value("#0f766e"))
+                .andExpect(jsonPath("$.primaryColor").value("#0f766e"));
+
+        // Dedicated MFA policy endpoint requires LoA 2 Step-Up MFA and syncs Keycloak with protected admin subjects
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .put("/api/v1/admin/tenants/{id}/mfa-policy", activeTenant.getId())
+                        .with(TestAuthSupport.adminJwt(PLATFORM_ISS, GLOBAL_SUB, "global-wavea@qtsgroup.vn"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"mfaPolicy":"REQUIRED_ALL"}
+                                """))
+                .andExpect(status().isOk())
                 .andExpect(jsonPath("$.mfaPolicy").value("REQUIRED_ALL"));
 
-        verify(keycloakAdminGateway).syncRealmMfaPolicy("wavea-corp", "REQUIRED_ALL");
+        verify(keycloakAdminGateway).syncRealmMfaPolicy("wavea-corp", "REQUIRED_ALL", java.util.Set.of());
 
         // Insert a CSV formula-injection payload in audit logs and export CSV
         auditService.record(new AuditRecordCmd(

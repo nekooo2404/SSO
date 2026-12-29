@@ -427,17 +427,39 @@ export function GovernancePage({ locale, currentUser }: GovernancePageProps) {
         logoUrl: brandLogoUrl.trim() || null,
         primaryColor: brandPrimaryColor.trim() || null
       };
-      if (brandMfaPolicyKnown || brandMfaPolicyDirty) {
-        payload.mfaPolicy = brandMfaPolicy;
-      }
       const updatedTenant = await apiClient.updateTenantBranding(selectedTenantId, payload);
       setTenants((prev) => prev.map((t) => (t.id === updatedTenant.id ? updatedTenant : t)));
       await reloadOverview(selectedTenantId);
       setBrandModalOpen(false);
       setNotice(
         locale === "vi"
-          ? "Đã cập nhật nhận diện QTS Co-brand và chính sách MFA doanh nghiệp."
-          : "Enterprise QTS Co-branding and MFA policy updated."
+          ? "Đã cập nhật nhận diện thương hiệu QTS Co-brand."
+          : "Enterprise QTS Co-branding updated."
+      );
+    } catch (err) {
+      if (!(err instanceof StepUpRequiredError)) {
+        setError(err instanceof ApiError ? err.message : String(err));
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSaveMfaPolicy() {
+    if (!selectedTenantId) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const updatedTenant = await apiClient.updateTenantMfaPolicy(selectedTenantId, brandMfaPolicy);
+      setTenants((prev) => prev.map((t) => (t.id === updatedTenant.id ? updatedTenant : t)));
+      await reloadOverview(selectedTenantId);
+      setBrandMfaPolicyDirty(false);
+      setBrandModalOpen(false);
+      setNotice(
+        locale === "vi"
+          ? "Đã cập nhật chính sách MFA doanh nghiệp (quản trị viên luôn duy trì mức MFA tối thiểu)."
+          : "Enterprise MFA policy updated (administrators always maintain minimum MFA enforcement)."
       );
     } catch (err) {
       if (!(err instanceof StepUpRequiredError)) {
@@ -1806,52 +1828,71 @@ export function GovernancePage({ locale, currentUser }: GovernancePageProps) {
                 </div>
               </div>
 
-              <div>
-                <label htmlFor="brand-mfa-policy" className="mb-1 block text-xs font-medium text-[var(--text-primary)]">
-                  {locale === "vi" ? "Chính sách Xác thực đa lớp (MFA / Passkey)" : "Multi-Factor Authentication Policy"}
-                </label>
-                <select
-                  id="brand-mfa-policy"
-                  data-testid="brand-mfa-policy-select"
-                  value={brandMfaPolicy}
-                  onChange={(e) => {
-                    setBrandMfaPolicy(e.target.value as MfaPolicy);
-                    setBrandMfaPolicyDirty(true);
-                  }}
-                  className="wm-select h-10 w-full px-3 text-sm"
-                >
-                  <option value="RISK_BASED">
-                    {locale === "vi"
-                      ? "Phân tầng theo rủi ro — Bắt buộc Quản trị & Chủ DN (Khuyến nghị)"
-                      : "Risk-Based — Mandatory for Admins & Owners (Recommended)"}
-                  </option>
-                  <option value="REQUIRED_ALL">
-                    {locale === "vi"
-                      ? "Bắt buộc 100% toàn bộ nhân sự doanh nghiệp (Chuẩn ISO/Tài chính)"
-                      : "Mandatory 100% Organization-wide (ISO / Finance)"}
-                  </option>
-                  <option value="OPTIONAL">
-                    {locale === "vi" ? "Tùy chọn theo người dùng" : "Optional per user"}
-                  </option>
-                </select>
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setBrandModalOpen(false)}
-                  className="wm-btn-secondary h-10 px-4 text-xs"
-                >
-                  {m.common.cancel}
-                </button>
+              <div className="flex justify-end gap-2 pt-1">
                 <button
                   type="submit"
                   data-testid="save-brand-mfa-btn"
                   disabled={busy}
                   className="wm-btn-primary h-10 px-4 text-xs"
                 >
-                  {m.common.save}
+                  {locale === "vi" ? "Lưu logo & màu sắc" : "Save branding"}
                 </button>
+              </div>
+
+              <div className="border-t border-[var(--border-subtle)] pt-4 space-y-3">
+                <div>
+                  <label htmlFor="brand-mfa-policy" className="mb-1 block text-xs font-semibold text-[var(--text-primary)]">
+                    {locale === "vi" ? "Chính sách Xác thực đa lớp (MFA / Passkey)" : "Multi-Factor Authentication Policy"}
+                  </label>
+                  <p className="mb-2 text-[11px] text-[var(--text-muted)]">
+                    {locale === "vi"
+                      ? "Thay đổi chính sách MFA tách riêng với logo và yêu cầu xác thực bước 2 (LoA 2). Tài khoản quản trị luôn duy trì MFA bắt buộc."
+                      : "MFA policy changes are separated from branding and require Step-Up MFA (LoA 2). Administrators always keep mandatory MFA."}
+                  </p>
+                  <select
+                    id="brand-mfa-policy"
+                    data-testid="brand-mfa-policy-select"
+                    value={brandMfaPolicy}
+                    onChange={(e) => {
+                      setBrandMfaPolicy(e.target.value as MfaPolicy);
+                      setBrandMfaPolicyDirty(true);
+                    }}
+                    className="wm-select h-10 w-full px-3 text-sm"
+                  >
+                    <option value="RISK_BASED">
+                      {locale === "vi"
+                        ? "Phân tầng theo rủi ro — Bắt buộc Quản trị & Chủ DN (Khuyến nghị)"
+                        : "Risk-Based — Mandatory for Admins & Owners (Recommended)"}
+                    </option>
+                    <option value="REQUIRED_ALL">
+                      {locale === "vi"
+                        ? "Bắt buộc 100% toàn bộ nhân sự doanh nghiệp (Chuẩn ISO/Tài chính)"
+                        : "Mandatory 100% Organization-wide (ISO / Finance)"}
+                    </option>
+                    <option value="OPTIONAL">
+                      {locale === "vi" ? "Tùy chọn theo người dùng (quản trị viên vẫn bắt buộc MFA)" : "Optional per user (admins still require MFA)"}
+                    </option>
+                  </select>
+                </div>
+
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setBrandModalOpen(false)}
+                    className="wm-btn-secondary h-10 px-4 text-xs"
+                  >
+                    {m.common.cancel}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="save-mfa-policy-btn"
+                    disabled={busy || (!brandMfaPolicyKnown && !brandMfaPolicyDirty)}
+                    onClick={() => void handleSaveMfaPolicy()}
+                    className="wm-btn-primary h-10 px-4 text-xs"
+                  >
+                    {locale === "vi" ? "Lưu chính sách MFA (LoA 2)" : "Update MFA Policy (LoA 2)"}
+                  </button>
+                </div>
               </div>
             </form>
           );

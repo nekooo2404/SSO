@@ -139,6 +139,7 @@ public class SessionContextService {
                     principal.role(),
                     principal.tenantId(),
                     principal.authTime(),
+                    principal.acr(),
                     isGlobal,
                     persona,
                     binding.isCompanyOwner() || principal.role() == AdminRole.TENANT_ADMIN,
@@ -171,6 +172,7 @@ public class SessionContextService {
                         null,
                         tenant.getId(),
                         claims.authTime(),
+                        claims.acr(),
                         false,
                         persona,
                         false,
@@ -270,15 +272,21 @@ public class SessionContextService {
             return new RawClaims(
                     jwt.getIssuer() != null ? jwt.getIssuer().toString() : jwt.getClaimAsString("iss"),
                     jwt.getSubject(),
-                    extractAuthTime(jwt.getClaim("auth_time"))
+                    extractAuthTime(jwt.getClaim("auth_time")),
+                    extractAcr(jwt.getClaim("acr"))
             );
         }
         if (authentication instanceof OAuth2AuthenticationToken oauth2Auth
                 && oauth2Auth.getPrincipal() instanceof OidcUser oidcUser) {
+            String acr = extractAcr(oidcUser.getClaim("acr"));
+            if (acr == null && oidcUser.getIdToken() != null) {
+                acr = extractAcr(oidcUser.getIdToken().getAuthenticationContextClass());
+            }
             return new RawClaims(
                     oidcUser.getIssuer() != null ? oidcUser.getIssuer().toString() : oidcUser.getClaimAsString("iss"),
                     oidcUser.getSubject(),
-                    extractAuthTime(oidcUser.getClaim("auth_time"))
+                    extractAuthTime(oidcUser.getClaim("auth_time")),
+                    acr
             );
         }
         Object principal = authentication.getPrincipal();
@@ -286,17 +294,31 @@ public class SessionContextService {
             return new RawClaims(
                     jwt.getIssuer() != null ? jwt.getIssuer().toString() : jwt.getClaimAsString("iss"),
                     jwt.getSubject(),
-                    extractAuthTime(jwt.getClaim("auth_time"))
+                    extractAuthTime(jwt.getClaim("auth_time")),
+                    extractAcr(jwt.getClaim("acr"))
             );
         }
         if (principal instanceof OidcUser oidcUser) {
+            String acr = extractAcr(oidcUser.getClaim("acr"));
+            if (acr == null && oidcUser.getIdToken() != null) {
+                acr = extractAcr(oidcUser.getIdToken().getAuthenticationContextClass());
+            }
             return new RawClaims(
                     oidcUser.getIssuer() != null ? oidcUser.getIssuer().toString() : oidcUser.getClaimAsString("iss"),
                     oidcUser.getSubject(),
-                    extractAuthTime(oidcUser.getClaim("auth_time"))
+                    extractAuthTime(oidcUser.getClaim("auth_time")),
+                    acr
             );
         }
-        return new RawClaims(null, null, null);
+        return new RawClaims(null, null, null, null);
+    }
+
+    private String extractAcr(Object claim) {
+        if (claim == null) {
+            return null;
+        }
+        String text = String.valueOf(claim).trim();
+        return text.isEmpty() ? null : text;
     }
 
     private Instant extractAuthTime(Object claim) {
@@ -316,7 +338,7 @@ public class SessionContextService {
         return null;
     }
 
-    private record RawClaims(String issuer, String subject, Instant authTime) {
+    private record RawClaims(String issuer, String subject, Instant authTime, String acr) {
     }
 
     private record LauncherBundle(List<String> appAdminProducts, List<LauncherAppItem> entitledApps) {
@@ -355,6 +377,7 @@ public class SessionContextService {
             AdminRole role,
             UUID tenantId,
             Instant authTime,
+            String acr,
             boolean global,
             String persona,
             boolean companyOwner,

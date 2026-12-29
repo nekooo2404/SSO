@@ -179,6 +179,7 @@ export function App() {
   const [sessionStatus, setSessionStatus] = useState<SessionStatus>("loading");
   const [sessionError, setSessionError] = useState<string | null>(null);
   const [stepUpMaxAge, setStepUpMaxAge] = useState<number | null>(null);
+  const [stepUpRequiredAcr, setStepUpRequiredAcr] = useState<string>("urn:qts:loa:2");
 
   const [companyId, setCompanyId] = useState<string>(() => readRememberedCompanyId());
   const [wasRemembered, setWasRemembered] = useState<boolean>(() => readRememberedCompanyId() !== "");
@@ -244,8 +245,9 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    const unsubscribe = apiClient.onStepUpRequired((maxAge) => {
+    const unsubscribe = apiClient.onStepUpRequired((maxAge, requiredAcr) => {
       setStepUpMaxAge(maxAge);
+      setStepUpRequiredAcr(requiredAcr ?? "urn:qts:loa:2");
     });
     return unsubscribe;
   }, []);
@@ -295,7 +297,10 @@ export function App() {
   function handleStepUpReauth() {
     const realmSlug = extractRealmSlugFromIssuer(currentUser?.issuer);
     const maxAge = stepUpMaxAge ?? 900;
-    navigateTo(`/oauth2/authorization/${encodeURIComponent(realmSlug)}?max_age=${maxAge}`);
+    const acr = stepUpRequiredAcr || "urn:qts:loa:2";
+    navigateTo(
+      `/oauth2/authorization/${encodeURIComponent(realmSlug)}?max_age=${maxAge}&acr_values=${encodeURIComponent(acr)}`
+    );
   }
 
   async function handleUnifiedLogin(e: FormEvent) {

@@ -3,6 +3,7 @@ package vn.company.sso.management.config;
 import jakarta.validation.ConstraintViolationException;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -29,7 +30,30 @@ public class GlobalExceptionHandler {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("error", "STEP_UP_REQUIRED");
         body.put("maxAge", ex.getMaxAge());
-        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(body);
+        if (ex.getRequiredAcr() != null) {
+            body.put("requiredAcr", ex.getRequiredAcr());
+        }
+        if (ex.getCurrentAcr() != null) {
+            body.put("currentAcr", ex.getCurrentAcr());
+        }
+        if (ex.getReason() != null) {
+            body.put("reason", ex.getReason());
+        }
+        if (ex.getOperation() != null) {
+            body.put("operation", ex.getOperation().name());
+        }
+
+        StringBuilder wwwAuth = new StringBuilder(
+                "Bearer error=\"insufficient_user_authentication\", error_description=\"Step-up MFA required\""
+        );
+        if (ex.getRequiredAcr() != null && !ex.getRequiredAcr().isBlank()) {
+            wwwAuth.append(", acr_values=\"").append(ex.getRequiredAcr().replace("\"", "")).append("\"");
+        }
+        wwwAuth.append(", max_age=\"").append(ex.getMaxAge()).append("\"");
+
+        return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                .header(HttpHeaders.WWW_AUTHENTICATE, wwwAuth.toString())
+                .body(body);
     }
 
     @ExceptionHandler({ForbiddenException.class, AccessDeniedException.class})

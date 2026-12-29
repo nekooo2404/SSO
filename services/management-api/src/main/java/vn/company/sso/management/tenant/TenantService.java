@@ -521,33 +521,27 @@ public class TenantService {
         boolean allowedRole = actor.role() == AdminRole.GLOBAL_ADMIN
                 || (actor.role() == AdminRole.TENANT_ADMIN && tenantId.equals(actor.tenantId()));
         if (!allowedRole) {
-            throw new ForbiddenException("Only Global Admin or the Enterprise Owner/Admin can update tenant branding and MFA policy");
+            throw new ForbiddenException("Only Global Admin or the Enterprise Owner/Admin can update tenant branding");
+        }
+        if (StringUtils.hasText(cmd.mfaPolicy())) {
+            throw new IllegalArgumentException(
+                    "MFA policy changes are separated from branding; use PUT /api/v1/admin/tenants/{id}/mfa-policy with Step-Up MFA"
+            );
         }
 
-        TenantEntity tenant = tenantRepository.findById(tenantId)
+        tenantRepository.findById(tenantId)
                 .orElseThrow(() -> new NotFoundException("Tenant not found: " + tenantId));
 
         String normalizedLogo = normalizeLogoUrl(cmd.logoUrl());
         String normalizedColor = normalizePrimaryColor(cmd.primaryColor());
 
-        String normalizedPolicy = tenant.getMfaPolicy();
-        if (StringUtils.hasText(cmd.mfaPolicy())) {
-            String candidate = cmd.mfaPolicy().trim().toUpperCase(java.util.Locale.ROOT);
-            if (!VALID_MFA_POLICIES.contains(candidate)) {
-                throw new IllegalArgumentException("mfaPolicy must be one of RISK_BASED, REQUIRED_ALL, OPTIONAL");
-            }
-            normalizedPolicy = candidate;
-        }
-
         final String finalLogo = normalizedLogo;
         final String finalColor = normalizedColor;
-        final String finalPolicy = normalizedPolicy;
         TenantEntity saved = Objects.requireNonNull(transactionTemplate.execute(status -> {
             TenantEntity managed = tenantRepository.findById(tenantId)
                     .orElseThrow(() -> new NotFoundException("Tenant not found: " + tenantId));
             managed.setLogoUrl(finalLogo);
             managed.setPrimaryColor(finalColor);
-            managed.setMfaPolicy(finalPolicy);
             managed.setUpdatedAt(Instant.now());
             return tenantRepository.saveAndFlush(managed);
         }));
@@ -565,11 +559,79 @@ public class TenantService {
                 toJson(Map.of(
                         "slug", saved.getSlug(),
                         "hasLogoUrl", saved.getLogoUrl() != null,
-                        "primaryColor", saved.getPrimaryColor() != null ? saved.getPrimaryColor() : "",
-                        "mfaPolicy", saved.getMfaPolicy()
+                        "primaryColor", saved.getPrimaryColor() != null ? saved.getPrimaryColor() : ""
                 ))
         ));
         return saved;
+    }
+
+    public MfaPolicyUpdateResult updateTenantMfaPolicy(AdminPrincipal actor, UUID tenantId, String rawMfaPolicy) {
+        Objects.requireNonNull(actor, "actor must not be null");
+        Objects.requireNonNull(tenantId, "tenantId must not be null");
+
+        boolean allowedRole = actor.role() == AdminRole.GLOBAL_ADMIN
+                || (actor.role() == AdminRole.TENANT_ADMIN && tenantId.equals(actor.tenantId()));
+        if (!allowedRole) {
+            throw new ForbiddenException("Only Global Admin or the Enterprise Owner/Admin can update tenant MFA policy");
+        }
+
+        // Enforce Step-Up MFA (LoA 2 + stricter 300s policy-change freshness window)
+        stepUpMfaGuard.requireStepUp(actor, vn.company.sso.management.security.StepUpOperation.POLICY_CHANGE);
+
+        if (!StringUtils.hasText(rawMfaPolicy)) {
+            throw new IllegalArgumentException("mfaPolicy is required and must be one of RISK_BASED, REQUIRED_ALL, OPTIONAL");
+        }
+        String candidate = rawMfaPolicy.trim().toUpperCase(java.util.Locale.ROOT);
+        if (!VALID_MFA_POLICIES.contains(candidate)) {
+            throw new IllegalArgumentException("mfaPolicy must be one of RISK_BASED, REQUIRED_ALL, OPTIONAL");
+        }
+
+        TenantEntity existing = tenantRepository.findById(tenantId)
+                .orElseThrow(() -> new NotFoundException("Tenant not found: " + tenantId));
+        if ("platform".equalsIgnoreCase(existing.getSlug()) && !"REQUIRED_ALL".equals(candidate)) {
+            throw new ForbiddenException("Platform realm minimum MFA policy (REQUIRED_ALL) cannot be downgraded");
+        }
+
+        String previousPolicy = existing.getMfaPolicy();
+        TenantEntity saved = Objects.requireNonNull(transactionTemplate.execute(status -> {
+            TenantEntity managed = tenantRepository.findById(tenantId)
+                    .orElseThrow(() -> new NotFoundException("Tenant not found: " + tenantId));
+            managed.setMfaPolicy(candidate);
+            managed.setUpdatedAt(Instant.now());
+            return tenantRepository.saveAndFlush(managed);
+        }));
+
+        java.util.Set<String> protectedAdminSubjects = adminBindingRepository.findByTenantIdAndActiveTrue(tenantId)
+                .stream()
+                .map(vn.company.sso.management.security.AdminBindingEntity::getSubject)
+                .filter(StringUtils::hasText)
+                .collect(java.util.stream.Collectors.toUnmodifiableSet());
+
+        auditService.record(new AuditRecordCmd(
+                CorrelationIdFilter.currentCorrelationId(),
+                null,
+                actor.issuer(),
+                actor.subject(),
+                saved.getId(),
+                "TENANT_MFA_POLICY_UPDATE",
+                "TENANT",
+                saved.getId().toString(),
+                "UPDATED",
+                toJson(Map.of(
+                        "slug", saved.getSlug(),
+                        "previousMfaPolicy", previousPolicy != null ? previousPolicy : "",
+                        "mfaPolicy", saved.getMfaPolicy(),
+                        "protectedAdminCount", protectedAdminSubjects.size(),
+                        "actorAcr", actor.acr() != null ? actor.acr() : ""
+                ))
+        ));
+        return new MfaPolicyUpdateResult(saved, protectedAdminSubjects);
+    }
+
+    public record MfaPolicyUpdateResult(
+            TenantEntity tenant,
+            java.util.Set<String> protectedAdminSubjects
+    ) {
     }
 
     public record CreateTenantCmd(

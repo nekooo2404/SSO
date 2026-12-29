@@ -138,7 +138,7 @@ class QSystemHrmReconciliationTest {
                 true,
                 now
         ));
-        globalAdmin = new AdminPrincipal(PLATFORM_ISS, adminSub, "superadmin@qtsgroup.vn", AdminRole.GLOBAL_ADMIN, null, now);
+        globalAdmin = new AdminPrincipal(PLATFORM_ISS, adminSub, "superadmin@qtsgroup.vn", AdminRole.GLOBAL_ADMIN, null, now, vn.company.sso.management.security.TestAuthSupport.LOA2_ACR);
     }
 
     @AfterEach

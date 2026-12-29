@@ -373,7 +373,7 @@ public class AppRegistryService {
         adminPrincipalResolver.assertCanAccessTenant(actor, app.getTenantId(), "APP_PROMOTE_PILOT", null);
 
         // 2. Fresh step-up MFA
-        stepUpMfaGuard.requireFreshMfa(actor);
+        stepUpMfaGuard.requireStepUp(actor, vn.company.sso.management.security.StepUpOperation.SENSITIVE_ADMIN_MUTATION);
 
         // 3. Status & optimistic lock version
         if (app.getStatus() != AppStatus.REGISTERED) {
@@ -424,7 +424,7 @@ public class AppRegistryService {
         adminPrincipalResolver.assertCanAccessTenant(actor, app.getTenantId(), "APP_ACTIVATE", null);
 
         // 2. Fresh step-up MFA
-        stepUpMfaGuard.requireFreshMfa(actor);
+        stepUpMfaGuard.requireStepUp(actor, vn.company.sso.management.security.StepUpOperation.SENSITIVE_ADMIN_MUTATION);
 
         // 3. Status & optimistic lock version
         if (app.getStatus() != AppStatus.PILOT) {
@@ -468,8 +468,8 @@ public class AppRegistryService {
         ApplicationEntity app = loadAppOrThrow(appId);
         adminPrincipalResolver.assertCanAccessTenant(actor, app.getTenantId(), "APP_SECRET_HANDOFF", null);
 
-        // 2. Fresh step-up MFA
-        stepUpMfaGuard.requireFreshMfa(actor);
+        // 2. Fresh step-up MFA (stricter secret-handoff window + LoA 2)
+        stepUpMfaGuard.requireStepUp(actor, vn.company.sso.management.security.StepUpOperation.SECRET_HANDOFF);
 
         // 3. Reject if already handed off or not provisioned
         if (app.isSecretHandedOff()) {
@@ -607,7 +607,7 @@ public class AppRegistryService {
         adminPrincipalResolver.assertCanAccessTenant(actor, app.getTenantId(), "APP_IP_CUTOVER", null);
 
         // 2. Fresh step-up MFA
-        stepUpMfaGuard.requireFreshMfa(actor);
+        stepUpMfaGuard.requireStepUp(actor, vn.company.sso.management.security.StepUpOperation.SENSITIVE_ADMIN_MUTATION);
 
         // 3. Require app in {REGISTERED, PILOT, ACTIVE}
         assertIpMutableStatus(app, "cutover IP/CIDR");
@@ -692,7 +692,7 @@ public class AppRegistryService {
         adminPrincipalResolver.assertCanAccessTenant(actor, app.getTenantId(), "APP_IP_ROLLBACK", null);
 
         // 2. Fresh step-up MFA
-        stepUpMfaGuard.requireFreshMfa(actor);
+        stepUpMfaGuard.requireStepUp(actor, vn.company.sso.management.security.StepUpOperation.SENSITIVE_ADMIN_MUTATION);
 
         // 3. Require app in {REGISTERED, PILOT, ACTIVE}
         assertIpMutableStatus(app, "rollback IP/CIDR");

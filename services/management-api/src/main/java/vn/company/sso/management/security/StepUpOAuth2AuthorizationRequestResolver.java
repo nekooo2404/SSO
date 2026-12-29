@@ -6,8 +6,10 @@ import org.springframework.security.oauth2.client.web.DefaultOAuth2Authorization
 import org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequestCustomizers;
 import org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequestResolver;
 import org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationRequest;
+import vn.company.sso.management.config.GovernanceProperties;
 
 import java.util.Objects;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 public class StepUpOAuth2AuthorizationRequestResolver implements OAuth2AuthorizationRequestResolver {
@@ -16,12 +18,29 @@ public class StepUpOAuth2AuthorizationRequestResolver implements OAuth2Authoriza
     private static final Pattern DIGITS_ONLY = Pattern.compile("^\\d+$");
 
     private final DefaultOAuth2AuthorizationRequestResolver delegate;
+    private final String defaultStepUpAcr;
+    private final Set<String> allowedAcrValues;
 
     public StepUpOAuth2AuthorizationRequestResolver(
             ClientRegistrationRepository clientRegistrationRepository,
             String authorizationRequestBaseUri
     ) {
+        this(
+                clientRegistrationRepository,
+                authorizationRequestBaseUri,
+                new GovernanceProperties()
+        );
+    }
+
+    public StepUpOAuth2AuthorizationRequestResolver(
+            ClientRegistrationRepository clientRegistrationRepository,
+            String authorizationRequestBaseUri,
+            GovernanceProperties governanceProperties
+    ) {
         Objects.requireNonNull(clientRegistrationRepository, "clientRegistrationRepository must not be null");
+        GovernanceProperties effectiveProps = governanceProperties != null ? governanceProperties : new GovernanceProperties();
+        this.defaultStepUpAcr = effectiveProps.getStepUpRequiredAcr();
+        this.allowedAcrValues = Set.copyOf(effectiveProps.getAcrLoaMap().keySet());
         this.delegate = new DefaultOAuth2AuthorizationRequestResolver(
                 clientRegistrationRepository,
                 authorizationRequestBaseUri
@@ -32,14 +51,14 @@ public class StepUpOAuth2AuthorizationRequestResolver implements OAuth2Authoriza
     @Override
     public OAuth2AuthorizationRequest resolve(HttpServletRequest request) {
         OAuth2AuthorizationRequest authRequest = safeResolve(() -> delegate.resolve(request));
-        return applyMaxAge(authRequest, request);
+        return applyStepUpParameters(authRequest, request);
     }
 
     @Override
     public OAuth2AuthorizationRequest resolve(HttpServletRequest request, String clientRegistrationId) {
         OAuth2AuthorizationRequest authRequest =
                 safeResolve(() -> delegate.resolve(request, clientRegistrationId));
-        return applyMaxAge(authRequest, request);
+        return applyStepUpParameters(authRequest, request);
     }
 
     private OAuth2AuthorizationRequest safeResolve(java.util.function.Supplier<OAuth2AuthorizationRequest> supplier) {
@@ -50,7 +69,7 @@ public class StepUpOAuth2AuthorizationRequestResolver implements OAuth2Authoriza
         }
     }
 
-    private OAuth2AuthorizationRequest applyMaxAge(
+    private OAuth2AuthorizationRequest applyStepUpParameters(
             OAuth2AuthorizationRequest authRequest,
             HttpServletRequest request
     ) {
@@ -59,13 +78,22 @@ public class StepUpOAuth2AuthorizationRequestResolver implements OAuth2Authoriza
         }
         String rawMaxAge = request.getParameter("max_age");
         String rawPrompt = request.getParameter("prompt");
+        String rawAcrValues = request.getParameter("acr_values");
+
         boolean hasValidMaxAge = rawMaxAge != null && !rawMaxAge.isBlank()
                 && DIGITS_ONLY.matcher(rawMaxAge.trim()).matches();
         boolean forceLoginPrompt = rawPrompt != null && "login".equals(rawPrompt.trim());
+        String validatedAcr = validateAcrValues(rawAcrValues);
 
-        if (!hasValidMaxAge && !forceLoginPrompt) {
+        // When step-up max_age is explicitly requested without acr_values, enforce the configured step-up ACR (LoA 2)
+        if (validatedAcr == null && hasValidMaxAge && defaultStepUpAcr != null && !defaultStepUpAcr.isBlank()) {
+            validatedAcr = defaultStepUpAcr;
+        }
+
+        if (!hasValidMaxAge && !forceLoginPrompt && validatedAcr == null) {
             return authRequest;
         }
+
         long capped = -1;
         if (hasValidMaxAge) {
             long parsed;
@@ -77,15 +105,30 @@ public class StepUpOAuth2AuthorizationRequestResolver implements OAuth2Authoriza
             capped = Math.min(parsed, MAX_ALLOWED_MAX_AGE_SECONDS);
         }
         final long finalMaxAge = capped;
+        final String finalAcrValues = validatedAcr;
         return OAuth2AuthorizationRequest.from(authRequest)
                 .additionalParameters(params -> {
                     if (finalMaxAge >= 0) {
                         params.put("max_age", String.valueOf(finalMaxAge));
+                    }
+                    if (finalAcrValues != null) {
+                        params.put("acr_values", finalAcrValues);
                     }
                     if (forceLoginPrompt) {
                         params.put("prompt", "login");
                     }
                 })
                 .build();
+    }
+
+    private String validateAcrValues(String rawAcrValues) {
+        if (rawAcrValues == null || rawAcrValues.isBlank()) {
+            return null;
+        }
+        String trimmed = rawAcrValues.trim();
+        if (allowedAcrValues.contains(trimmed)) {
+            return trimmed;
+        }
+        return null;
     }
 }

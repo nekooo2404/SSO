@@ -183,10 +183,15 @@ public class SecurityConfig {
     public SecurityFilterChain portalSecurityFilterChain(
             HttpSecurity http,
             ClientRegistrationRepository clientRegistrationRepository,
+            GovernanceProperties governanceProperties,
             ObjectMapper objectMapper
     ) throws Exception {
         StepUpOAuth2AuthorizationRequestResolver authorizationRequestResolver =
-                new StepUpOAuth2AuthorizationRequestResolver(clientRegistrationRepository, "/oauth2/authorization");
+                new StepUpOAuth2AuthorizationRequestResolver(
+                        clientRegistrationRepository,
+                        "/oauth2/authorization",
+                        governanceProperties
+                );
 
         CookieCsrfTokenRepository csrfTokenRepository = CookieCsrfTokenRepository.withHttpOnlyFalse();
         CsrfTokenRequestAttributeHandler csrfHandler = new CsrfTokenRequestAttributeHandler();

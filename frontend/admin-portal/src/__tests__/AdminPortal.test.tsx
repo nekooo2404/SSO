@@ -750,7 +750,7 @@ describe("Custom Admin Portal", () => {
           return Promise.resolve(jsonResponse(SAMPLE_APPROVALS));
         }
         if (url.includes("/approve") && init?.method === "POST") {
-          return Promise.resolve(jsonResponse({ error: "STEP_UP_REQUIRED", maxAge: 900 }, 403));
+          return Promise.resolve(jsonResponse({ error: "STEP_UP_REQUIRED", maxAge: 900, requiredAcr: "urn:qts:loa:2" }, 403));
         }
         return Promise.resolve(jsonResponse([]));
       });
@@ -777,7 +777,9 @@ describe("Custom Admin Portal", () => {
         expect(screen.getByTestId("step-up-reauth-btn")).toBeInTheDocument();
       });
       await user.click(screen.getByTestId("step-up-reauth-btn"));
-      expect(assignSpy).toHaveBeenCalledWith("/oauth2/authorization/cty-b?max_age=900");
+      expect(assignSpy).toHaveBeenCalledWith(
+        "/oauth2/authorization/cty-b?max_age=900&acr_values=urn%3Aqts%3Aloa%3A2"
+      );
 
       await user.click(screen.getByTestId("logout-btn"));
       await waitFor(() => {

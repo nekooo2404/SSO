@@ -77,6 +77,7 @@ public class ApprovalController {
                 principal.role(),
                 principal.tenantId(),
                 principal.authTime(),
+                principal.acr(),
                 principal.isGlobal()
         );
     }
@@ -165,6 +166,7 @@ public class ApprovalController {
             AdminRole role,
             UUID tenantId,
             Instant authTime,
+            String acr,
             boolean global
     ) {
     }

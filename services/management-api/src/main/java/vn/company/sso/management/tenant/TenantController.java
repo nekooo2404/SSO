@@ -11,8 +11,10 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.RestController;
 import vn.company.sso.management.entitlement.TenantEntitlementService;
 import vn.company.sso.management.governance.ApprovalStatus;
@@ -110,7 +112,30 @@ public class TenantController {
                 )
         );
         if (updated.getStatus() == TenantStatus.ACTIVE) {
-            keycloakAdminGateway.syncRealmMfaPolicy(updated.getSlug(), updated.getMfaPolicy());
+            tenantEntitlementService.broadcastTenantSnapshotUpdate(updated);
+        }
+        return TenantResponse.from(updated);
+    }
+
+    @RequestMapping(path = "/{id}/mfa-policy", method = {RequestMethod.PUT, RequestMethod.PATCH})
+    public TenantResponse updateTenantMfaPolicy(
+            @PathVariable("id") UUID id,
+            @Valid @RequestBody UpdateTenantMfaPolicyRequest request,
+            Authentication authentication
+    ) {
+        AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
+        TenantService.MfaPolicyUpdateResult result = tenantService.updateTenantMfaPolicy(
+                principal,
+                id,
+                request.mfaPolicy()
+        );
+        TenantEntity updated = result.tenant();
+        if (updated.getStatus() == TenantStatus.ACTIVE) {
+            keycloakAdminGateway.syncRealmMfaPolicy(
+                    updated.getSlug(),
+                    updated.getMfaPolicy(),
+                    result.protectedAdminSubjects()
+            );
             tenantEntitlementService.broadcastTenantSnapshotUpdate(updated);
         }
         return TenantResponse.from(updated);
@@ -166,6 +191,11 @@ public class TenantController {
             String logoUrl,
             String primaryColor,
             String mfaPolicy
+    ) {
+    }
+
+    public record UpdateTenantMfaPolicyRequest(
+            @NotBlank String mfaPolicy
     ) {
     }
 

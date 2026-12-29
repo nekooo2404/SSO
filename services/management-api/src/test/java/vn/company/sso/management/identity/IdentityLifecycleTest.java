@@ -1093,7 +1093,7 @@ class IdentityLifecycleTest {
                 true,
                 Instant.now()
         ));
-        return new AdminPrincipal(issuer, subject, email, role, tenantId, Instant.now().minusSeconds(30));
+        return new AdminPrincipal(issuer, subject, email, role, tenantId, Instant.now().minusSeconds(30), vn.company.sso.management.security.TestAuthSupport.LOA2_ACR);
     }
 
     private IdentityRecordEntity createHrmIdentity(

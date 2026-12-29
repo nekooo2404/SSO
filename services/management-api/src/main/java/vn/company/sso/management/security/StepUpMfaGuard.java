@@ -10,6 +10,10 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
 
+/**
+ * Enforces RFC 9470 §6.1 Step-Up Authentication: verifies BOTH achieved Level of Authentication
+ * (via {@code acr} -> LoA mapping) AND {@code auth_time} freshness against per-operation policies.
+ */
 @Component
 public class StepUpMfaGuard {
 
@@ -29,17 +33,83 @@ public class StepUpMfaGuard {
     }
 
     public void requireFreshMfa(AdminPrincipal principal) {
-        int maxAge = governanceProperties.getStepUpMaxAgeSeconds();
+        requireStepUp(principal, StepUpOperation.SENSITIVE_ADMIN_MUTATION);
+    }
+
+    public void requireStepUp(AdminPrincipal principal, StepUpOperation operation) {
+        StepUpOperation effectiveOp = operation != null ? operation : StepUpOperation.SENSITIVE_ADMIN_MUTATION;
+        int maxAge = resolveMaxAgeSeconds(effectiveOp);
+        String requiredAcr = governanceProperties.getStepUpRequiredAcr();
+        String currentAcr = principal != null ? principal.acr() : null;
+
+        if (governanceProperties.isStepUpEnforceAcr()) {
+            int requiredLoa = Math.max(2, governanceProperties.resolveLoa(requiredAcr));
+            if (currentAcr == null || currentAcr.isBlank()) {
+                throw new StepUpRequiredException(
+                        maxAge,
+                        requiredAcr,
+                        null,
+                        "MISSING_ACR",
+                        effectiveOp,
+                        "Missing acr claim; step-up MFA (" + requiredAcr + ") required for " + effectiveOp
+                );
+            }
+            int achievedLoa = governanceProperties.resolveLoa(currentAcr);
+            if (achievedLoa < requiredLoa) {
+                throw new StepUpRequiredException(
+                        maxAge,
+                        requiredAcr,
+                        currentAcr,
+                        "INSUFFICIENT_ACR",
+                        effectiveOp,
+                        "Session acr=" + currentAcr + " (LoA " + achievedLoa + ") is below required "
+                                + requiredAcr + " (LoA " + requiredLoa + ") for " + effectiveOp
+                );
+            }
+        }
+
         Instant authTime = principal != null ? principal.authTime() : null;
         if (authTime == null) {
-            throw new StepUpRequiredException(maxAge, "Missing auth_time claim; step-up MFA required");
-        }
-        long ageSeconds = Duration.between(authTime, clock.instant()).getSeconds();
-        if (ageSeconds > maxAge || ageSeconds < -MAX_FUTURE_SKEW_SECONDS) {
             throw new StepUpRequiredException(
                     maxAge,
-                    "Step-up MFA required; auth_time age " + ageSeconds + "s exceeds maxAge " + maxAge + "s"
+                    requiredAcr,
+                    currentAcr,
+                    "MISSING_AUTH_TIME",
+                    effectiveOp,
+                    "Missing auth_time claim; step-up MFA required for " + effectiveOp
             );
         }
+        long ageSeconds = Duration.between(authTime, clock.instant()).getSeconds();
+        if (ageSeconds > maxAge) {
+            throw new StepUpRequiredException(
+                    maxAge,
+                    requiredAcr,
+                    currentAcr,
+                    "STALE_AUTH_TIME",
+                    effectiveOp,
+                    "Step-up MFA required; auth_time age " + ageSeconds + "s exceeds maxAge " + maxAge + "s for " + effectiveOp
+            );
+        }
+        if (ageSeconds < -MAX_FUTURE_SKEW_SECONDS) {
+            throw new StepUpRequiredException(
+                    maxAge,
+                    requiredAcr,
+                    currentAcr,
+                    "INVALID_AUTH_TIME",
+                    effectiveOp,
+                    "Step-up MFA required; auth_time is in the future (" + ageSeconds + "s) for " + effectiveOp
+            );
+        }
+    }
+
+    public int resolveMaxAgeSeconds(StepUpOperation operation) {
+        if (operation == null) {
+            return governanceProperties.getStepUpMaxAgeSeconds();
+        }
+        return switch (operation) {
+            case SECRET_HANDOFF -> governanceProperties.getStepUpSecretHandoffMaxAgeSeconds();
+            case POLICY_CHANGE -> governanceProperties.getStepUpPolicyChangeMaxAgeSeconds();
+            case APPROVAL_DECISION, SENSITIVE_ADMIN_MUTATION -> governanceProperties.getStepUpMaxAgeSeconds();
+        };
     }
 }

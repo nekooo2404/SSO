@@ -47,11 +47,30 @@
     "starttls": "{{SMTP_STARTTLS}}",
     "auth": "{{SMTP_AUTH}}"
   },
+  "attributes": {
+    "acr.loa.map": "{\"urn:qts:loa:1\":\"1\",\"urn:qts:loa:2\":\"2\"}"
+  },
   "browserFlow": "browser-mandatory-mfa",
+  "authenticatorConfig": [
+    {
+      "alias": "loa1-password-config",
+      "config": {
+        "loa-condition-level": "1",
+        "loa-max-age": "36000"
+      }
+    },
+    {
+      "alias": "loa2-mfa-config",
+      "config": {
+        "loa-condition-level": "2",
+        "loa-max-age": "900"
+      }
+    }
+  ],
   "authenticationFlows": [
     {
       "alias": "browser-mandatory-mfa",
-      "description": "Browser flow enforcing mandatory MFA (TOTP or WebAuthn Passkey) for all users",
+      "description": "Browser flow enforcing LoA-tiered Step-Up MFA (urn:qts:loa:1=Password, urn:qts:loa:2=Password+TOTP/WebAuthn)",
       "providerId": "basic-flow",
       "topLevel": true,
       "builtIn": false,
@@ -122,14 +141,15 @@
     },
     {
       "alias": "browser-mandatory-mfa-forms",
-      "description": "Username/Password followed by mandatory 2FA",
+      "description": "LoA 1 Password followed by LoA 2 Step-Up MFA",
       "providerId": "basic-flow",
       "topLevel": false,
       "builtIn": false,
       "authenticationExecutions": [
         {
-          "authenticator": "auth-username-password-form",
-          "requirement": "REQUIRED",
+          "authenticatorFlow": true,
+          "flowAlias": "browser-mandatory-mfa-loa1",
+          "requirement": "CONDITIONAL",
           "priority": 10,
           "userSetupAllowed": false
         },
@@ -143,18 +163,57 @@
       ]
     },
     {
-      "alias": "browser-mandatory-mfa-2fa",
-      "description": "Mandatory TOTP or WebAuthn Passkey verification (enrolled users must verify 2FA; new users proceed to CONFIGURE_TOTP required action)",
+      "alias": "browser-mandatory-mfa-loa1",
+      "description": "LoA 1: Username/Password form",
       "providerId": "basic-flow",
       "topLevel": false,
       "builtIn": false,
       "authenticationExecutions": [
         {
-          "authenticator": "conditional-user-configured",
+          "authenticator": "conditional-level-of-authentication",
+          "authenticatorConfig": "loa1-password-config",
+          "requirement": "REQUIRED",
+          "priority": 10,
+          "userSetupAllowed": false
+        },
+        {
+          "authenticator": "auth-username-password-form",
+          "requirement": "REQUIRED",
+          "priority": 20,
+          "userSetupAllowed": false
+        }
+      ]
+    },
+    {
+      "alias": "browser-mandatory-mfa-2fa",
+      "description": "LoA 2: Mandatory TOTP or WebAuthn Passkey verification",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "conditional-level-of-authentication",
+          "authenticatorConfig": "loa2-mfa-config",
           "requirement": "REQUIRED",
           "priority": 5,
           "userSetupAllowed": false
         },
+        {
+          "authenticatorFlow": true,
+          "flowAlias": "browser-mandatory-mfa-2fa-factors",
+          "requirement": "REQUIRED",
+          "priority": 10,
+          "userSetupAllowed": false
+        }
+      ]
+    },
+    {
+      "alias": "browser-mandatory-mfa-2fa-factors",
+      "description": "2FA factor alternatives (TOTP or WebAuthn Passkey)",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
         {
           "authenticator": "auth-otp-form",
           "requirement": "ALTERNATIVE",

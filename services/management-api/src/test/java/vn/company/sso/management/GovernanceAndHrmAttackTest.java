@@ -593,7 +593,7 @@ class GovernanceAndHrmAttackTest {
         adminBindingRepository.saveAndFlush(new AdminBindingEntity(
                 UUID.randomUUID(), issuer, subject, email, role, tenantId, true, Instant.now()
         ));
-        return new AdminPrincipal(issuer, subject, email, role, tenantId, Instant.now().minusSeconds(30));
+        return new AdminPrincipal(issuer, subject, email, role, tenantId, Instant.now().minusSeconds(30), TestAuthSupport.LOA2_ACR);
     }
 
     private org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.JwtRequestPostProcessor freshJwt(

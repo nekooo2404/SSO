@@ -52,11 +52,15 @@ export class StepUpRequiredError extends Error {
   readonly status = 403;
   readonly code = "STEP_UP_REQUIRED";
   readonly maxAge: number;
+  readonly requiredAcr?: string;
+  readonly reason?: string;
 
-  constructor(maxAge: number) {
-    super(`Step-up MFA re-authentication required (maxAge=${maxAge}s)`);
+  constructor(maxAge: number, requiredAcr?: string, reason?: string) {
+    super(`Step-up MFA re-authentication required (maxAge=${maxAge}s${requiredAcr ? `, acr=${requiredAcr}` : ""})`);
     this.name = "StepUpRequiredError";
     this.maxAge = maxAge;
+    this.requiredAcr = requiredAcr;
+    this.reason = reason;
   }
 }
 
@@ -74,7 +78,7 @@ export class ApiError extends Error {
   }
 }
 
-type StepUpHandler = (maxAge: number) => void;
+type StepUpHandler = (maxAge: number, requiredAcr?: string) => void;
 
 const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
@@ -196,8 +200,16 @@ class AdminApiClient {
       const errBody = (parsed && typeof parsed === "object" ? parsed : {}) as ApiErrorBody;
       if (response.status === 403 && errBody.error === "STEP_UP_REQUIRED") {
         const maxAge = typeof errBody.maxAge === "number" ? errBody.maxAge : 900;
-        this.stepUpHandler?.(maxAge);
-        throw new StepUpRequiredError(maxAge);
+        const requiredAcr = typeof errBody.requiredAcr === "string" && errBody.requiredAcr.trim() !== ""
+          ? errBody.requiredAcr.trim()
+          : undefined;
+        const reason = typeof errBody.reason === "string" ? errBody.reason : undefined;
+        if (requiredAcr) {
+          this.stepUpHandler?.(maxAge, requiredAcr);
+        } else {
+          this.stepUpHandler?.(maxAge);
+        }
+        throw new StepUpRequiredError(maxAge, requiredAcr, reason);
       }
       throw new ApiError(
         response.status,
@@ -258,6 +270,13 @@ class AdminApiClient {
     return this.request<TenantResponse>(`/api/v1/admin/tenants/${encodeURIComponent(id)}/branding`, {
       method: "PATCH",
       body: JSON.stringify(req)
+    });
+  }
+
+  updateTenantMfaPolicy(id: string, mfaPolicy: "RISK_BASED" | "REQUIRED_ALL" | "OPTIONAL"): Promise<TenantResponse> {
+    return this.request<TenantResponse>(`/api/v1/admin/tenants/${encodeURIComponent(id)}/mfa-policy`, {
+      method: "PUT",
+      body: JSON.stringify({ mfaPolicy })
     });
   }
 

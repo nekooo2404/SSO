@@ -92,7 +92,7 @@ public class ApprovalService {
                 ? UUID.randomUUID().toString()
                 : operationId.trim();
 
-        stepUpMfaGuard.requireFreshMfa(requester);
+        stepUpMfaGuard.requireStepUp(requester, vn.company.sso.management.security.StepUpOperation.APPROVAL_DECISION);
         enforceMakerEligibility(requester, actionType, tenantId, effectiveOpId);
 
         String normalizedPayload = (payloadJson == null || payloadJson.isBlank()) ? "{}" : payloadJson;
@@ -170,7 +170,7 @@ public class ApprovalService {
         Objects.requireNonNull(requestId, "requestId must not be null");
         Objects.requireNonNull(approver, "approver must not be null");
 
-        stepUpMfaGuard.requireFreshMfa(approver);
+        stepUpMfaGuard.requireStepUp(approver, vn.company.sso.management.security.StepUpOperation.APPROVAL_DECISION);
 
         // Transaction 1: authorize FIRST, validate state/version, commit APPROVED
         ApprovalRequestEntity approved = Objects.requireNonNull(transactionTemplate.execute(status -> {
@@ -210,7 +210,7 @@ public class ApprovalService {
         Objects.requireNonNull(requestId, "requestId must not be null");
         Objects.requireNonNull(approver, "approver must not be null");
 
-        stepUpMfaGuard.requireFreshMfa(approver);
+        stepUpMfaGuard.requireStepUp(approver, vn.company.sso.management.security.StepUpOperation.APPROVAL_DECISION);
 
         ApprovalRequestEntity rejected = Objects.requireNonNull(transactionTemplate.execute(status -> {
             ApprovalRequestEntity request = loadAuthorizedPendingForDecision(

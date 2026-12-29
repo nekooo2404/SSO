@@ -146,13 +146,13 @@ class GovernanceSecurityTest {
 
         AdminPrincipal freshPrincipal = new AdminPrincipal(
                 PLATFORM_ISS, "sub-fresh", "fresh@company.vn", AdminRole.GLOBAL_ADMIN, null,
-                fixedNow.minus(Duration.ofMinutes(5))
+                fixedNow.minus(Duration.ofMinutes(5)), "urn:qts:loa:2"
         );
         assertThatCode(() -> guard.requireFreshMfa(freshPrincipal)).doesNotThrowAnyException();
 
         AdminPrincipal stalePrincipal = new AdminPrincipal(
                 PLATFORM_ISS, "sub-stale", "stale@company.vn", AdminRole.GLOBAL_ADMIN, null,
-                fixedNow.minus(Duration.ofMinutes(20))
+                fixedNow.minus(Duration.ofMinutes(20)), "urn:qts:loa:2"
         );
         assertThatThrownBy(() -> guard.requireFreshMfa(stalePrincipal))
                 .isInstanceOf(StepUpRequiredException.class)
@@ -164,7 +164,7 @@ class GovernanceSecurityTest {
         UUID tenantA = insertTenant("tenant-sod-" + UUID.randomUUID());
         AdminPrincipal requester = new AdminPrincipal(
                 PLATFORM_ISS, "global-same-actor", "ga@company.vn", AdminRole.GLOBAL_ADMIN, null,
-                Instant.now().minusSeconds(60)
+                Instant.now().minusSeconds(60), "urn:qts:loa:2"
         );
 
         ApprovalRequestEntity request = approvalService.submitRequest(
@@ -193,7 +193,8 @@ class GovernanceSecurityTest {
                 "ta1@company.vn",
                 AdminRole.TENANT_ADMIN,
                 tenantA,
-                Instant.now().minusSeconds(60)
+                Instant.now().minusSeconds(60),
+                "urn:qts:loa:2"
         );
         AdminPrincipal otherTenantAdmin = new AdminPrincipal(
                 "https://login.sso.local/realms/tenant-role",
@@ -201,7 +202,8 @@ class GovernanceSecurityTest {
                 "ta2@company.vn",
                 AdminRole.TENANT_ADMIN,
                 tenantA,
-                Instant.now().minusSeconds(60)
+                Instant.now().minusSeconds(60),
+                "urn:qts:loa:2"
         );
 
         ApprovalRequestEntity request = approvalService.submitRequest(
@@ -224,11 +226,11 @@ class GovernanceSecurityTest {
         UUID tenantA = insertTenant("tenant-ver-" + UUID.randomUUID());
         AdminPrincipal requester = new AdminPrincipal(
                 PLATFORM_ISS, "ga-maker-ver", "maker@company.vn", AdminRole.GLOBAL_ADMIN, null,
-                Instant.now().minusSeconds(60)
+                Instant.now().minusSeconds(60), "urn:qts:loa:2"
         );
         AdminPrincipal approver = new AdminPrincipal(
                 PLATFORM_ISS, "sec-checker-ver", "checker@company.vn", AdminRole.SECURITY_APPROVER, null,
-                Instant.now().minusSeconds(60)
+                Instant.now().minusSeconds(60), "urn:qts:loa:2"
         );
 
         ApprovalRequestEntity request = approvalService.submitRequest(
@@ -282,7 +284,7 @@ class GovernanceSecurityTest {
 
         AdminPrincipal requester = new AdminPrincipal(
                 PLATFORM_ISS, "ga-auto", "ga-auto@company.vn", AdminRole.GLOBAL_ADMIN, null,
-                Instant.now().minusSeconds(30)
+                Instant.now().minusSeconds(30), "urn:qts:loa:2"
         );
         String opId = "op-auto-" + UUID.randomUUID();
 
@@ -357,7 +359,7 @@ class GovernanceSecurityTest {
 
         AdminPrincipal makerPrincipal = new AdminPrincipal(
                 PLATFORM_ISS, makerSub, "maker@company.vn", AdminRole.GLOBAL_ADMIN, null,
-                Instant.now().minusSeconds(60)
+                Instant.now().minusSeconds(60), "urn:qts:loa:2"
         );
         ApprovalRequestEntity pending = approvalService.submitRequest(
                 makerPrincipal, ActionType.APP_REGISTER, tenantA, appHttpId.toString(),
@@ -487,19 +489,19 @@ class GovernanceSecurityTest {
         // Submit USER_DELETE in tenant A and tenant B
         AdminPrincipal taAPrincipal = new AdminPrincipal(
                 "https://login.sso.local/realms/a", taASub, "ta-a@company.vn",
-                AdminRole.TENANT_ADMIN, tenantA, Instant.now().minusSeconds(30)
+                AdminRole.TENANT_ADMIN, tenantA, Instant.now().minusSeconds(30), "urn:qts:loa:2"
         );
         AdminPrincipal taA2Principal = new AdminPrincipal(
                 "https://login.sso.local/realms/a", taA2Sub, "ta-a2@company.vn",
-                AdminRole.TENANT_ADMIN, tenantA, Instant.now().minusSeconds(30)
+                AdminRole.TENANT_ADMIN, tenantA, Instant.now().minusSeconds(30), "urn:qts:loa:2"
         );
         AdminPrincipal taBPrincipal = new AdminPrincipal(
                 "https://login.sso.local/realms/b", taBSub, "ta-b@company.vn",
-                AdminRole.TENANT_ADMIN, tenantB, Instant.now().minusSeconds(30)
+                AdminRole.TENANT_ADMIN, tenantB, Instant.now().minusSeconds(30), "urn:qts:loa:2"
         );
         AdminPrincipal secApprover = new AdminPrincipal(
                 PLATFORM_ISS, "sec-del-check", "sec@company.vn",
-                AdminRole.SECURITY_APPROVER, null, Instant.now().minusSeconds(30)
+                AdminRole.SECURITY_APPROVER, null, Instant.now().minusSeconds(30), "urn:qts:loa:2"
         );
 
         UUID userA1Id = UUID.randomUUID();
@@ -571,7 +573,8 @@ class GovernanceSecurityTest {
                 "a@company.vn",
                 AdminRole.TENANT_ADMIN,
                 tenantA,
-                Instant.now().minusSeconds(30)
+                Instant.now().minusSeconds(30),
+                "urn:qts:loa:2"
         );
         AdminPrincipal attackerTenantB = new AdminPrincipal(
                 "https://login.sso.local/realms/idor-b",
@@ -579,7 +582,8 @@ class GovernanceSecurityTest {
                 "b@company.vn",
                 AdminRole.TENANT_ADMIN,
                 tenantB,
-                Instant.now().minusSeconds(30)
+                Instant.now().minusSeconds(30),
+                "urn:qts:loa:2"
         );
 
         ApprovalRequestEntity pending = approvalService.submitRequest(
@@ -640,11 +644,11 @@ class GovernanceSecurityTest {
 
         AdminPrincipal maker = new AdminPrincipal(
                 PLATFORM_ISS, "maker-exec-fail", "maker@company.vn", AdminRole.GLOBAL_ADMIN, null,
-                Instant.now().minusSeconds(30)
+                Instant.now().minusSeconds(30), "urn:qts:loa:2"
         );
         AdminPrincipal checker = new AdminPrincipal(
                 PLATFORM_ISS, "checker-exec-fail", "checker@company.vn", AdminRole.SECURITY_APPROVER, null,
-                Instant.now().minusSeconds(30)
+                Instant.now().minusSeconds(30), "urn:qts:loa:2"
         );
 
         String opId = "op-exec-fail-" + UUID.randomUUID();
