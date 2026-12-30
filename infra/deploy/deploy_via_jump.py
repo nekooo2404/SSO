@@ -236,6 +236,7 @@ done
 git fetch origin {git_branch}
 git checkout {git_branch}
 git pull --ff-only origin {git_branch}
+chmod +x infra/ops/*.sh 2>/dev/null || true
 cd {remote_dir}/infra/docker
 docker network inspect infra_default >/dev/null 2>&1 || docker network create infra_default
 """
@@ -269,7 +270,7 @@ docker compose -f docker-compose.yml -f docker-compose.lan.yml ps --format 'tabl
             git_sync
             + """
 # Vault-safe application rollout: rebuild app/proxy services and restart keycloak (NEVER recreate sso-vault)
-docker compose -f docker-compose.yml -f docker-compose.lan.yml up -d --no-deps --build --force-recreate management-api sso-worker admin-portal demo-crm nginx
+docker compose -f docker-compose.yml -f docker-compose.lan.yml up -d --no-deps --build --force-recreate management-api sso-worker admin-portal nginx
 docker compose -f docker-compose.yml -f docker-compose.lan.yml restart keycloak
 for i in $(seq 1 60); do
   kc=$(docker inspect -f '{{.State.Health.Status}}' sso-keycloak 2>/dev/null || echo starting)

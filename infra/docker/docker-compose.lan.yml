@@ -42,6 +42,7 @@ services:
     restart: unless-stopped
 
   mailpit:
+    profiles: ["dev"]
     restart: unless-stopped
 
   nginx:
@@ -49,7 +50,6 @@ services:
     ports: !override
       - "0.0.0.0:8443:8443"
       - "0.0.0.0:8444:8444"
-      - "0.0.0.0:8445:8445"
     volumes: !override
       - ./nginx/nginx.lan.conf:/etc/nginx/nginx.conf:ro
       - ./certs:/etc/nginx/certs:ro
@@ -109,6 +109,7 @@ services:
     restart: unless-stopped
 
   demo-crm:
+    profiles: ["dev"]
     restart: unless-stopped
     environment:
       CRM_SSO_TRUSTED_ISSUERS: https://${SSO_PUBLIC_DOMAIN:-sso.qtsgroup.vn}/realms/qts
