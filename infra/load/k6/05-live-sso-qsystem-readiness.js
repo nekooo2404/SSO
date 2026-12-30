@@ -99,7 +99,7 @@ export function steadyPeakFlow() {
   // 3. SSO Email/Enterprise Discovery (Management API)
   const discRes = http.post(
     `${SSO_BASE}/api/v1/auth/discover`,
-    JSON.stringify({ identifier: DISCOVER_EMAIL }),
+    JSON.stringify({ email: DISCOVER_EMAIL }),
     {
       headers: { "Content-Type": "application/json" },
       tags: { endpoint: "sso_discover" },
@@ -142,8 +142,8 @@ export function steadyPeakFlow() {
 
 export function edgeOverloadFlow() {
   const res = http.get(
-    `${SSO_BASE}/realms/${REALM}/protocol/openid-connect/auth?client_id=qsystem-pilot&response_type=code&scope=openid&redirect_uri=${encodeURIComponent(
-      `${QSYSTEM_BASE}/auth/sso/callback`
+    `${SSO_BASE}/realms/${REALM}/protocol/openid-connect/auth?client_id=qsystem-pilot&response_type=code&scope=openid&code_challenge_method=S256&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&redirect_uri=${encodeURIComponent(
+      `${QSYSTEM_BASE}/api/auth/sso/callback`
     )}`,
     {
       redirects: 0,

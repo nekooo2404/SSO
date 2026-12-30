@@ -105,4 +105,17 @@ Phù hợp khi quy mô vượt 50+ doanh nghiệp hoặc yêu cầu tự động
 
 ## 5. Kết quả Đo chịu tải Thực tế (k6 Production Readiness Benchmark)
 
-> *Sẽ được cập nhật tự động bằng số liệu đo thực tế từ script [05-live-sso-qsystem-readiness.js](file:///d:/Projects/SSO/infra/load/k6/05-live-sso-qsystem-readiness.js) trong bước kiểm chứng tiếp theo.*
+Đo thực tế ngày **30/12/2026** bằng `grafana/k6:0.54.0` chạy script [05-live-sso-qsystem-readiness.js](file:///d:/Projects/SSO/infra/load/k6/05-live-sso-qsystem-readiness.js) qua đường truyền công khai HTTPS (`Internet → 103.75.185.136 Caddy TLS → WireGuard → 192.168.1.101 Nginx/Caddy → SSO & QSystem`):
+
+| Chỉ số đo thực tế | Kết quả đo | Ngưỡng đạt | Trạng thái |
+| --- | --- | --- | --- |
+| **Tổng request / Kiểm tra (Checks)** | **2,823 / 2,823 (100.00%)** (`56.39 req/s` TB, đỉnh `90 req/s`) | 100% | **PASS** |
+| **Lỗi máy chủ ngoài dự kiến (`HTTP 5xx`)** | **`0` (0.00%)** | `== 0` | **PASS** |
+| **Tỷ lệ lỗi kịch bản tải ổn định (`steady_peak`, 12 VUs / 30s)** | **`0.00%` (0 / 1,728 requests)** | `< 1%` | **PASS** |
+| **SSO Email Discovery (`POST /api/v1/auth/discover`)** | avg `19.22 ms` · p50 `18.20 ms` · **p95 `30.25 ms`** · max `33.24 ms` | `p95 < 500 ms` | **PASS** |
+| **SSO Trust Status (`GET /api/v1/public/trust-status`)** | avg `35.71 ms` · p50 `28.74 ms` · **p95 `48.71 ms`** · max `244.77 ms` | `p95 < 500 ms` | **PASS** |
+| **QSystem SSO Providers (`GET /api/auth/sso/providers`)** | avg `25.28 ms` · p50 `23.88 ms` · **p95 `40.94 ms`** · max `58.74 ms` | `p95 < 500 ms` | **PASS** |
+| **Độ trễ tổng hợp toàn bộ phiên (`http_req_duration`)** | avg `26.13 ms` · p50 `20.37 ms` · **p95 `59.41 ms`** | — | **PASS** |
+| **Chặn quá tải Edge (`edge_overload_shedding`, 25→90 req/s)** | **720 requests** bị giới hạn `HTTP 429` có `Retry-After` (**100.00%**, `720/720`), `0` lỗi `5xx` | `429 > 0` & `Retry-After > 95%` | **PASS** |
+
+**Đánh giá năng lực chịu tải:** Hiệu năng tầng ứng dụng (p95 `30–49 ms` qua HTTPS công khai) và cơ chế chống quá tải Nginx (`429` + `Retry-After` 100%, `0` lỗi `5xx`) đã đạt dư chuẩn thương mại cho quy mô hàng chục doanh nghiệp vừa và nhỏ. Rào cản duy nhất trước khi ký **SLA 99.9%** trong hợp đồng là loại bỏ điểm lỗi đơn vật lý (SPOF) bằng cách chuyển đổi sang **Phương án A** hoặc **Phương án B** ở Mục 2.
