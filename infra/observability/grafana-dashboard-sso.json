@@ -217,7 +217,7 @@
       "gridPos": { "h": 8, "w": 12, "x": 0, "y": 37 },
       "targets": [
         {
-          "expr": "up{job=~\"keycloak|management-api|sso-worker|demo-crm\"}",
+          "expr": "up{job=~\"keycloak|management-api|sso-worker|qsystem-api\"}",
           "legendFormat": "{{job}}"
         }
       ]

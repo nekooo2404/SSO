@@ -2,21 +2,45 @@ services:
   prometheus:
     image: prom/prometheus:v2.55.1
     container_name: sso-prometheus
+    restart: unless-stopped
     command:
       - "--config.file=/etc/prometheus/prometheus.yml"
       - "--storage.tsdb.path=/prometheus"
+      - "--storage.tsdb.retention.time=30d"
       - "--web.enable-lifecycle"
     ports:
       - "127.0.0.1:9090:9090"
     volumes:
       - ../observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ../observability/prometheus-alerts.yaml:/etc/prometheus/prometheus-alerts.yaml:ro
+      - ${QSYSTEM_METRICS_TOKEN_FILE:-../observability/qsystem-metrics-token.placeholder}:/etc/prometheus/secrets/qsystem_metrics_token:ro
       - prometheus_data:/prometheus
     networks:
       - sso-internal
       - sso-edge
+      - infra_default
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9090/-/healthy > /dev/null 2>&1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  alertmanager:
+    image: prom/alertmanager:v0.27.0
+    container_name: sso-alertmanager
+    restart: unless-stopped
+    command:
+      - "--config.file=/etc/alertmanager/alertmanager.yml"
+      - "--storage.path=/alertmanager"
+    ports:
+      - "127.0.0.1:9093:9093"
+    volumes:
+      - ../observability/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager_data:/alertmanager
+    networks:
+      - sso-internal
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9093/-/healthy > /dev/null 2>&1"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -24,15 +48,21 @@ services:
   grafana:
     image: grafana/grafana:11.3.0
     container_name: sso-grafana
+    restart: unless-stopped
     environment:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-dev_grafana_change_me}
       GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_SECURITY_COOKIE_SECURE: "true"
+      GF_SECURITY_COOKIE_SAMESITE: "lax"
     ports:
-      - "127.0.0.1:3001:3000"
+      - "127.0.0.1:3005:3000"
     volumes:
       - grafana_data:/var/lib/grafana
+      - ../observability/grafana/provisioning:/etc/grafana/provisioning:ro
       - ../observability/grafana-dashboard-sso.json:/var/lib/grafana/dashboards/grafana-dashboard-sso.json:ro
+      - ../observability/grafana-dashboard-qsystem-overview.json:/var/lib/grafana/dashboards/grafana-dashboard-qsystem-overview.json:ro
     depends_on:
       prometheus:
         condition: service_healthy
@@ -50,7 +80,10 @@ networks:
     driver: bridge
   sso-internal:
     driver: bridge
+  infra_default:
+    external: true
 
 volumes:
   prometheus_data:
+  alertmanager_data:
   grafana_data:

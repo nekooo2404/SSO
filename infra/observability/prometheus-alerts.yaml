@@ -31,16 +31,6 @@ groups:
           summary: "SSO outbox/probe worker is down"
           description: "Prometheus cannot scrape sso-worker on {{ $labels.instance }} for 30s."
 
-      - alert: DemoCrmDown
-        expr: up{job="demo-crm"} == 0
-        for: 30s
-        labels:
-          severity: warning
-          service: demo-crm
-        annotations:
-          summary: "Demo CRM pilot application is down"
-          description: "Prometheus cannot scrape demo-crm on {{ $labels.instance }} for 30s."
-
   - name: sso_auth_and_security
     rules:
       - alert: HighAuth5xxErrorRate
@@ -144,3 +134,101 @@ groups:
         annotations:
           summary: "HRM inbound bulk throttle triggered"
           description: "management-api throttled {{ $value }} HRM identity sync request(s) in the last 5m."
+
+  - name: qsystem_slo_alerts
+    interval: 30s
+    rules:
+      - alert: QSystemApiDown
+        expr: up{job="qsystem-api"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          service: qsystem-api
+        annotations:
+          summary: "QSystem API instance is unreachable"
+          description: "Prometheus cannot scrape {{ $labels.instance }} for more than 1 minute."
+
+      - alert: QSystemHttp5xxRateHigh
+        expr: |
+          (
+            rate(qsystem_http_errors_total[5m])
+            /
+            clamp_min(rate(qsystem_http_requests_total[5m]), 0.001)
+          ) > 0.001
+        for: 5m
+        labels:
+          severity: critical
+          service: qsystem-api
+        annotations:
+          summary: "QSystem HTTP 5xx error rate exceeds 0.1% SLO"
+          description: "5xx error rate is {{ $value | humanizePercentage }} over the last 5m (SLO < 0.1%)."
+
+      - alert: QSystemReadLatencyP95High
+        expr: qsystem_http_route_p95_ms{route=~"GET .*",route!~".*(analytics|dashboard|summary).*"} > 300
+        for: 5m
+        labels:
+          severity: warning
+          service: qsystem-api
+        annotations:
+          summary: "QSystem Read API p95 latency exceeds 300ms SLO"
+          description: "Route {{ $labels.route }} p95 latency is {{ $value }}ms (SLO <= 300ms)."
+
+      - alert: QSystemWriteLatencyP95High
+        expr: qsystem_http_route_p95_ms{route=~"(POST|PUT|PATCH|DELETE) .*"} > 500
+        for: 5m
+        labels:
+          severity: warning
+          service: qsystem-api
+        annotations:
+          summary: "QSystem Write API p95 latency exceeds 500ms SLO"
+          description: "Route {{ $labels.route }} p95 latency is {{ $value }}ms (SLO <= 500ms)."
+
+      - alert: QSystemDashboardLatencyP95High
+        expr: qsystem_http_route_p95_ms{route=~"GET .*(analytics|dashboard|summary).*"} > 1000
+        for: 5m
+        labels:
+          severity: warning
+          service: qsystem-api
+        annotations:
+          summary: "QSystem Dashboard API p95 latency exceeds 1000ms SLO"
+          description: "Dashboard route {{ $labels.route }} p95 latency is {{ $value }}ms (SLO <= 1000ms)."
+
+      - alert: QSystemEventLoopLagHigh
+        expr: qsystem_event_loop_delay_p95_ms > 100
+        for: 5m
+        labels:
+          severity: warning
+          service: qsystem-api
+        annotations:
+          summary: "QSystem Node.js event loop p95 lag > 100ms"
+          description: "API event loop p95 delay is {{ $value }}ms; inspect blocking CPU work or GC pressure."
+
+      - alert: QSystemOutboxDeadLetterDetected
+        expr: qsystem_outbox_events_depth{status="dead"} > 0
+        for: 2m
+        labels:
+          severity: warning
+          service: qsystem-api
+        annotations:
+          summary: "QSystem outbox domain events in DEAD letter queue"
+          description: "{{ $value }} domain events require inspection and replay."
+
+      - alert: QSystemBackgroundJobsDeadLetterDetected
+        expr: qsystem_background_jobs_depth{status="dead"} > 0
+        for: 2m
+        labels:
+          severity: warning
+          service: qsystem-api
+        annotations:
+          summary: "QSystem background jobs in DEAD letter queue"
+          description: "{{ $value }} background jobs entered DEAD status."
+
+      - alert: QSystemNotificationDeadLetterDetected
+        expr: qsystem_notifications_depth{status="dead"} > 0
+        for: 2m
+        labels:
+          severity: warning
+          service: qsystem-api
+        annotations:
+          summary: "QSystem notification outbox rows in DEAD status"
+          description: "{{ $value }} notification rows exhausted retries."

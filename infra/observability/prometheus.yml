@@ -2,6 +2,11 @@ global:
   scrape_interval: 15s
   evaluation_interval: 15s
 
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["sso-alertmanager:9093"]
+
 rule_files:
   - "prometheus-alerts.yaml"
 
@@ -14,18 +19,34 @@ scrape_configs:
     metrics_path: "/metrics"
     static_configs:
       - targets: ["sso-keycloak:9000"]
+        labels:
+          platform: "qts-sso"
+          service: "keycloak"
 
   - job_name: "management-api"
     metrics_path: "/actuator/prometheus"
     static_configs:
       - targets: ["sso-management-api:8081"]
+        labels:
+          platform: "qts-sso"
+          service: "management-api"
 
   - job_name: "sso-worker"
     metrics_path: "/actuator/prometheus"
     static_configs:
       - targets: ["sso-worker:8082"]
+        labels:
+          platform: "qts-sso"
+          service: "sso-worker"
 
-  - job_name: "demo-crm"
-    metrics_path: "/actuator/prometheus"
+  - job_name: "qsystem-api"
+    metrics_path: "/metrics"
+    scheme: http
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/secrets/qsystem_metrics_token
     static_configs:
-      - targets: ["sso-demo-crm:8083"]
+      - targets: ["infra-api-1:3001"]
+        labels:
+          platform: "qsystem"
+          service: "qsystem-api"

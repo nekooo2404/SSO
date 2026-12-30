@@ -1,0 +1,122 @@
+{
+  "uid": "qsystem-slo-overview",
+  "title": "QSystem Production — SLO, Latency & Queues",
+  "tags": ["qsystem", "slo", "observability", "qts"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "15s",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "row",
+      "title": "Row 1 — Service Availability & HTTP Traffic",
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 0 }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Platform Scrape Status (SSO + QSystem)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 6, "w": 8, "x": 0, "y": 1 },
+      "targets": [
+        {
+          "expr": "up{job=~\"qsystem-api|keycloak|management-api|sso-worker\"}",
+          "legendFormat": "{{job}}"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "QSystem HTTP Request Rate (req/s)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 6, "w": 8, "x": 8, "y": 1 },
+      "targets": [
+        {
+          "expr": "rate(qsystem_http_requests_total[5m])",
+          "legendFormat": "qsystem req/s"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "QSystem HTTP 5xx Error Ratio (SLO < 0.1%)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 6, "w": 8, "x": 16, "y": 1 },
+      "targets": [
+        {
+          "expr": "rate(qsystem_http_errors_total[5m]) / clamp_min(rate(qsystem_http_requests_total[5m]), 0.001)",
+          "legendFormat": "5xx ratio"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "row",
+      "title": "Row 2 — Route Latency & Node.js Runtime",
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 7 }
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "QSystem Route P95 Latency (ms)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 14, "x": 0, "y": 8 },
+      "targets": [
+        {
+          "expr": "qsystem_http_route_p95_ms",
+          "legendFormat": "{{route}}"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Node.js Event Loop Delay P95 (ms)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 10, "x": 14, "y": 8 },
+      "targets": [
+        {
+          "expr": "qsystem_event_loop_delay_p95_ms",
+          "legendFormat": "event loop p95 (ms)"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "row",
+      "title": "Row 3 — Async Queues & Dead-Letter Health",
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 16 }
+    },
+    {
+      "id": 9,
+      "type": "stat",
+      "title": "Outbox, Background Jobs & Notification Dead Letters",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 6, "w": 24, "x": 0, "y": 17 },
+      "targets": [
+        {
+          "expr": "qsystem_outbox_events_depth{status=\"dead\"}",
+          "legendFormat": "Outbox DEAD"
+        },
+        {
+          "expr": "qsystem_background_jobs_depth{status=\"dead\"}",
+          "legendFormat": "Jobs DEAD"
+        },
+        {
+          "expr": "qsystem_notifications_depth{status=\"dead\"}",
+          "legendFormat": "Notifications DEAD"
+        }
+      ]
+    }
+  ]
+}

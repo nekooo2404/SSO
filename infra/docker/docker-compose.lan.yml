@@ -97,6 +97,9 @@ services:
       QTS_VAPID_PUBLIC_KEY: ${QTS_VAPID_PUBLIC_KEY:-}
       QTS_VAPID_PRIVATE_KEY: ${QTS_VAPID_PRIVATE_KEY:-}
       QTS_VAPID_SUBJECT: ${QTS_VAPID_SUBJECT:-mailto:security@qtsgroup.vn}
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-production}
+      SENTRY_TRACES_SAMPLE_RATE: ${SENTRY_TRACES_SAMPLE_RATE:-0.1}
     networks:
       - sso-edge
       - sso-internal
@@ -104,6 +107,10 @@ services:
 
   sso-worker:
     restart: unless-stopped
+    environment:
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-production}
+      SENTRY_TRACES_SAMPLE_RATE: ${SENTRY_TRACES_SAMPLE_RATE:-0.1}
 
   admin-portal:
     restart: unless-stopped

@@ -1,0 +1,28 @@
+global:
+  resolve_timeout: 5m
+
+route:
+  receiver: "ops-default"
+  group_by: ["alertname", "severity", "service"]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    - matchers:
+        - severity = "critical"
+      receiver: "ops-critical"
+      repeat_interval: 1h
+
+receivers:
+  # Default receiver stores active alerts in Alertmanager UI (:9093 on 127.0.0.1).
+  # To enable live Telegram / Slack / PagerDuty notifications, mount a local override
+  # alertmanager.local.yml with telegram_configs (bot_token + chat_id) or webhook_configs.
+  - name: "ops-default"
+
+  - name: "ops-critical"
+    # Example Telegram activation (replace placeholders in a gitignored override file):
+    # telegram_configs:
+    #   - bot_token: "<ALERT_TELEGRAM_BOT_TOKEN>"
+    #     chat_id: <ALERT_TELEGRAM_CHAT_ID>
+    #     parse_mode: "HTML"
+    #     send_resolved: true
