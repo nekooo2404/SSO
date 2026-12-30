@@ -40,19 +40,31 @@ import { UnitsListPage } from "./features/units/UnitsListPage";
 import { ApprovalsPage } from "./pages/ApprovalsPage";
 import { AppsPage } from "./pages/AppsPage";
 import { DashboardPage } from "./pages/DashboardPage";
+import { LegalDocumentPage, type LegalDocKind } from "./pages/LegalDocumentPage";
 import { SecurityCenterPage } from "./pages/SecurityCenterPage";
 import { TrustStatusPage } from "./pages/TrustStatusPage";
 import { WorkspaceLauncherPage } from "./pages/WorkspaceLauncherPage";
 
 export type NavKey = NavSection;
 
-function isPublicTrustLocation(): boolean {
+type PublicPageKind = "none" | "trust" | "legal-terms" | "legal-privacy";
+
+function resolvePublicPage(): PublicPageKind {
   if (typeof window === "undefined") {
-    return false;
+    return "none";
   }
   const p = window.location.pathname.replace(/\/+$/, "").toLowerCase();
-  const h = window.location.hash.toLowerCase();
-  return p === "/trust" || p === "/status" || h === "#/trust" || h === "#/status";
+  const h = window.location.hash.replace(/\/+$/, "").toLowerCase();
+  if (p === "/trust" || p === "/status" || h === "#/trust" || h === "#/status") {
+    return "trust";
+  }
+  if (p === "/legal/terms" || p === "/terms" || h === "#/legal/terms" || h === "#/terms") {
+    return "legal-terms";
+  }
+  if (p === "/legal/privacy" || p === "/privacy" || h === "#/legal/privacy" || h === "#/privacy") {
+    return "legal-privacy";
+  }
+  return "none";
 }
 
 type SessionStatus = "loading" | "authenticated" | "unauthenticated" | "error";
@@ -174,7 +186,7 @@ export function App() {
   const [discoveryNotice, setDiscoveryNotice] = useState<string | null>(null);
   const [discovering, setDiscovering] = useState(false);
 
-  const [publicTrustView, setPublicTrustView] = useState<boolean>(() => isPublicTrustLocation());
+  const [publicPage, setPublicPage] = useState<PublicPageKind>(() => resolvePublicPage());
   const [helpOpen, setHelpOpen] = useState(false);
 
   const [authErrorCode] = useState<string | null>(() => {
@@ -222,7 +234,7 @@ export function App() {
   useEffect(() => {
     if (typeof window === "undefined") return;
     const onHashChange = () => {
-      setPublicTrustView(isPublicTrustLocation());
+      setPublicPage(resolvePublicPage());
       setRoute(parseHashRoute(window.location.hash, currentUser));
     };
     window.addEventListener("hashchange", onHashChange);
@@ -232,6 +244,33 @@ export function App() {
       window.removeEventListener("popstate", onHashChange);
     };
   }, [currentUser]);
+
+  const openPublicPage = useCallback((target: PublicPageKind) => {
+    setPublicPage(target);
+    if (typeof window !== "undefined") {
+      const pathMap: Record<PublicPageKind, string> = {
+        none: "/",
+        trust: "/trust",
+        "legal-terms": "/legal/terms",
+        "legal-privacy": "/legal/privacy"
+      };
+      window.history.pushState(null, "", pathMap[target]);
+      try {
+        if (typeof window.scrollTo === "function") {
+          window.scrollTo(0, 0);
+        }
+      } catch {
+        // jsdom does not implement scrollTo
+      }
+    }
+  }, []);
+
+  const openLegalDoc = useCallback(
+    (doc: LegalDocKind) => {
+      openPublicPage(doc === "terms" ? "legal-terms" : "legal-privacy");
+    },
+    [openPublicPage]
+  );
 
   const navigateHash = useCallback(
     (targetHash: string) => {
@@ -451,19 +490,30 @@ export function App() {
   const navGroups = useMemo(() => buildNavigationGroups(currentUser, locale), [currentUser, locale]);
   const allNavItems = useMemo(() => navGroups.flatMap((g) => g.items), [navGroups]);
 
-  if (publicTrustView) {
+  if (publicPage === "trust") {
     return (
       <TrustStatusPage
         locale={locale}
         theme={theme}
         onToggleTheme={toggleTheme}
         onToggleLocale={() => setLocale((prev) => (prev === "vi" ? "en" : "vi"))}
-        onBackToPortal={() => {
-          setPublicTrustView(false);
-          if (typeof window !== "undefined") {
-            window.history.pushState(null, "", "/");
-          }
-        }}
+        onOpenLegal={openLegalDoc}
+        onBackToPortal={() => openPublicPage("none")}
+      />
+    );
+  }
+
+  if (publicPage === "legal-terms" || publicPage === "legal-privacy") {
+    return (
+      <LegalDocumentPage
+        doc={publicPage === "legal-terms" ? "terms" : "privacy"}
+        locale={locale}
+        theme={theme}
+        onToggleTheme={toggleTheme}
+        onToggleLocale={() => setLocale((prev) => (prev === "vi" ? "en" : "vi"))}
+        onSelectDoc={openLegalDoc}
+        onOpenTrust={() => openPublicPage("trust")}
+        onBackToPortal={() => openPublicPage("none")}
       />
     );
   }
@@ -562,20 +612,46 @@ export function App() {
             </p>
           </div>
 
-          <div className="auth-brand-content hidden lg:flex items-center justify-between gap-3 text-xs text-[var(--text-secondary)]">
-            <span>{m.app.loginFooterHint}</span>
-            <a
-              href="/trust"
-              data-testid="login-trust-link"
-              onClick={(e) => {
-                e.preventDefault();
-                setPublicTrustView(true);
-                window.history.pushState(null, "", "/trust");
-              }}
-              className="shrink-0 font-medium text-[var(--accent-primary)] no-underline hover:underline"
-            >
-              {isVi ? "Trạng thái hệ thống" : "System status"}
-            </a>
+          <div className="auth-brand-content hidden lg:flex flex-col gap-2 text-xs text-[var(--text-secondary)]">
+            <div className="flex items-center justify-between gap-3">
+              <span>{m.app.loginFooterHint}</span>
+              <a
+                href="/trust"
+                data-testid="login-trust-link"
+                onClick={(e) => {
+                  e.preventDefault();
+                  openPublicPage("trust");
+                }}
+                className="shrink-0 font-medium text-[var(--accent-primary)] no-underline hover:underline"
+              >
+                {isVi ? "Trạng thái hệ thống" : "System status"}
+              </a>
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5 text-[11px] text-[var(--text-muted)]">
+              <a
+                href="/legal/terms"
+                data-testid="login-legal-terms-link"
+                onClick={(e) => {
+                  e.preventDefault();
+                  openLegalDoc("terms");
+                }}
+                className="text-[var(--text-secondary)] no-underline hover:text-[var(--accent-primary)] hover:underline"
+              >
+                {isVi ? "Điều khoản sử dụng" : "Terms of Service"}
+              </a>
+              <span aria-hidden="true">·</span>
+              <a
+                href="/legal/privacy"
+                data-testid="login-legal-privacy-link"
+                onClick={(e) => {
+                  e.preventDefault();
+                  openLegalDoc("privacy");
+                }}
+                className="text-[var(--text-secondary)] no-underline hover:text-[var(--accent-primary)] hover:underline"
+              >
+                {isVi ? "Bảo vệ dữ liệu cá nhân (NĐ 13)" : "Privacy Policy (Decree 13)"}
+              </a>
+            </div>
           </div>
         </aside>
 
@@ -748,12 +824,34 @@ export function App() {
                   href="/trust"
                   onClick={(e) => {
                     e.preventDefault();
-                    setPublicTrustView(true);
-                    window.history.pushState(null, "", "/trust");
+                    openPublicPage("trust");
                   }}
                   className="font-medium text-[var(--text-secondary)] no-underline hover:underline lg:hidden"
                 >
                   {isVi ? "Trạng thái hệ thống" : "System status"}
+                </a>
+              </div>
+              <div className="mt-3 flex flex-wrap items-center justify-center gap-2.5 text-[11px] text-[var(--text-muted)] lg:hidden">
+                <a
+                  href="/legal/terms"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    openLegalDoc("terms");
+                  }}
+                  className="text-[var(--text-secondary)] no-underline hover:text-[var(--accent-primary)] hover:underline"
+                >
+                  {isVi ? "Điều khoản sử dụng" : "Terms of Service"}
+                </a>
+                <span aria-hidden="true">·</span>
+                <a
+                  href="/legal/privacy"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    openLegalDoc("privacy");
+                  }}
+                  className="text-[var(--text-secondary)] no-underline hover:text-[var(--accent-primary)] hover:underline"
+                >
+                  {isVi ? "Bảo vệ dữ liệu cá nhân (NĐ 13)" : "Privacy Policy (Decree 13)"}
                 </a>
               </div>
             </section>
@@ -947,8 +1045,7 @@ export function App() {
               href="/trust"
               onClick={(e) => {
                 e.preventDefault();
-                setPublicTrustView(true);
-                window.history.pushState(null, "", "/trust");
+                openPublicPage("trust");
               }}
               className="ws-rail-btn h-8 w-full text-[11px] no-underline"
             >
@@ -1203,8 +1300,7 @@ export function App() {
         locale={locale}
         onClose={() => setHelpOpen(false)}
         onOpenTrust={() => {
-          setPublicTrustView(true);
-          window.history.pushState(null, "", "/trust");
+          openPublicPage("trust");
         }}
       />
       <PwaInstallBanner locale={locale} />

@@ -18,6 +18,7 @@ interface TrustStatusPageProps {
   onToggleTheme: () => void;
   onToggleLocale: () => void;
   onBackToPortal: () => void;
+  onOpenLegal?: (doc: "terms" | "privacy") => void;
 }
 
 export function TrustStatusPage({
@@ -25,7 +26,8 @@ export function TrustStatusPage({
   theme,
   onToggleTheme,
   onToggleLocale,
-  onBackToPortal
+  onBackToPortal,
+  onOpenLegal
 }: TrustStatusPageProps) {
   const isVi = locale === "vi";
   const [data, setData] = useState<TrustStatusResponse | null>(null);
@@ -330,6 +332,44 @@ export function TrustStatusPage({
             ))}
           </div>
         </section>
+
+        {/* Legal & Compliance footer */}
+        <footer className="wm-card flex flex-wrap items-center justify-between gap-3 p-4 sm:px-5 text-xs text-[var(--text-secondary)]">
+          <span>
+            {isVi
+              ? "Tài liệu pháp lý & tuân thủ bảo vệ dữ liệu cá nhân (Nghị định 13/2023/NĐ-CP)"
+              : "Legal terms & personal data protection compliance (Decree 13/2023/ND-CP)"}
+          </span>
+          <div className="flex flex-wrap items-center gap-3">
+            <a
+              href="/legal/terms"
+              data-testid="trust-legal-terms-link"
+              onClick={(e) => {
+                if (onOpenLegal) {
+                  e.preventDefault();
+                  onOpenLegal("terms");
+                }
+              }}
+              className="font-medium text-[var(--accent-primary)] no-underline hover:underline"
+            >
+              {isVi ? "Điều khoản sử dụng" : "Terms of Service"}
+            </a>
+            <span aria-hidden="true">·</span>
+            <a
+              href="/legal/privacy"
+              data-testid="trust-legal-privacy-link"
+              onClick={(e) => {
+                if (onOpenLegal) {
+                  e.preventDefault();
+                  onOpenLegal("privacy");
+                }
+              }}
+              className="font-medium text-[var(--accent-primary)] no-underline hover:underline"
+            >
+              {isVi ? "Bảo vệ dữ liệu cá nhân (NĐ 13)" : "Privacy Policy (Decree 13)"}
+            </a>
+          </div>
+        </footer>
       </main>
     </div>
   );
