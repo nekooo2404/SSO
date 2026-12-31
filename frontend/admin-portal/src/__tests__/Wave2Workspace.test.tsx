@@ -189,7 +189,11 @@ describe("Wave 2 Workspace — Unified People, Separated Sync & Audit, Security 
     });
     expect(screen.getAllByText("Đồng bộ từ HRM").length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText("Tạo tại SSO").length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText(/Giám đốc · 1 phân hệ · 1 chức năng/)).toBeInTheDocument();
+    expect(screen.getByText("Chủ doanh nghiệp")).toBeInTheDocument();
+    expect(screen.getByText("Admin: qsystem")).toBeInTheDocument();
+    // Per-user app permissions live inside each application (not in SSO People table)
+    expect(screen.queryByRole("button", { name: /^Phân quyền$/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Quyền phần mềm/i)).not.toBeInTheDocument();
 
     // Open Add Internal Account modal -> Vietnamese order "Họ và tên đệm" before "Tên" + explicit activation radio
     fireEvent.click(screen.getByRole("button", { name: /Thêm tài khoản nội bộ/i }));

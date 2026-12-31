@@ -488,7 +488,7 @@ class TenantEntitlementGovernanceTest {
                         .with(vn.company.sso.management.security.TestAuthSupport.portalSession(emp2Iss, emp2Sub, "emp2@corp-x.vn")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.entitledApps[0].productCode").value("qsystem"))
-                .andExpect(jsonPath("$.entitledApps[0].effectiveFeatures[0]").value("qtask.tasks"));
+                .andExpect(jsonPath("$.entitledApps[0].effectiveFeatures").value(org.hamcrest.Matchers.hasItem("qtask.tasks")));
     }
 
     private String hmacSha256(String body, String secret) throws Exception {

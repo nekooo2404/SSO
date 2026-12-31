@@ -13,7 +13,6 @@ import vn.company.sso.management.app.ApplicationEntity;
 import vn.company.sso.management.app.ApplicationRepository;
 import vn.company.sso.management.entitlement.EntitlementDtos.EmployeeGovernanceView;
 import vn.company.sso.management.entitlement.EntitlementDtos.TenantGovernanceOverview;
-import vn.company.sso.management.entitlement.EntitlementDtos.UserEffectiveGrantView;
 import vn.company.sso.management.entitlement.ProductCatalogEntity;
 import vn.company.sso.management.entitlement.ProductCatalogRepository;
 import vn.company.sso.management.entitlement.TenantEntitlementService;
@@ -234,35 +233,25 @@ public class SessionContextService {
             }
         }
 
+        // Application-owned RBAC model: every active member of a tenant automatically sees all products
+        // enabled for their unit in the SSO Workspace Launcher; fine-grained roles & permissions are
+        // managed directly inside each application (e.g. QSystem).
         List<LauncherAppItem> items = new ArrayList<>();
-        if (matchedEmp != null) {
-            for (UserEffectiveGrantView grant : matchedEmp.grants()) {
-                if (!grant.active()) {
-                    continue;
-                }
-                items.add(new LauncherAppItem(
-                        grant.productCode(),
-                        displayNameByProduct.getOrDefault(grant.productCode(), grant.productCode()),
-                        launchUrlByCode.getOrDefault(grant.productCode(), null),
-                        grant.appRole(),
-                        grant.isAppAdmin(),
-                        grant.effectiveModules(),
-                        grant.effectiveFeatures()
-                ));
-            }
-        } else if (isAdminBinding) {
-            // Tenant admin without identity_records row yet still sees enabled products
+        if (matchedEmp != null || isAdminBinding) {
             overview.entitlements().stream()
                     .filter(e -> e.enabled())
-                    .forEach(ent -> items.add(new LauncherAppItem(
-                            ent.productCode(),
-                            ent.displayName(),
-                            launchUrlByCode.getOrDefault(ent.productCode(), null),
-                            "DIRECTOR",
-                            true,
-                            ent.enabledModules(),
-                            ent.enabledFeatures()
-                    )));
+                    .forEach(ent -> {
+                        boolean isAppAdmin = isAdminBinding || appAdminProducts.contains(ent.productCode());
+                        items.add(new LauncherAppItem(
+                                ent.productCode(),
+                                displayNameByProduct.getOrDefault(ent.productCode(), ent.displayName()),
+                                launchUrlByCode.getOrDefault(ent.productCode(), null),
+                                isAppAdmin ? "DIRECTOR" : "EMPLOYEE",
+                                isAppAdmin,
+                                ent.enabledModules(),
+                                ent.enabledFeatures()
+                        ));
+                    });
         }
         return new LauncherBundle(appAdminProducts, items);
     }

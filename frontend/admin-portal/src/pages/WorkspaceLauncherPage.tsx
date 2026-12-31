@@ -4,7 +4,6 @@ import type { AdminMeResponse } from "../api/types";
 import type { NavKey } from "../App";
 import { QtsBrandMark } from "../components/QtsBrandMark";
 import { ModalDialog } from "../components/ModalDialog";
-import { humanizeAppRole } from "../domain/permissions";
 import type { Locale } from "../i18n/messages";
 import { isSafeHttpUrl, isSafeLogoUrl } from "../utils/wcag";
 
@@ -172,7 +171,9 @@ export function WorkspaceLauncherPage({ locale, currentUser, onNavigate }: Works
                       ? isVi
                         ? "Quản trị"
                         : "Admin"
-                      : humanizeAppRole(app.appRole, locale)}
+                      : isVi
+                        ? "Đang hoạt động"
+                        : "Active"}
                   </span>
                 </div>
               </div>

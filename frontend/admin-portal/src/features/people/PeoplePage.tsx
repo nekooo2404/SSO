@@ -4,7 +4,6 @@ import type {
   AdminMeResponse,
   EmployeeGovernanceView,
   HrmSyncStatusResponse,
-  ProductCatalogResponse,
   TenantGovernanceOverview,
   TenantResponse,
   UserResponse
@@ -16,10 +15,8 @@ import { ActionMenu } from "../../components/ui/ActionMenu";
 import { SelectMenu } from "../../components/ui/SelectMenu";
 import { StatusBadge } from "../../components/ui/StatusBadge";
 import { statusDotClass, statusLabel, statusPillClass } from "../../components/statusStyles";
-import { formatGrantSummary, type PermissionDraftState } from "../../domain/permissions";
 import { generateStrongTempPassword } from "../../domain/security";
 import { messages, type Locale } from "../../i18n/messages";
-import { PermissionInspectorSheet } from "../permissions/PermissionInspectorSheet";
 
 interface PeoplePageProps {
   locale: Locale;
@@ -33,7 +30,6 @@ export function PeoplePage({ locale, currentUser }: PeoplePageProps) {
 
   const [users, setUsers] = useState<UserResponse[]>([]);
   const [tenants, setTenants] = useState<TenantResponse[]>([]);
-  const [catalog, setCatalog] = useState<ProductCatalogResponse[]>([]);
   const [govByTenant, setGovByTenant] = useState<Record<string, TenantGovernanceOverview>>({});
   const [hrmStatus, setHrmStatus] = useState<HrmSyncStatusResponse | null>(null);
 
@@ -83,28 +79,17 @@ export function PeoplePage({ locale, currentUser }: PeoplePageProps) {
   } | null>(null);
   const [actionBusy, setActionBusy] = useState(false);
 
-  // Personal Permission Inspector Sheet
-  const [grantTarget, setGrantTarget] = useState<{
-    user: UserResponse;
-    employee: EmployeeGovernanceView | null;
-    tenantId: string;
-    unitName: string;
-    productCode: string;
-  } | null>(null);
-
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
       const effectiveUnit = isGlobalAdmin ? unitFilter || undefined : currentUser?.tenantId || undefined;
-      const [userList, catList, tenantList, hrmSnap] = await Promise.all([
+      const [userList, tenantList, hrmSnap] = await Promise.all([
         apiClient.listUsers(effectiveUnit),
-        apiClient.listProductCatalog().catch(() => []),
         isGlobalAdmin ? apiClient.listTenants().catch(() => []) : Promise.resolve([]),
         apiClient.getHrmSyncStatus(effectiveUnit).catch(() => null)
       ]);
       setUsers(userList);
-      setCatalog(catList);
       setTenants(tenantList);
       setHrmStatus(hrmSnap);
 
@@ -292,59 +277,6 @@ export function PeoplePage({ locale, currentUser }: PeoplePageProps) {
     }
   }
 
-  function openPersonalPermissions(user: UserResponse) {
-    const gov = govByTenant[user.tenantId];
-    const emp = empGovByIdentityId.get(user.id) ?? null;
-    const enabledCodes = (gov?.entitlements ?? []).filter((e) => e.enabled).map((e) => e.productCode);
-    const defaultProductCode =
-      emp?.grants.find((g) => g.active)?.productCode ??
-      enabledCodes[0] ??
-      catalog[0]?.productCode ??
-      "qsystem";
-    setGrantTarget({
-      user,
-      employee: emp,
-      tenantId: user.tenantId,
-      unitName: tenantNameMap.get(user.tenantId) ?? user.tenantId,
-      productCode: defaultProductCode
-    });
-  }
-
-  async function handleSavePersonalGrants(draft: PermissionDraftState) {
-    if (!grantTarget) return;
-    await apiClient.upsertUserAppGrant(grantTarget.tenantId, grantTarget.user.id, {
-      productCode: grantTarget.productCode,
-      appRole: draft.appRole ?? "EMPLOYEE",
-      active: draft.enabled,
-      grantedModules: draft.modules,
-      grantedFeatures: draft.features
-    });
-    setFeedback(
-      isVi
-        ? `Đã lưu quyền ứng dụng cho ${grantTarget.user.fullName}.`
-        : `Saved application permissions for ${grantTarget.user.fullName}.`
-    );
-    await load();
-  }
-
-  const activeGrantProduct = useMemo(() => {
-    if (!grantTarget) return null;
-    return catalog.find((p) => p.productCode === grantTarget.productCode) ?? catalog[0] ?? null;
-  }, [grantTarget, catalog]);
-
-  const activeGrantBaseline: PermissionDraftState = useMemo(() => {
-    if (!grantTarget) return { enabled: true, modules: [], features: [], appRole: "EMPLOYEE" };
-    const existing = grantTarget.employee?.grants.find(
-      (g) => g.productCode === grantTarget.productCode
-    );
-    return {
-      enabled: existing ? existing.active : true,
-      modules: existing?.effectiveModules ?? [],
-      features: existing?.effectiveFeatures ?? [],
-      appRole: existing?.appRole ?? "EMPLOYEE"
-    };
-  }, [grantTarget]);
-
   return (
     <div className="wm-enter space-y-5">
       <div className="flex items-start justify-between gap-3 border-b border-[var(--border-subtle)] pb-4 sm:items-end sm:pb-5">
@@ -518,7 +450,6 @@ export function PeoplePage({ locale, currentUser }: PeoplePageProps) {
               {isGlobalAdmin && !unitFilter && <th>{isVi ? "Đơn vị" : "Unit"}</th>}
               <th>{isVi ? "Nguồn dữ liệu" : "Source"}</th>
               <th>{isVi ? "Trạng thái" : "Status"}</th>
-              <th>{isVi ? "Quyền phần mềm" : "App permissions"}</th>
               <th className="text-right">{isVi ? "Thao tác" : "Actions"}</th>
             </tr>
           </thead>
@@ -526,7 +457,7 @@ export function PeoplePage({ locale, currentUser }: PeoplePageProps) {
             {filteredUsers.length === 0 ? (
               <tr>
                 <td
-                  colSpan={isGlobalAdmin && !unitFilter ? 7 : 6}
+                  colSpan={isGlobalAdmin && !unitFilter ? 6 : 5}
                   className="py-10 text-center text-sm text-[var(--text-secondary)]"
                 >
                   {loading ? m.common.loading : m.common.noData}
@@ -537,7 +468,6 @@ export function PeoplePage({ locale, currentUser }: PeoplePageProps) {
                 const empGov = empGovByIdentityId.get(u.id);
                 const isHrm = u.identitySource === "HRM";
                 const isActive = u.status === "ACTIVE";
-                const activeGrants = (empGov?.grants ?? []).filter((g) => g.active);
                 const codeShort =
                   u.employeeCode && u.employeeCode.length > 14
                     ? `${u.employeeCode.slice(0, 12)}…`
@@ -630,38 +560,8 @@ export function PeoplePage({ locale, currentUser }: PeoplePageProps) {
                         )}
                       </div>
                     </td>
-                    <td className="text-xs text-[var(--text-secondary)]">
-                      {activeGrants.length === 0 ? (
-                        <span className="text-[var(--text-muted)]">
-                          {isVi ? "Chưa cấp quyền phần mềm" : "No app grants"}
-                        </span>
-                      ) : (
-                        <div className="space-y-1">
-                          {activeGrants.map((g) => (
-                            <div key={g.productCode} className="tabular-nums">
-                              <strong className="font-medium text-[var(--text-primary)]">
-                                {g.productCode}:
-                              </strong>{" "}
-                              {formatGrantSummary(
-                                g.appRole,
-                                g.effectiveModules.length,
-                                g.effectiveFeatures.length,
-                                locale
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </td>
                     <td className="text-right">
                       <div className="inline-flex items-center justify-end gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => openPersonalPermissions(u)}
-                          className="wm-btn-secondary h-8 px-3 text-xs"
-                        >
-                          {isVi ? "Phân quyền" : "Permissions"}
-                        </button>
                         <ActionMenu
                           ariaLabel={isVi ? `Thao tác cho ${u.fullName}` : `Actions for ${u.fullName}`}
                           items={[
@@ -1028,28 +928,6 @@ export function PeoplePage({ locale, currentUser }: PeoplePageProps) {
           }
         }}
       />
-
-      {grantTarget && activeGrantProduct && (
-        <PermissionInspectorSheet
-          open
-          scope="PERSONAL"
-          locale={locale}
-          unitName={grantTarget.unitName}
-          person={{
-            fullName: grantTarget.user.fullName,
-            employeeCode: grantTarget.user.employeeCode,
-            email: grantTarget.user.email
-          }}
-          product={activeGrantProduct}
-          availableProducts={catalog}
-          onSwitchProduct={(nextCode) =>
-            setGrantTarget((prev) => (prev ? { ...prev, productCode: nextCode } : null))
-          }
-          baseline={activeGrantBaseline}
-          onClose={() => setGrantTarget(null)}
-          onSave={handleSavePersonalGrants}
-        />
-      )}
     </div>
   );
 }
