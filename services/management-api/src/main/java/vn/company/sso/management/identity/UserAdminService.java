@@ -28,6 +28,7 @@ import vn.company.sso.management.security.AdminPrincipal;
 import vn.company.sso.management.security.AdminPrincipalResolver;
 import vn.company.sso.management.security.AdminRole;
 import vn.company.sso.management.security.CorrelationIdFilter;
+import vn.company.sso.management.security.GlobalAdminIdentityMatcher;
 import vn.company.sso.management.security.StepUpMfaGuard;
 import vn.company.sso.management.tenant.TenantEntity;
 import vn.company.sso.management.tenant.TenantRepository;
@@ -98,10 +99,13 @@ public class UserAdminService {
     public List<IdentityRecordEntity> listUsers(AdminPrincipal viewer, UUID requestedTenantId) {
         Objects.requireNonNull(viewer, "viewer must not be null");
         if (viewer.isGlobal()) {
-            if (requestedTenantId != null) {
-                return identityRecordRepository.findByTenantIdOrderByCreatedAtDesc(requestedTenantId);
+            List<IdentityRecordEntity> rows = requestedTenantId != null
+                    ? identityRecordRepository.findByTenantIdOrderByCreatedAtDesc(requestedTenantId)
+                    : identityRecordRepository.findAllByOrderByCreatedAtDesc();
+            if (viewer.role() == AdminRole.GLOBAL_ADMIN) {
+                return rows;
             }
-            return identityRecordRepository.findAllByOrderByCreatedAtDesc();
+            return filterOutGlobalAdmins(rows);
         }
         if (requestedTenantId != null) {
             adminPrincipalResolver.assertCanAccessTenant(viewer, requestedTenantId, "USER_LIST", null);
@@ -109,7 +113,9 @@ public class UserAdminService {
         if (viewer.tenantId() == null) {
             return List.of();
         }
-        return identityRecordRepository.findByTenantIdOrderByCreatedAtDesc(viewer.tenantId());
+        return filterOutGlobalAdmins(
+                identityRecordRepository.findByTenantIdOrderByCreatedAtDesc(viewer.tenantId())
+        );
     }
 
     public IdentityRecordEntity createLocalUser(AdminPrincipal actor, CreateLocalUserCmd cmd) {
@@ -174,6 +180,7 @@ public class UserAdminService {
         IdentityRecordEntity user = identityRecordRepository.findById(userId)
                 .orElseThrow(() -> new NotFoundException("Identity not found: " + userId));
         adminPrincipalResolver.assertCanAccessTenant(actor, user.getTenantId(), "USER_UPDATE", null);
+        assertCanMutateTargetIdentity(actor, user, "USER_UPDATE", null);
 
         boolean hasProfileEdit = cmd.email() != null || cmd.firstName() != null || cmd.lastName() != null;
         String correlationId = CorrelationIdFilter.currentCorrelationId();
@@ -322,6 +329,7 @@ public class UserAdminService {
         IdentityRecordEntity user = identityRecordRepository.findById(userId)
                 .orElseThrow(() -> new NotFoundException("Identity not found: " + userId));
         adminPrincipalResolver.assertCanAccessTenant(actor, user.getTenantId(), "USER_REVOKE_SESSIONS", null);
+        assertCanMutateTargetIdentity(actor, user, "USER_REVOKE_SESSIONS", null);
 
         if (user.getStatus() == IdentityStatus.DELETED) {
             throw new ConflictException("Cannot revoke sessions for a DELETED identity: " + userId);
@@ -381,6 +389,7 @@ public class UserAdminService {
         IdentityRecordEntity user = identityRecordRepository.findById(userId)
                 .orElseThrow(() -> new NotFoundException("Identity not found: " + userId));
         adminPrincipalResolver.assertCanAccessTenant(actor, user.getTenantId(), "USER_RESET_MFA", null);
+        assertCanMutateTargetIdentity(actor, user, "USER_RESET_MFA", null);
         stepUpMfaGuard.requireFreshMfa(actor);
 
         if (user.getStatus() == IdentityStatus.DELETED) {
@@ -411,6 +420,7 @@ public class UserAdminService {
         IdentityRecordEntity user = identityRecordRepository.findById(userId)
                 .orElseThrow(() -> new NotFoundException("Identity not found: " + userId));
         adminPrincipalResolver.assertCanAccessTenant(requester, user.getTenantId(), "USER_DELETE", operationId);
+        assertCanMutateTargetIdentity(requester, user, "USER_DELETE", operationId);
         stepUpMfaGuard.requireFreshMfa(requester);
 
         String correlationId = CorrelationIdFilter.currentCorrelationId();
@@ -470,6 +480,7 @@ public class UserAdminService {
         IdentityRecordEntity user = identityRecordRepository.findById(userId)
                 .orElseThrow(() -> new NotFoundException("Identity not found: " + userId));
         adminPrincipalResolver.assertCanAccessTenant(actor, user.getTenantId(), "USER_DELETE_FINALIZE", null);
+        assertCanMutateTargetIdentity(actor, user, "USER_DELETE_FINALIZE", null);
 
         if (user.isLegalHold()) {
             throw new ConflictException("LEGAL_HOLD: Identity " + user.getEmployeeCode() + " is under legal hold");
@@ -564,6 +575,45 @@ public class UserAdminService {
                     Map.of("reason", "admin_role_not_allowed", "role", actor.role().name()));
             throw new ForbiddenException("Role " + actor.role() + " is not permitted for " + action);
         }
+    }
+
+    private List<IdentityRecordEntity> filterOutGlobalAdmins(List<IdentityRecordEntity> rows) {
+        if (rows == null || rows.isEmpty()) {
+            return List.of();
+        }
+        List<AdminBindingEntity> activeGlobalAdmins = loadActiveGlobalAdmins();
+        return rows.stream()
+                .filter(identity -> !GlobalAdminIdentityMatcher.isGlobalAdminIdentity(identity, activeGlobalAdmins))
+                .toList();
+    }
+
+    private void assertCanMutateTargetIdentity(
+            AdminPrincipal actor,
+            IdentityRecordEntity target,
+            String action,
+            String operationId
+    ) {
+        if (actor.role() == AdminRole.GLOBAL_ADMIN) {
+            return;
+        }
+        List<AdminBindingEntity> activeGlobalAdmins = loadActiveGlobalAdmins();
+        if (GlobalAdminIdentityMatcher.isGlobalAdminIdentity(target, activeGlobalAdmins)) {
+            recordAudit(CorrelationIdFilter.currentCorrelationId(), operationId, actor, target.getTenantId(),
+                    action, target.getId().toString(), "DENIED",
+                    Map.of(
+                            "reason", "global_admin_target_forbidden",
+                            "actorRole", actor.role().name(),
+                            "employeeCode", target.getEmployeeCode()
+                    ));
+            throw new ForbiddenException(
+                    "GLOBAL_ADMIN_PROTECTED: Cannot perform " + action + " on a platform Superadmin account"
+            );
+        }
+    }
+
+    private List<AdminBindingEntity> loadActiveGlobalAdmins() {
+        List<AdminBindingEntity> bindings = adminBindingRepository.findByRoleAndActiveTrue(AdminRole.GLOBAL_ADMIN);
+        return bindings != null ? bindings : List.of();
     }
 
     private void recordAudit(

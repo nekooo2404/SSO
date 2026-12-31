@@ -50,6 +50,7 @@ import vn.company.sso.management.security.AdminPrincipal;
 import vn.company.sso.management.security.AdminPrincipalResolver;
 import vn.company.sso.management.security.AdminRole;
 import vn.company.sso.management.security.CorrelationIdFilter;
+import vn.company.sso.management.security.GlobalAdminIdentityMatcher;
 import vn.company.sso.management.tenant.TenantEntity;
 import vn.company.sso.management.tenant.TenantRepository;
 import vn.company.sso.management.tenant.TenantStatus;
@@ -182,7 +183,7 @@ public class TenantEntitlementService {
         Objects.requireNonNull(viewer, "viewer must not be null");
         adminPrincipalResolver.assertCanAccessTenant(viewer, tenantId, "ENTITLEMENT_VIEW", null);
         TenantEntity tenant = loadTenant(tenantId);
-        return buildTenantOverview(tenant);
+        return buildTenantOverview(tenant, viewer.role() == AdminRole.GLOBAL_ADMIN);
     }
 
     // -------------------------------------------------------------------------
@@ -403,6 +404,7 @@ public class TenantEntitlementService {
                         "ENTITLEMENT_CEILING_EXCEEDED: Product '" + productCode + "' is not enabled for tenant " + tenant.getSlug()
                 ));
 
+        List<AdminBindingEntity> activeGlobalAdmins = loadActiveGlobalAdmins();
         Set<UUID> targetIds = new LinkedHashSet<>();
         if (requestedIdentityIds != null) {
             for (UUID identityId : requestedIdentityIds) {
@@ -414,6 +416,7 @@ public class TenantEntitlementService {
                 if (!Objects.equals(identity.getTenantId(), tenantId)) {
                     throw new ForbiddenException("Cross-tenant identity cannot be assigned as App Admin: " + identityId);
                 }
+                assertCanModifyTargetIdentity(actor, identity, "APP_ADMIN_DELEGATE", activeGlobalAdmins);
                 if (identity.getStatus() != IdentityStatus.ACTIVE) {
                     throw new ConflictException("Only ACTIVE employees can be assigned as App Admin: " + identity.getEmployeeCode());
                 }
@@ -428,6 +431,13 @@ public class TenantEntitlementService {
         for (TenantAppAdminEntity row : existingRows) {
             byIdentity.put(row.getIdentityId(), row);
             if (!targetIds.contains(row.getIdentityId()) && row.isActive()) {
+                if (actor.role() != AdminRole.GLOBAL_ADMIN) {
+                    IdentityRecordEntity existingIdentity = identityRecordRepository.findById(row.getIdentityId()).orElse(null);
+                    if (GlobalAdminIdentityMatcher.isGlobalAdminIdentity(existingIdentity, activeGlobalAdmins)) {
+                        // Preserve hidden platform Superadmin assignment untouched when a Company Owner updates normal App Admins
+                        continue;
+                    }
+                }
                 row.setActive(false);
                 row.setAutoInherited(false);
                 row.setUpdatedAt(now);
@@ -465,7 +475,7 @@ public class TenantEntitlementService {
                 Map.of("productCode", productCode,
                         "appAdminIdentityIds", targetIds.stream().map(UUID::toString).toList()));
 
-        return buildTenantOverview(tenant);
+        return buildTenantOverview(tenant, actor.role() == AdminRole.GLOBAL_ADMIN);
     }
 
     // -------------------------------------------------------------------------
@@ -525,6 +535,12 @@ public class TenantEntitlementService {
     ) {
         requireOwnerOrGlobalAdmin(actor, tenantId, "CORE_HRM_EMPLOYEE_UPDATE");
         TenantEntity tenant = loadActiveTenant(tenantId);
+        IdentityRecordEntity target = identityRecordRepository.findById(identityId)
+                .orElseThrow(() -> new NotFoundException("Identity not found: " + identityId));
+        if (!Objects.equals(target.getTenantId(), tenant.getId())) {
+            throw new ForbiddenException("Cross-tenant identity access denied");
+        }
+        assertCanModifyTargetIdentity(actor, target, "CORE_HRM_EMPLOYEE_UPDATE", loadActiveGlobalAdmins());
 
         identityLifecycle.updateProfile(new IdentityLifecycle.UpdateProfileCmd(
                 actor,
@@ -557,9 +573,10 @@ public class TenantEntitlementService {
         if (!Objects.equals(target.getTenantId(), tenant.getId())) {
             throw new ForbiddenException("Cross-tenant identity access denied");
         }
-        List<AdminBindingEntity> activeGlobalAdmins =
-                adminBindingRepository.findByRoleAndActiveTrue(AdminRole.GLOBAL_ADMIN);
-        if (isGlobalAdminIdentity(target, activeGlobalAdmins)) {
+        List<AdminBindingEntity> activeGlobalAdmins = loadActiveGlobalAdmins();
+        if (GlobalAdminIdentityMatcher.isGlobalAdminIdentity(target, activeGlobalAdmins)) {
+            recordAudit(actor, tenantId, "EMPLOYEE_TEMP_PASSWORD_SET", "IDENTITY", target.getId().toString(), "DENIED",
+                    Map.of("reason", "global_admin_target_forbidden", "employeeCode", target.getEmployeeCode()));
             throw new ForbiddenException("Cannot set a tenant temporary password on a platform Superadmin account");
         }
         identityLifecycle.assignTemporaryPassword(actor, tenant, target, req.temporaryPassword());
@@ -584,6 +601,7 @@ public class TenantEntitlementService {
         if (!Objects.equals(user.getTenantId(), tenantId)) {
             throw new ForbiddenException("Cross-tenant identity access denied: " + identityId);
         }
+        assertCanModifyTargetIdentity(actor, user, "USER_APP_GRANT_UPDATE", loadActiveGlobalAdmins());
 
         String productCode = normalizeCode(req.productCode(), "productCode");
         ValidatedScope validated;
@@ -638,7 +656,7 @@ public class TenantEntitlementService {
                         "grantedFeatures", validated.features()
                 ));
 
-        return buildTenantOverview(tenant);
+        return buildTenantOverview(tenant, actor.role() == AdminRole.GLOBAL_ADMIN);
     }
 
     // -------------------------------------------------------------------------
@@ -661,7 +679,12 @@ public class TenantEntitlementService {
     // -------------------------------------------------------------------------
 
     private TenantGovernanceOverview buildTenantOverview(TenantEntity tenant) {
+        return buildTenantOverview(tenant, true);
+    }
+
+    private TenantGovernanceOverview buildTenantOverview(TenantEntity tenant, boolean includeGlobalAdmins) {
         UUID tenantId = tenant.getId();
+        List<AdminBindingEntity> activeGlobalAdmins = loadActiveGlobalAdmins();
         Map<String, ProductCatalogEntity> catalogMap = new LinkedHashMap<>();
         for (ProductCatalogEntity p : productCatalogRepository.findAllByOrderByProductCodeAsc()) {
             catalogMap.put(p.getProductCode(), p);
@@ -682,8 +705,12 @@ public class TenantEntitlementService {
         List<IdentityRecordEntity> identities = identityRecordRepository.findByTenantIdOrderByCreatedAtDesc(tenantId);
         reconcilePendingTempPasswords(tenant, identities);
         Map<UUID, IdentityRecordEntity> identityById = new LinkedHashMap<>();
+        List<IdentityRecordEntity> visibleIdentities = new ArrayList<>();
         for (IdentityRecordEntity id : identities) {
             identityById.put(id.getId(), id);
+            if (includeGlobalAdmins || !GlobalAdminIdentityMatcher.isGlobalAdminIdentity(id, activeGlobalAdmins)) {
+                visibleIdentities.add(id);
+            }
         }
 
         CompanyOwnerSummary ownerSummary = resolveCompanyOwnerSummary(tenantId, identities);
@@ -715,6 +742,14 @@ public class TenantEntitlementService {
                     adminsByProduct.getOrDefault(code, List.of()),
                     identityById
             );
+            if (!includeGlobalAdmins) {
+                effectiveAdmins = effectiveAdmins.stream()
+                        .filter(adm -> {
+                            IdentityRecordEntity admId = adm.identityId() != null ? identityById.get(adm.identityId()) : null;
+                            return !GlobalAdminIdentityMatcher.isGlobalAdminIdentity(admId, activeGlobalAdmins);
+                        })
+                        .toList();
+            }
             effectiveAdminsByProduct.put(code, effectiveAdmins);
 
             for (AppAdminAssignment adm : effectiveAdmins) {
@@ -741,13 +776,10 @@ public class TenantEntitlementService {
             grantsByIdentity.computeIfAbsent(g.getIdentityId(), k -> new ArrayList<>()).add(g);
         }
 
-        List<AdminBindingEntity> activeGlobalAdmins =
-                adminBindingRepository.findByRoleAndActiveTrue(AdminRole.GLOBAL_ADMIN);
-
         List<EmployeeGovernanceView> employeeViews = new ArrayList<>();
-        for (IdentityRecordEntity id : identities) {
+        for (IdentityRecordEntity id : visibleIdentities) {
             boolean isOwner = ownerIdentityId != null && ownerIdentityId.equals(id.getId());
-            boolean isGlobalAdmin = isGlobalAdminIdentity(id, activeGlobalAdmins);
+            boolean isGlobalAdmin = GlobalAdminIdentityMatcher.isGlobalAdminIdentity(id, activeGlobalAdmins);
             Set<String> adminProductSet = new LinkedHashSet<>(adminProductsByIdentity.getOrDefault(id.getId(), List.of()));
             if (isGlobalAdmin && id.getStatus() == IdentityStatus.ACTIVE) {
                 adminProductSet.addAll(enabledCodes);
@@ -829,7 +861,7 @@ public class TenantEntitlementService {
                 mode,
                 enabledCodes.size(),
                 mode == GovernanceMode.MULTI_APP_DELEGATED,
-                buildCommercialSummary(tenant, identities),
+                buildCommercialSummary(tenant, visibleIdentities),
                 ownerSummary,
                 entitlementViews,
                 employeeViews
@@ -858,38 +890,31 @@ public class TenantEntitlementService {
         }
     }
 
-    private boolean isGlobalAdminIdentity(IdentityRecordEntity id, List<AdminBindingEntity> globalAdmins) {
-        if (id == null) {
-            return false;
+    private List<AdminBindingEntity> loadActiveGlobalAdmins() {
+        List<AdminBindingEntity> bindings = adminBindingRepository.findByRoleAndActiveTrue(AdminRole.GLOBAL_ADMIN);
+        return bindings != null ? bindings : List.of();
+    }
+
+    private void assertCanModifyTargetIdentity(
+            AdminPrincipal actor,
+            IdentityRecordEntity target,
+            String action,
+            List<AdminBindingEntity> activeGlobalAdmins
+    ) {
+        if (actor.role() == AdminRole.GLOBAL_ADMIN) {
+            return;
         }
-        String identityEmail = id.getEmail() != null ? id.getEmail().trim().toLowerCase(Locale.ROOT) : "";
-        String identityLocalPart = identityEmail.contains("@")
-                ? identityEmail.substring(0, identityEmail.indexOf('@'))
-                : identityEmail;
-        if (globalAdmins != null) {
-            for (AdminBindingEntity binding : globalAdmins) {
-                if (Objects.equals(binding.getIssuer(), id.getIssuer())
-                        && Objects.equals(binding.getSubject(), id.getSubject())) {
-                    return true;
-                }
-                String bindingEmail = binding.getEmail() != null
-                        ? binding.getEmail().trim().toLowerCase(Locale.ROOT)
-                        : "";
-                if (!bindingEmail.isEmpty()) {
-                    String bindingLocalPart = bindingEmail.contains("@")
-                            ? bindingEmail.substring(0, bindingEmail.indexOf('@'))
-                            : bindingEmail;
-                    if (!identityEmail.isEmpty()
-                            && (identityEmail.equals(bindingEmail) || identityLocalPart.equals(bindingLocalPart))) {
-                        return true;
-                    }
-                }
-            }
+        if (GlobalAdminIdentityMatcher.isGlobalAdminIdentity(target, activeGlobalAdmins)) {
+            recordAudit(actor, target.getTenantId(), action, "IDENTITY", target.getId().toString(), "DENIED",
+                    Map.of(
+                            "reason", "global_admin_target_forbidden",
+                            "actorRole", actor.role().name(),
+                            "employeeCode", target.getEmployeeCode()
+                    ));
+            throw new ForbiddenException(
+                    "GLOBAL_ADMIN_PROTECTED: Cannot perform " + action + " on a platform Superadmin account"
+            );
         }
-        String compactName = id.getFullName() != null
-                ? id.getFullName().replaceAll("\\s+", "").toLowerCase(Locale.ROOT)
-                : "";
-        return "superadmin".equals(compactName);
     }
 
     // -------------------------------------------------------------------------
