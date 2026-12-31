@@ -5,6 +5,7 @@ import { App, REMEMBERED_COMPANY_ID_KEY } from "../App";
 import { ActionMenu, computePopoverCoords } from "../components/ui/ActionMenu";
 import { InspectorSheet } from "../components/ui/InspectorSheet";
 import { QuickHelpDialog } from "../components/ui/QuickHelpDialog";
+import { SelectMenu } from "../components/ui/SelectMenu";
 
 vi.mock("../api/client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../api/client")>();
@@ -136,5 +137,48 @@ describe("Wave 3 Polish — A01 Sign-in Discovery & A09 Task-Based Help", () => 
 
     unmount();
     expect(document.body.style.overflow).toBe("");
+  });
+
+  it("SelectMenu renders custom floating listbox via portal, supports click & keyboard selection, and portals inside <dialog> when hosted in a modal", () => {
+    const onChange = vi.fn();
+    render(
+      <SelectMenu
+        ariaLabel="Vai trò trong phần mềm"
+        value="EMPLOYEE"
+        onChange={onChange}
+        options={[
+          { value: "EMPLOYEE", label: "Nhân viên" },
+          { value: "MANAGER", label: "Quản lý" },
+          { value: "DIRECTOR", label: "Giám đốc" }
+        ]}
+      />
+    );
+
+    const trigger = screen.getByRole("combobox", { name: "Vai trò trong phần mềm" });
+    expect(trigger).toHaveTextContent("Nhân viên");
+
+    fireEvent.click(trigger);
+    const listbox = screen.getByRole("listbox", { name: "Vai trò trong phần mềm" });
+    expect(listbox.parentElement).toBe(document.body);
+
+    const directorOption = screen.getByRole("option", { name: "Giám đốc" });
+    fireEvent.click(directorOption);
+    expect(onChange).toHaveBeenCalledWith("DIRECTOR");
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+
+    // Inside a native <dialog>, SelectMenu portals into the <dialog> Top Layer
+    const { container } = render(
+      <dialog open>
+        <SelectMenu
+          ariaLabel="Đơn vị modal"
+          value="qts"
+          onChange={vi.fn()}
+          options={[{ value: "qts", label: "QTS (qts)" }]}
+        />
+      </dialog>
+    );
+    fireEvent.click(screen.getByRole("combobox", { name: "Đơn vị modal" }));
+    const dialogEl = container.querySelector("dialog");
+    expect(screen.getByRole("listbox", { name: "Đơn vị modal" }).parentElement).toBe(dialogEl);
   });
 });

@@ -5,6 +5,7 @@ import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { PlusMarkIcon, RefreshArrowsIcon } from "../../components/Icons";
 import { ModalDialog } from "../../components/ModalDialog";
 import { ActionMenu } from "../../components/ui/ActionMenu";
+import { SelectMenu } from "../../components/ui/SelectMenu";
 import { StatusBadge } from "../../components/ui/StatusBadge";
 import {
   isolationModeLabel,
@@ -331,23 +332,21 @@ export function UnitsListPage({ locale, onOpenUnit }: UnitsListPageProps) {
                   className="wm-input font-mono"
                 />
               </label>
-              <label className="block space-y-1 text-xs">
-                <span className="font-medium text-[var(--text-secondary)]">
+              <div className="space-y-1 text-xs">
+                <span className="block font-medium text-[var(--text-secondary)]">
                   {isVi ? "Hạ tầng triển khai" : "Isolation mode"}
                 </span>
-                <select
+                <SelectMenu
+                  ariaLabel={isVi ? "Hạ tầng triển khai" : "Isolation mode"}
                   value={isolationMode}
-                  onChange={(e) => setIsolationMode(e.target.value as IsolationMode)}
-                  className="wm-select"
-                >
-                  <option value="LOGICAL_REALM">
-                    {isolationModeLabel("LOGICAL_REALM", locale)}
-                  </option>
-                  <option value="PHYSICAL_INSTANCE">
-                    {isolationModeLabel("PHYSICAL_INSTANCE", locale)}
-                  </option>
-                </select>
-              </label>
+                  onChange={(val) => setIsolationMode(val as IsolationMode)}
+                  options={[
+                    { value: "LOGICAL_REALM", label: isolationModeLabel("LOGICAL_REALM", locale) },
+                    { value: "PHYSICAL_INSTANCE", label: isolationModeLabel("PHYSICAL_INSTANCE", locale) }
+                  ]}
+                  className="h-9 text-xs"
+                />
+              </div>
             </div>
           </details>
           <div className="grid gap-3 sm:grid-cols-2">

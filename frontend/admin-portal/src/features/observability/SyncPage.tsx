@@ -3,6 +3,7 @@ import { apiClient } from "../../api/client";
 import type { OutboxEventResponse } from "../../api/types";
 import { RefreshArrowsIcon } from "../../components/Icons";
 import { StatusBadge } from "../../components/ui/StatusBadge";
+import { SelectMenu } from "../../components/ui/SelectMenu";
 import { statusDotClass, statusLabel, statusPillClass } from "../../components/statusStyles";
 import { formatVietnamDateTime } from "../../domain/audit";
 import { messages, type Locale } from "../../i18n/messages";
@@ -91,22 +92,22 @@ export function SyncPage({ locale }: SyncPageProps) {
           </h1>
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          <select
-            aria-label={isVi ? "Lọc trạng thái đồng bộ" : "Filter sync status"}
+          <SelectMenu
+            ariaLabel={isVi ? "Lọc trạng thái đồng bộ" : "Filter sync status"}
             value={statusFilter}
-            onChange={(e) => {
-              const val = e.target.value;
+            onChange={(val) => {
               setStatusFilter(val);
               setOffset(0);
               void load(val, 0);
             }}
-            className="wm-select h-9 w-auto text-xs"
-          >
-            <option value="">{isVi ? "Tất cả trạng thái" : "All statuses"}</option>
-            <option value="PENDING">{statusLabel("PENDING", locale)}</option>
-            <option value="PUBLISHED">{statusLabel("PUBLISHED", locale)}</option>
-            <option value="FAILED">{statusLabel("FAILED", locale)}</option>
-          </select>
+            options={[
+              { value: "", label: isVi ? "Tất cả trạng thái" : "All statuses" },
+              { value: "PENDING", label: statusLabel("PENDING", locale) },
+              { value: "PUBLISHED", label: statusLabel("PUBLISHED", locale) },
+              { value: "FAILED", label: statusLabel("FAILED", locale) }
+            ]}
+            className="h-9 !w-auto min-w-[9.5rem] text-xs"
+          />
           <button
             type="button"
             onClick={() => void load()}

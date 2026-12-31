@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { EmployeeGovernanceView, ProductCatalogResponse } from "../../api/types";
 import { InspectorSheet } from "../../components/ui/InspectorSheet";
+import { SelectMenu } from "../../components/ui/SelectMenu";
 import { StatusBadge } from "../../components/ui/StatusBadge";
 import {
   computeModuleProgress,
@@ -330,59 +331,56 @@ export function PermissionInspectorSheet({
         <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-3.5 space-y-3">
           {scope === "PERSONAL" && availableProducts && availableProducts.length > 1 && onSwitchProduct && (
             <div className="grid gap-3 sm:grid-cols-2">
-              <label className="block space-y-1 text-xs">
-                <span className="font-medium text-[var(--text-secondary)]">
+              <div className="space-y-1 text-xs">
+                <span className="block font-medium text-[var(--text-secondary)]">
                   {isVi ? "Phần mềm áp dụng" : "Application"}
                 </span>
-                <select
+                <SelectMenu
+                  ariaLabel={isVi ? "Phần mềm áp dụng" : "Application"}
                   value={product.productCode}
-                  onChange={(e) => requestSwitchProduct(e.target.value)}
-                  className="wm-select h-9 text-xs"
-                >
-                  {availableProducts.map((p) => (
-                    <option key={p.productCode} value={p.productCode}>
-                      {p.displayName}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  onChange={(val) => requestSwitchProduct(val)}
+                  options={availableProducts.map((p) => ({
+                    value: p.productCode,
+                    label: p.displayName
+                  }))}
+                  className="h-9 text-xs"
+                />
+              </div>
 
-              <label className="block space-y-1 text-xs">
-                <span className="font-medium text-[var(--text-secondary)]">
+              <div className="space-y-1 text-xs">
+                <span className="block font-medium text-[var(--text-secondary)]">
                   {isVi ? "Vai trò trong phần mềm" : "Application role"}
                 </span>
-                <select
+                <SelectMenu
+                  ariaLabel={isVi ? "Vai trò trong phần mềm" : "Application role"}
                   value={draft.appRole ?? "EMPLOYEE"}
-                  onChange={(e) => setDraft((prev) => ({ ...prev, appRole: e.target.value }))}
-                  className="wm-select h-9 text-xs"
-                >
-                  {APP_ROLE_OPTIONS.map((role) => (
-                    <option key={role} value={role}>
-                      {humanizeAppRole(role, locale)}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  onChange={(val) => setDraft((prev) => ({ ...prev, appRole: val }))}
+                  options={APP_ROLE_OPTIONS.map((role) => ({
+                    value: role,
+                    label: humanizeAppRole(role, locale)
+                  }))}
+                  className="h-9 text-xs"
+                />
+              </div>
             </div>
           )}
 
           {scope === "PERSONAL" && (!availableProducts || availableProducts.length <= 1) && (
-            <label className="block max-w-xs space-y-1 text-xs">
-              <span className="font-medium text-[var(--text-secondary)]">
+            <div className="max-w-xs space-y-1 text-xs">
+              <span className="block font-medium text-[var(--text-secondary)]">
                 {isVi ? "Vai trò trong phần mềm" : "Application role"}
               </span>
-              <select
+              <SelectMenu
+                ariaLabel={isVi ? "Vai trò trong phần mềm" : "Application role"}
                 value={draft.appRole ?? "EMPLOYEE"}
-                onChange={(e) => setDraft((prev) => ({ ...prev, appRole: e.target.value }))}
-                className="wm-select h-9 text-xs"
-              >
-                {APP_ROLE_OPTIONS.map((role) => (
-                  <option key={role} value={role}>
-                    {humanizeAppRole(role, locale)}
-                  </option>
-                ))}
-              </select>
-            </label>
+                onChange={(val) => setDraft((prev) => ({ ...prev, appRole: val }))}
+                options={APP_ROLE_OPTIONS.map((role) => ({
+                  value: role,
+                  label: humanizeAppRole(role, locale)
+                }))}
+                className="h-9 text-xs"
+              />
+            </div>
           )}
 
           {pendingProductSwitch && onSwitchProduct && (

@@ -13,6 +13,7 @@ import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { PlusMarkIcon, RefreshArrowsIcon } from "../../components/Icons";
 import { ModalDialog } from "../../components/ModalDialog";
 import { ActionMenu } from "../../components/ui/ActionMenu";
+import { SelectMenu } from "../../components/ui/SelectMenu";
 import { StatusBadge } from "../../components/ui/StatusBadge";
 import { statusDotClass, statusLabel, statusPillClass } from "../../components/statusStyles";
 import { formatGrantSummary, type PermissionDraftState } from "../../domain/permissions";
@@ -459,40 +460,42 @@ export function PeoplePage({ locale, currentUser }: PeoplePageProps) {
           className="wm-input h-9 flex-1 min-w-[14rem] text-xs"
         />
         {isGlobalAdmin && (
-          <select
-            aria-label={isVi ? "Lọc theo đơn vị" : "Filter by unit"}
+          <SelectMenu
+            ariaLabel={isVi ? "Lọc theo đơn vị" : "Filter by unit"}
             value={unitFilter}
-            onChange={(e) => setUnitFilter(e.target.value)}
-            className="wm-select h-9 w-auto min-w-[10rem] text-xs"
-          >
-            <option value="">{isVi ? "Tất cả đơn vị" : "All units"}</option>
-            {tenants.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.displayName} ({t.slug})
-              </option>
-            ))}
-          </select>
+            onChange={(val) => setUnitFilter(val)}
+            options={[
+              { value: "", label: isVi ? "Tất cả đơn vị" : "All units" },
+              ...tenants.map((t) => ({
+                value: t.id,
+                label: `${t.displayName} (${t.slug})`
+              }))
+            ]}
+            className="h-9 !w-auto min-w-[10rem] text-xs"
+          />
         )}
-        <select
-          aria-label={isVi ? "Lọc theo nguồn" : "Filter by source"}
+        <SelectMenu
+          ariaLabel={isVi ? "Lọc theo nguồn" : "Filter by source"}
           value={sourceFilter}
-          onChange={(e) => setSourceFilter(e.target.value as "ALL" | "HRM" | "LOCAL")}
-          className="wm-select h-9 w-auto text-xs"
-        >
-          <option value="ALL">{isVi ? "Mọi nguồn" : "All sources"}</option>
-          <option value="HRM">{isVi ? "Đồng bộ từ HRM" : "Synced from HRM"}</option>
-          <option value="LOCAL">{isVi ? "Tạo tại SSO" : "Created in SSO"}</option>
-        </select>
-        <select
-          aria-label={isVi ? "Lọc theo trạng thái" : "Filter by status"}
+          onChange={(val) => setSourceFilter(val as "ALL" | "HRM" | "LOCAL")}
+          options={[
+            { value: "ALL", label: isVi ? "Mọi nguồn" : "All sources" },
+            { value: "HRM", label: isVi ? "Đồng bộ từ HRM" : "Synced from HRM" },
+            { value: "LOCAL", label: isVi ? "Tạo tại SSO" : "Created in SSO" }
+          ]}
+          className="h-9 !w-auto min-w-[9rem] text-xs"
+        />
+        <SelectMenu
+          ariaLabel={isVi ? "Lọc theo trạng thái" : "Filter by status"}
           value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value as "ALL" | "ACTIVE" | "DISABLED")}
-          className="wm-select h-9 w-auto text-xs"
-        >
-          <option value="ALL">{isVi ? "Mọi trạng thái" : "All statuses"}</option>
-          <option value="ACTIVE">{isVi ? "Đang hoạt động" : "Active"}</option>
-          <option value="DISABLED">{isVi ? "Đã khóa" : "Disabled"}</option>
-        </select>
+          onChange={(val) => setStatusFilter(val as "ALL" | "ACTIVE" | "DISABLED")}
+          options={[
+            { value: "ALL", label: isVi ? "Mọi trạng thái" : "All statuses" },
+            { value: "ACTIVE", label: isVi ? "Đang hoạt động" : "Active" },
+            { value: "DISABLED", label: isVi ? "Đã khóa" : "Disabled" }
+          ]}
+          className="h-9 !w-auto min-w-[8.5rem] text-xs"
+        />
       </div>
 
       {error && (
@@ -808,23 +811,20 @@ export function PeoplePage({ locale, currentUser }: PeoplePageProps) {
       >
         <form onSubmit={(e) => void handleAddInternalAccount(e)} className="space-y-4">
           {isGlobalAdmin && (
-            <label className="block space-y-1 text-xs">
-              <span className="font-medium text-[var(--text-secondary)]">
+            <div className="space-y-1 text-xs">
+              <span className="block font-medium text-[var(--text-secondary)]">
                 {isVi ? "Đơn vị *" : "Unit *"}
               </span>
-              <select
-                required
+              <SelectMenu
+                ariaLabel={isVi ? "Đơn vị" : "Unit"}
                 value={addTenantId}
-                onChange={(e) => setAddTenantId(e.target.value)}
-                className="wm-select"
-              >
-                {tenants.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.displayName} ({t.slug})
-                  </option>
-                ))}
-              </select>
-            </label>
+                onChange={(val) => setAddTenantId(val)}
+                options={tenants.map((t) => ({
+                  value: t.id,
+                  label: `${t.displayName} (${t.slug})`
+                }))}
+              />
+            </div>
           )}
 
           <div className="grid gap-3 sm:grid-cols-2">

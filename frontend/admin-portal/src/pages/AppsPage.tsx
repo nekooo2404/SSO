@@ -17,6 +17,7 @@ import {
 } from "../components/Icons";
 import { ModalDialog } from "../components/ModalDialog";
 import { ActionMenu } from "../components/ui/ActionMenu";
+import { SelectMenu } from "../components/ui/SelectMenu";
 import { StatusBadge } from "../components/ui/StatusBadge";
 import { statusDotClass, statusLabel, statusPillClass } from "../components/statusStyles";
 import { messages, type Locale } from "../i18n/messages";
@@ -247,22 +248,20 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
         <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
           {currentUser?.global && tenants.length > 0 && (
             <div className="w-full sm:w-auto">
-              <label htmlFor={tenantFilterId} className="sr-only">
-                {m.common.filterByTenant}
-              </label>
-              <select
+              <SelectMenu
                 id={tenantFilterId}
+                ariaLabel={m.common.filterByTenant}
                 value={selectedTenantFilter}
-                onChange={(e) => setSelectedTenantFilter(e.target.value)}
-                className="wm-input w-full sm:w-auto py-1.5 px-2.5 text-xs"
-              >
-                <option value="">{m.common.allTenants}</option>
-                {tenants.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.displayName} ({t.slug})
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => setSelectedTenantFilter(val)}
+                options={[
+                  { value: "", label: m.common.allTenants },
+                  ...tenants.map((t) => ({
+                    value: t.id,
+                    label: `${t.displayName} (${t.slug})`
+                  }))
+                ]}
+                className="h-9 sm:!w-auto min-w-[10.5rem] text-xs"
+              />
             </div>
           )}
           <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
@@ -324,22 +323,23 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
           )}
           <div className="grid gap-4 md:grid-cols-2">
             {currentUser?.global && (
-              <label className="block text-sm md:col-span-2">
-                <span className="font-medium text-[var(--text-primary)]">{m.common.tenant}</span>
-                <select
-                  required
+              <div className="text-sm md:col-span-2">
+                <span className="block font-medium text-[var(--text-primary)]">{m.common.tenant}</span>
+                <SelectMenu
+                  ariaLabel={m.common.tenant}
                   value={tenantId}
-                  onChange={(e) => setTenantId(e.target.value)}
-                  className="wm-input mt-1.5"
-                >
-                  <option value="">--</option>
-                  {tenants.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.displayName} ({t.slug})
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  onChange={(val) => setTenantId(val)}
+                  placeholder="--"
+                  options={[
+                    { value: "", label: "--" },
+                    ...tenants.map((t) => ({
+                      value: t.id,
+                      label: `${t.displayName} (${t.slug})`
+                    }))
+                  ]}
+                  className="mt-1.5"
+                />
+              </div>
             )}
             <label className="block text-sm">
               <span className="font-medium text-[var(--text-primary)]">{m.apps.displayName}</span>
@@ -379,18 +379,20 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
                 className="wm-input mt-1.5 font-mono"
               />
             </label>
-            <label className="block text-sm">
-              <span className="font-medium text-[var(--text-primary)]">{m.apps.environment}</span>
-              <select
+            <div className="text-sm">
+              <span className="block font-medium text-[var(--text-primary)]">{m.apps.environment}</span>
+              <SelectMenu
+                ariaLabel={m.apps.environment}
                 value={environment}
-                onChange={(e) => setEnvironment(e.target.value)}
-                className="wm-input mt-1.5"
-              >
-                <option value="prod">Production (Vận hành)</option>
-                <option value="uat">UAT (Kiểm thử)</option>
-                <option value="dev">Dev (Phát triển)</option>
-              </select>
-            </label>
+                onChange={(val) => setEnvironment(val)}
+                options={[
+                  { value: "prod", label: locale === "vi" ? "Vận hành" : "Production" },
+                  { value: "uat", label: locale === "vi" ? "Kiểm thử" : "UAT" },
+                  { value: "dev", label: locale === "vi" ? "Phát triển" : "Development" }
+                ]}
+                className="mt-1.5"
+              />
+            </div>
             <label className="block text-sm md:col-span-2">
               <span className="font-medium text-[var(--text-primary)]">{m.apps.fqdn}</span>
               <input

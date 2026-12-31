@@ -187,8 +187,8 @@ describe("Wave 2 Workspace — Unified People, Separated Sync & Audit, Security 
     await waitFor(() => {
       expect(screen.getByText("Bùi Đức Hòa")).toBeInTheDocument();
     });
-    expect(screen.getAllByText("Đồng bộ từ HRM").length).toBeGreaterThanOrEqual(2);
-    expect(screen.getAllByText("Tạo tại SSO").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByText("Đồng bộ từ HRM").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText("Tạo tại SSO").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText(/Giám đốc · 1 phân hệ · 1 chức năng/)).toBeInTheDocument();
 
     // Open Add Internal Account modal -> Vietnamese order "Họ và tên đệm" before "Tên" + explicit activation radio
@@ -307,7 +307,7 @@ describe("Wave 2 Workspace — Unified People, Separated Sync & Audit, Security 
       expect(screen.getByText(/Đối soát nhân sự HRM \(2\)/)).toBeInTheDocument();
     });
     expect(screen.getByText(/Yêu cầu xóa tài khoản/)).toBeInTheDocument();
-    expect(screen.getAllByText(/Đã gửi yêu cầu/).length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByText(/Đã gửi yêu cầu/).length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText(/29\/12\/2026 08:20/)).toBeInTheDocument();
   });
 

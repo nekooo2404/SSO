@@ -3,6 +3,7 @@ import { apiClient } from "../../api/client";
 import type { AuditLogResponse } from "../../api/types";
 import { RefreshArrowsIcon, SearchGlassIcon } from "../../components/Icons";
 import { InspectorSheet } from "../../components/ui/InspectorSheet";
+import { SelectMenu } from "../../components/ui/SelectMenu";
 import { StatusBadge } from "../../components/ui/StatusBadge";
 import {
   collapseAuditEntries,
@@ -133,40 +134,41 @@ export function AuditLogPage({ locale }: AuditLogPageProps) {
             className="wm-input h-9 text-xs"
           />
         </div>
-        <select
-          aria-label={isVi ? "Loại hoạt động" : "Activity source"}
+        <SelectMenu
+          ariaLabel={isVi ? "Loại hoạt động" : "Activity source"}
           value={source}
-          onChange={(e) => {
-            const val = e.target.value as "ALL" | "MANUAL" | "AUTOMATED";
-            setSource(val);
+          onChange={(val) => {
+            const next = val as "ALL" | "MANUAL" | "AUTOMATED";
+            setSource(next);
             setOffset(0);
-            void load(val, outcome, query, pageSize, 0);
+            void load(next, outcome, query, pageSize, 0);
           }}
-          className="wm-select h-9 w-auto text-xs"
-        >
-          <option value="ALL">{isVi ? "Tất cả" : "All"}</option>
-          <option value="MANUAL">{isVi ? "Thao tác quản trị" : "Admin actions"}</option>
-          <option value="AUTOMATED">{isVi ? "Tự động (HRM)" : "Automated (HRM)"}</option>
-        </select>
-        <select
-          aria-label={isVi ? "Kết quả" : "Outcome"}
+          options={[
+            { value: "ALL", label: isVi ? "Tất cả" : "All" },
+            { value: "MANUAL", label: isVi ? "Thao tác quản trị" : "Admin actions" },
+            { value: "AUTOMATED", label: isVi ? "Tự động (HRM)" : "Automated (HRM)" }
+          ]}
+          className="h-9 !w-auto min-w-[9rem] text-xs"
+        />
+        <SelectMenu
+          ariaLabel={isVi ? "Kết quả" : "Outcome"}
           value={outcome}
-          onChange={(e) => {
-            const val = e.target.value;
+          onChange={(val) => {
             setOutcome(val);
             setOffset(0);
             void load(source, val, query, pageSize, 0);
           }}
-          className="wm-select h-9 w-auto text-xs"
-        >
-          <option value="">{isVi ? "Mọi kết quả" : "All outcomes"}</option>
-          <option value="SUCCESS">{isVi ? "Thành công" : "Success"}</option>
-          <option value="SUBMITTED">{isVi ? "Đã gửi yêu cầu" : "Submitted"}</option>
-          <option value="APPROVED">{isVi ? "Đã phê duyệt" : "Approved"}</option>
-          <option value="WITHDRAWN">{isVi ? "Đã rút yêu cầu" : "Withdrawn"}</option>
-          <option value="FAILED">{isVi ? "Thất bại" : "Failed"}</option>
-          <option value="DENIED">{isVi ? "Bị từ chối quyền" : "Denied"}</option>
-        </select>
+          options={[
+            { value: "", label: isVi ? "Mọi kết quả" : "All outcomes" },
+            { value: "SUCCESS", label: isVi ? "Thành công" : "Success" },
+            { value: "SUBMITTED", label: isVi ? "Đã gửi yêu cầu" : "Submitted" },
+            { value: "APPROVED", label: isVi ? "Đã phê duyệt" : "Approved" },
+            { value: "WITHDRAWN", label: isVi ? "Đã rút yêu cầu" : "Withdrawn" },
+            { value: "FAILED", label: isVi ? "Thất bại" : "Failed" },
+            { value: "DENIED", label: isVi ? "Bị từ chối quyền" : "Denied" }
+          ]}
+          className="h-9 !w-auto min-w-[9rem] text-xs"
+        />
         <button type="submit" className="wm-btn-primary h-9 px-3.5 text-xs">
           <SearchGlassIcon className="h-3.5 w-3.5" />
           <span>{isVi ? "Lọc" : "Filter"}</span>
@@ -311,19 +313,21 @@ export function AuditLogPage({ locale }: AuditLogPageProps) {
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-secondary)]">
         <div className="flex items-center gap-2">
           <span>{isVi ? "Số dòng mỗi trang:" : "Rows per page:"}</span>
-          <select
-            value={pageSize}
-            onChange={(e) => {
-              const nextSize = Number(e.target.value) === 25 ? 25 : 50;
+          <SelectMenu
+            ariaLabel={isVi ? "Số dòng mỗi trang" : "Rows per page"}
+            value={String(pageSize)}
+            onChange={(val) => {
+              const nextSize = Number(val) === 25 ? 25 : 50;
               setPageSize(nextSize);
               setOffset(0);
               void load(source, outcome, query, nextSize, 0);
             }}
-            className="wm-select h-8 w-auto text-xs"
-          >
-            <option value={25}>25</option>
-            <option value={50}>50</option>
-          </select>
+            options={[
+              { value: "25", label: "25" },
+              { value: "50", label: "50" }
+            ]}
+            className="h-8 !w-auto min-w-[4.5rem] text-xs"
+          />
         </div>
         <div className="flex items-center gap-2">
           <button
