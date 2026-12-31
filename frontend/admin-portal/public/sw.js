@@ -1,10 +1,19 @@
 // QTS Identity PWA Service Worker — safe network-first shell + branded offline fallback + Web Push
-const CACHE_NAME = "qts-sso-shell-v2";
+const CACHE_NAME = "qts-sso-shell-v3";
 const OFFLINE_ASSETS = ["/offline.html", "/offline.js", "/qts-logo.png", "/manifest.webmanifest"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(OFFLINE_ASSETS)).then(() => self.skipWaiting())
+    caches
+      .open(CACHE_NAME)
+      .then((cache) =>
+        Promise.all(
+          OFFLINE_ASSETS.map((asset) =>
+            cache.add(new Request(asset, { cache: "reload" }))
+          )
+        )
+      )
+      .then(() => self.skipWaiting())
   );
 });
 
@@ -34,10 +43,14 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Navigation requests: network-first, graceful branded offline.html fallback
+  // Navigation requests: always bypass browser disk cache (no-store), fall back to offline.html only when unreachable
   if (req.mode === "navigate") {
     event.respondWith(
-      fetch(req).catch(async () => {
+      fetch(req.url, {
+        cache: "no-store",
+        credentials: "same-origin",
+        headers: { Accept: req.headers.get("Accept") || "text/html" }
+      }).catch(async () => {
         const cached = await caches.match("/offline.html");
         return cached || new Response("Offline", { status: 503, headers: { "Content-Type": "text/plain" } });
       })
