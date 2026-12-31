@@ -830,26 +830,7 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
                 </div>
 
                 {(app.activeIpConfig || app.stagedIpConfig) && (
-                  <div className="grid gap-4 border-t border-[var(--border-subtle)] pt-4 md:grid-cols-2">
-                    {app.activeIpConfig && (
-                      <div className="space-y-1.5 text-xs">
-                        <div className="flex items-center justify-between gap-2 font-medium text-[var(--text-primary)]">
-                          <span className="tabular-nums">{m.apps.activeIpLabel}</span>
-                          <span className={`wm-pill ${statusPillClass(app.activeIpConfig.probeStatus)}`}>
-                            <span
-                              className={`wm-dot ${statusDotClass(app.activeIpConfig.probeStatus)}`}
-                              aria-hidden="true"
-                            />
-                            {statusLabel(app.activeIpConfig.probeStatus, locale)}
-                          </span>
-                        </div>
-                        <div className="qts-inset rounded-lg px-3 py-2 font-mono text-[var(--text-primary)] tabular-nums">
-                          {app.activeIpConfig.serviceCidrs.join(", ")} :{app.activeIpConfig.port}
-                          {app.activeIpConfig.healthPath ? ` (${app.activeIpConfig.healthPath})` : ""}
-                        </div>
-                      </div>
-                    )}
-
+                  <div className="space-y-3 border-t border-[var(--border-subtle)] pt-3.5">
                     {app.stagedIpConfig && (
                       <div
                         data-testid={`staged-ip-box-${app.stagedIpConfig.id}`}
@@ -913,6 +894,32 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
                           </button>
                         </div>
                       </div>
+                    )}
+
+                    {app.activeIpConfig && (
+                      <details className="qts-details">
+                        <summary>
+                          <span>
+                            {locale === "vi" ? "Thông tin kết nối & mạng" : "Network & connection details"}
+                          </span>
+                        </summary>
+                        <div className="space-y-1.5 text-xs">
+                          <div className="flex items-center justify-between gap-2 font-medium text-[var(--text-primary)]">
+                            <span className="tabular-nums">{m.apps.activeIpLabel}</span>
+                            <span className={`wm-pill ${statusPillClass(app.activeIpConfig.probeStatus)}`}>
+                              <span
+                                className={`wm-dot ${statusDotClass(app.activeIpConfig.probeStatus)}`}
+                                aria-hidden="true"
+                              />
+                              {statusLabel(app.activeIpConfig.probeStatus, locale)}
+                            </span>
+                          </div>
+                          <div className="qts-inset rounded-lg px-3 py-2 font-mono text-[var(--text-primary)] tabular-nums">
+                            {app.activeIpConfig.serviceCidrs.join(", ")} :{app.activeIpConfig.port}
+                            {app.activeIpConfig.healthPath ? ` (${app.activeIpConfig.healthPath})` : ""}
+                          </div>
+                        </div>
+                      </details>
                     )}
                   </div>
                 )}

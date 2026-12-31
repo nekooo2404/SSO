@@ -87,13 +87,8 @@ export function SyncPage({ locale }: SyncPageProps) {
       <div className="flex items-start justify-between gap-3 border-b border-[var(--border-subtle)] pb-4 sm:items-end sm:pb-5">
         <div className="min-w-0">
           <h1 className="font-editorial m-0 text-xl font-semibold text-[var(--text-primary)] sm:text-3xl">
-            {isVi ? "Đồng bộ ứng dụng" : "Application Sync"}
+            {isVi ? "Đồng bộ" : "Sync"}
           </h1>
-          <p className="mt-1 mb-0 text-xs sm:text-sm text-[var(--text-secondary)]">
-            {isVi
-              ? "Theo dõi trạng thái gửi sự kiện thay đổi tài khoản và phân quyền từ SSO sang các ứng dụng kết nối."
-              : "Track identity and entitlement event deliveries from SSO to connected applications."}
-          </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <select
@@ -138,10 +133,10 @@ export function SyncPage({ locale }: SyncPageProps) {
         <table className="wm-table w-full text-left text-sm">
           <thead>
             <tr>
-              <th>{isVi ? "Thay đổi & Đơn vị" : "Change & Unit"}</th>
-              <th>{isVi ? "Thời gian (UTC+7)" : "Time (UTC+7)"}</th>
-              <th>{isVi ? "Trạng thái phát" : "Publish status"}</th>
-              <th>{isVi ? "Xác nhận từ ứng dụng" : "Application deliveries"}</th>
+              <th>{isVi ? "Thay đổi" : "Change"}</th>
+              <th>{isVi ? "Thời gian" : "Time"}</th>
+              <th>{isVi ? "Trạng thái" : "Status"}</th>
+              <th>{isVi ? "Ứng dụng nhận" : "Deliveries"}</th>
               <th className="text-right">{isVi ? "Xử lý" : "Action"}</th>
             </tr>
           </thead>
@@ -161,15 +156,12 @@ export function SyncPage({ locale }: SyncPageProps) {
                 );
                 return (
                   <tr key={ev.id}>
-                    <td>
+                    <td title={ev.eventId}>
                       <div className="font-semibold text-[var(--text-primary)]">
                         {humanizeEventType(ev.eventType, isVi)}{" "}
                         <span className="font-normal text-[var(--text-secondary)]">
                           · {ev.tenantSlug}
                         </span>
-                      </div>
-                      <div className="mt-0.5 font-mono text-[11px] text-[var(--text-muted)]">
-                        {ev.eventId}
                       </div>
                     </td>
                     <td className="whitespace-nowrap text-xs text-[var(--text-secondary)] tabular-nums">
@@ -237,9 +229,7 @@ export function SyncPage({ locale }: SyncPageProps) {
                               : "Retry"}
                         </button>
                       ) : (
-                        <span className="text-xs text-[var(--text-muted)]">
-                          {isVi ? "Không cần xử lý" : "No action needed"}
-                        </span>
+                        <span className="text-xs text-[var(--text-muted)]">—</span>
                       )}
                     </td>
                   </tr>

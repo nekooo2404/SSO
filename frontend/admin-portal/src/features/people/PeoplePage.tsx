@@ -349,13 +349,8 @@ export function PeoplePage({ locale, currentUser }: PeoplePageProps) {
       <div className="flex items-start justify-between gap-3 border-b border-[var(--border-subtle)] pb-4 sm:items-end sm:pb-5">
         <div className="min-w-0">
           <h1 className="font-editorial m-0 text-xl font-semibold text-[var(--text-primary)] sm:text-3xl">
-            {isVi ? "Nhân sự và tài khoản" : "People & Accounts"}
+            {isVi ? "Nhân sự" : "People"}
           </h1>
-          <p className="mt-1 mb-0 text-xs sm:text-sm text-[var(--text-secondary)]">
-            {isVi
-              ? "Quản lý tập trung hồ sơ đăng nhập SSO, phân quyền phần mềm cá nhân và nguồn dữ liệu HRM/Nội bộ trên một bảng duy nhất."
-              : "Unified directory for SSO login accounts, personal application permissions, and HRM/Local source tracking."}
-          </p>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
           {hrmStatus?.qsystemEnabled && (
@@ -595,7 +590,15 @@ export function PeoplePage({ locale, currentUser }: PeoplePageProps) {
                     )}
                     <td>
                       {/* Neutral color strictly for source of truth (never confuse with status!) */}
-                      <div className="space-y-0.5">
+                      <span
+                        title={
+                          isHrm
+                            ? isVi
+                              ? "Hồ sơ gốc quản lý tại QSystem HRM"
+                              : "Profile managed in QSystem HRM"
+                            : undefined
+                        }
+                      >
                         <StatusBadge
                           tone="neutral"
                           label={
@@ -608,12 +611,7 @@ export function PeoplePage({ locale, currentUser }: PeoplePageProps) {
                                 : "Created in SSO"
                           }
                         />
-                        {isHrm && (
-                          <div className="text-[11px] text-[var(--text-muted)]">
-                            {isVi ? "Sửa hồ sơ gốc tại QSystem HRM" : "Profile managed in QSystem HRM"}
-                          </div>
-                        )}
-                      </div>
+                      </span>
                     </td>
                     <td>
                       <div className="flex flex-wrap items-center gap-1.5">
@@ -711,34 +709,34 @@ export function PeoplePage({ locale, currentUser }: PeoplePageProps) {
                               id: "legal-hold",
                               label: u.legalHold
                                 ? isVi
-                                  ? "Gỡ giữ hồ sơ pháp lý (Legal Hold)"
-                                  : "Remove Legal Hold"
+                                  ? "Gỡ khóa chống xóa"
+                                  : "Remove delete lock"
                                 : isVi
-                                  ? "Bật giữ hồ sơ pháp lý (Legal Hold)"
-                                  : "Enable Legal Hold",
+                                  ? "Bật khóa chống xóa"
+                                  : "Enable delete lock",
                               dividerBefore: true,
                               onSelect: () =>
                                 setPendingAction({
                                   title: u.legalHold
                                     ? isVi
-                                      ? `Gỡ Legal Hold cho ${u.fullName}`
-                                      : `Remove Legal Hold for ${u.fullName}`
+                                      ? `Gỡ khóa chống xóa cho ${u.fullName}`
+                                      : `Remove delete lock for ${u.fullName}`
                                     : isVi
-                                      ? `Bật Legal Hold cho ${u.fullName}`
-                                      : `Enable Legal Hold for ${u.fullName}`,
+                                      ? `Bật khóa chống xóa cho ${u.fullName}`
+                                      : `Enable delete lock for ${u.fullName}`,
                                   description: u.legalHold
                                     ? isVi
-                                      ? "Tài khoản có thể tiếp tục quy trình yêu cầu xóa 4 mắt khi cần."
-                                      : "Allows 4-eyes deletion requests again."
+                                      ? "Tài khoản có thể gửi yêu cầu xóa khi cần."
+                                      : "Allows deletion requests again."
                                     : isVi
-                                      ? "Bảo vệ tài khoản khỏi mọi yêu cầu xóa cho đến khi gỡ Legal Hold."
-                                      : "Prevents deletion until Legal Hold is lifted.",
+                                      ? "Chặn mọi yêu cầu xóa tài khoản này cho đến khi gỡ khóa."
+                                      : "Prevents deletion until unlocked.",
                                   confirmLabel: u.legalHold
                                     ? isVi
-                                      ? "Gỡ Legal Hold"
+                                      ? "Gỡ khóa"
                                       : "Remove"
                                     : isVi
-                                      ? "Bật Legal Hold"
+                                      ? "Bật khóa"
                                       : "Enable",
                                   run: async () => {
                                     await apiClient.updateUser(u.id, {
@@ -748,31 +746,31 @@ export function PeoplePage({ locale, currentUser }: PeoplePageProps) {
                                     setFeedback(
                                       !u.legalHold
                                         ? isVi
-                                          ? `Đã bật Legal Hold cho ${u.fullName}.`
-                                          : "Legal Hold enabled."
+                                          ? `Đã bật khóa chống xóa cho ${u.fullName}.`
+                                          : "Delete lock enabled."
                                         : isVi
-                                          ? `Đã gỡ Legal Hold cho ${u.fullName}.`
-                                          : "Legal Hold removed."
+                                          ? `Đã gỡ khóa chống xóa cho ${u.fullName}.`
+                                          : "Delete lock removed."
                                     );
                                   }
                                 })
                             },
                             {
                               id: "delete",
-                              label: isVi ? "Yêu cầu xóa tài khoản SSO (4 mắt)" : "Request SSO deletion (4-eyes)",
+                              label: isVi ? "Yêu cầu xóa tài khoản" : "Request account deletion",
                               danger: true,
                               dividerBefore: true,
                               disabled: u.legalHold || u.status === "DELETED" || u.status === "DELETING",
                               onSelect: () =>
                                 setPendingAction({
-                                  title: isVi ? `Yêu cầu xóa tài khoản SSO của ${u.fullName}` : `Request SSO deletion for ${u.fullName}`,
+                                  title: isVi ? `Yêu cầu xóa tài khoản của ${u.fullName}` : `Request deletion for ${u.fullName}`,
                                   description: isHrm
                                     ? isVi
-                                      ? "Thao tác này gửi yêu cầu xóa tài khoản đăng nhập SSO sang phê duyệt 2 lớp (KHÔNG xóa hồ sơ nhân sự gốc trên QSystem HRM)."
-                                      : "Submits a 4-eyes request to delete the SSO account only (does not delete QSystem HRM records)."
+                                      ? "Gửi yêu cầu xóa tài khoản đăng nhập SSO sang chờ duyệt (không xóa hồ sơ nhân sự gốc trên HRM)."
+                                      : "Submits a request to delete the SSO login only (keeps HRM record)."
                                     : isVi
-                                      ? "Thao tác này gửi yêu cầu xóa tài khoản nội bộ SSO sang phê duyệt 2 lớp."
-                                      : "Submits a 4-eyes request to delete this internal SSO account.",
+                                      ? "Gửi yêu cầu xóa tài khoản này sang chờ quản trị viên khác duyệt."
+                                      : "Submits a deletion request for peer approval.",
                                   confirmLabel: isVi ? "Gửi yêu cầu xóa" : "Submit deletion request",
                                   destructive: true,
                                   run: async () => {

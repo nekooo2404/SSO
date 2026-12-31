@@ -183,16 +183,9 @@ export function UnitPackagesTab({
       {/* Commercial Profile (Global Admin only, strictly NO duplicate Logo/Color fields per A18) */}
       {isGlobalAdmin && (
         <section className="wm-card p-5 space-y-4">
-          <div>
-            <h2 className="m-0 text-sm font-semibold text-[var(--text-primary)]">
-              {isVi ? "Gói thương mại & giới hạn sử dụng" : "Commercial Limits & Email Domains"}
-            </h2>
-            <p className="mt-1 mb-0 text-xs text-[var(--text-secondary)]">
-              {isVi
-                ? "Quản lý giới hạn số nhân sự, ngày hết hạn hợp đồng và tên miền email nhận diện đơn vị. Logo và màu thương hiệu được chỉnh riêng ở tab Thương hiệu & Bảo mật MFA."
-                : "Configure seat limits, contract expiration, and email domains. Branding is managed in the Branding & MFA tab."}
-            </p>
-          </div>
+          <h2 className="m-0 text-sm font-semibold text-[var(--text-primary)]">
+            {isVi ? "Giới hạn gói & Tên miền email" : "Plan Limits & Email Domains"}
+          </h2>
 
           <form onSubmit={(e) => void handleSaveCommercial(e)} className="space-y-4">
             <div className="grid gap-4 sm:grid-cols-3">

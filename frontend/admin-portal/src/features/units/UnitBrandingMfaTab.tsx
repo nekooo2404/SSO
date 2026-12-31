@@ -82,21 +82,14 @@ export function UnitBrandingMfaTab({
     <div className="grid gap-5 lg:grid-cols-2">
       {/* Independent Form 1: Visual Branding */}
       <section className="wm-card p-5 space-y-4">
-        <div>
-          <h2 className="m-0 text-sm font-semibold text-[var(--text-primary)]">
-            {isVi ? "Nhận diện thương hiệu đăng nhập" : "Sign-In Co-Branding"}
-          </h2>
-          <p className="mt-1 mb-0 text-xs text-[var(--text-secondary)]">
-            {isVi
-              ? "Thay đổi logo và màu nút chính hiển thị trên trang đăng nhập riêng của đơn vị. Không ảnh hưởng chính sách bảo mật."
-              : "Customize logo and primary button color on the unit sign-in screen without affecting MFA policy."}
-          </p>
-        </div>
+        <h2 className="m-0 text-sm font-semibold text-[var(--text-primary)]">
+          {isVi ? "Thương hiệu đăng nhập" : "Sign-In Branding"}
+        </h2>
 
         <form onSubmit={(e) => void handleSaveBranding(e)} className="space-y-4">
           <label className="block space-y-1 text-xs">
             <span className="font-medium text-[var(--text-secondary)]">
-              {isVi ? "Đường dẫn logo (HTTPS)" : "Logo URL (HTTPS)"}
+              {isVi ? "Link ảnh logo" : "Logo URL"}
             </span>
             <input
               type="url"
@@ -109,7 +102,7 @@ export function UnitBrandingMfaTab({
 
           <div className="space-y-1.5 text-xs">
             <span className="block font-medium text-[var(--text-secondary)]">
-              {isVi ? "Màu nút chính (HEX)" : "Primary button color (HEX)"}
+              {isVi ? "Màu chủ đạo" : "Primary color"}
             </span>
             <div className="flex flex-wrap items-center gap-2">
               <input
@@ -124,13 +117,13 @@ export function UnitBrandingMfaTab({
                 onChange={(e) => setPrimaryColor(e.target.value)}
                 className="wm-input h-9 w-32 font-mono text-xs"
               />
-              {contrast !== null && (
+              {contrast !== null && !contrastPass && (
                 <StatusBadge
-                  tone={contrastPass ? "green" : "amber"}
+                  tone="amber"
                   label={
                     isVi
-                      ? `Chữ trắng trên ${primaryColor}: ${contrast.toFixed(1)}:1`
-                      : `White text on ${primaryColor}: ${contrast.toFixed(1)}:1`
+                      ? "Màu hơi sáng, chữ trắng khó đọc"
+                      : `Low contrast (${contrast.toFixed(1)}:1)`
                   }
                 />
               )}
@@ -190,12 +183,10 @@ export function UnitBrandingMfaTab({
       <section className="wm-card p-5 space-y-4">
         <div>
           <h2 className="m-0 text-sm font-semibold text-[var(--text-primary)]">
-            {isVi ? "Chính sách xác thực 2 lớp (MFA)" : "Multi-Factor Authentication Policy"}
+            {isVi ? "Xác thực 2 lớp (MFA)" : "Two-Factor Policy"}
           </h2>
           <p className="mt-1 mb-0 text-xs text-[var(--text-secondary)]">
-            {isVi
-              ? "Thay đổi mức xác thực là thao tác nhạy cảm và sẽ yêu cầu bạn xác nhận lại bằng Passkey hoặc mã OTP trước khi áp dụng."
-              : "Changing MFA policy requires recent Passkey or authenticator verification."}
+            {isVi ? "Cần xác nhận lại bảo mật khi thay đổi." : "Requires recent verification to change."}
           </p>
         </div>
 
@@ -206,22 +197,22 @@ export function UnitBrandingMfaTab({
                 value: "RISK_BASED" as MfaPolicy,
                 title: isVi ? "Theo rủi ro (Khuyến nghị)" : "Risk-based (Recommended)",
                 desc: isVi
-                  ? "Bắt buộc Passkey/OTP với Quản trị viên & Chủ doanh nghiệp; nhân viên thường dùng khi đăng nhập từ thiết bị lạ."
-                  : "Mandatory for admins and company owners; prompted for employees on new devices."
+                  ? "Bắt buộc với quản trị; nhân viên dùng khi đăng nhập thiết bị lạ."
+                  : "Mandatory for admins; prompted for staff on new devices."
               },
               {
                 value: "REQUIRED_ALL" as MfaPolicy,
                 title: isVi ? "Bắt buộc toàn bộ nhân sự" : "Mandatory for everyone",
                 desc: isVi
-                  ? "100% tài khoản thuộc đơn vị phải thiết lập Passkey hoặc ứng dụng OTP ở lần đăng nhập kế tiếp."
-                  : "Every user in this unit must enroll Passkey or OTP on next sign-in."
+                  ? "Mọi tài khoản phải bật Passkey hoặc OTP."
+                  : "Everyone must enroll Passkey or OTP."
               },
               {
                 value: "OPTIONAL" as MfaPolicy,
                 title: isVi ? "Tùy chọn cho nhân viên" : "Optional for employees",
                 desc: isVi
-                  ? "Nhân viên tự chọn bật MFA; riêng tài khoản quản trị vẫn luôn bắt buộc xác thực 2 lớp."
-                  : "Optional for regular staff; privileged admins remain protected by MFA."
+                  ? "Nhân viên tự chọn; quản trị vẫn bắt buộc."
+                  : "Optional for staff; admins remain protected."
               }
             ] as const
           ).map((opt) => (

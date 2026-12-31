@@ -65,7 +65,7 @@ export function buildNavigationGroups(
           },
           {
             key: "security",
-            label: isVi ? "Bảo mật cá nhân" : "My Security",
+            label: isVi ? "Bảo mật" : "Security",
             hash: "#/security",
             priorityMobile: true
           }
@@ -106,20 +106,20 @@ export function buildNavigationGroups(
           },
           {
             key: "users",
-            label: isVi ? "Nhân sự và tài khoản" : "People & Accounts",
+            label: isVi ? "Nhân sự" : "People",
             hash: "#/users",
             priorityMobile: true
           },
           {
             key: "apps",
-            label: isVi ? "Ứng dụng kết nối" : "Connected Apps",
+            label: isVi ? "Ứng dụng" : "Apps",
             hash: "#/apps"
           }
         ]
       },
       {
         id: "observability",
-        heading: isVi ? "Giám sát & Cá nhân" : "Observability & Personal",
+        heading: isVi ? "Hệ thống" : "System",
         items: [
           {
             key: "sync",
@@ -128,12 +128,12 @@ export function buildNavigationGroups(
           },
           {
             key: "audit",
-            label: isVi ? "Nhật ký hoạt động" : "Activity Log",
+            label: isVi ? "Nhật ký" : "Activity",
             hash: "#/audit"
           },
           {
             key: "security",
-            label: isVi ? "Bảo mật cá nhân" : "My Security",
+            label: isVi ? "Bảo mật" : "Security",
             hash: "#/security"
           }
         ]
@@ -162,7 +162,7 @@ export function buildNavigationGroups(
         },
         {
           key: "users",
-          label: isVi ? "Nhân sự và tài khoản" : "People & Accounts",
+          label: isVi ? "Nhân sự" : "People",
           hash: "#/users",
           priorityMobile: true
         },
@@ -174,7 +174,7 @@ export function buildNavigationGroups(
         },
         {
           key: "security",
-          label: isVi ? "Bảo mật cá nhân" : "My Security",
+          label: isVi ? "Bảo mật" : "Security",
           hash: "#/security"
         }
       ]

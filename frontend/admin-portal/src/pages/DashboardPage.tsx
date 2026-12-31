@@ -52,10 +52,8 @@ export function DashboardPage({ locale, onNavigate }: DashboardPageProps) {
           <h1 className="font-editorial m-0 text-xl font-semibold text-[var(--text-primary)] sm:text-[1.75rem]">
             {m.dashboard.title}
           </h1>
-          <p className="mt-1 mb-0 text-xs sm:text-sm text-[var(--text-secondary)]">
-            {isVi
-              ? `Cập nhật lúc ${updatedLabel} (UTC+7) · Theo dõi nhanh công việc cần duyệt, đơn vị và đồng bộ ứng dụng.`
-              : `Updated at ${updatedLabel} (UTC+7) · Review pending approvals, units, and application sync.`}
+          <p className="mt-1 mb-0 text-xs text-[var(--text-secondary)] tabular-nums">
+            {isVi ? `Cập nhật lúc ${updatedLabel}` : `Updated at ${updatedLabel}`}
           </p>
         </div>
         <button
@@ -120,15 +118,9 @@ export function DashboardPage({ locale, onNavigate }: DashboardPageProps) {
                     </strong>
                   </span>
                   <span>
-                    {isVi ? "Sự kiện đồng bộ lỗi" : "Failed sync events"}:{" "}
+                    {isVi ? "Lỗi đồng bộ" : "Sync errors"}:{" "}
                     <strong className="font-semibold text-[var(--text-primary)]">
-                      {summary.failedOutboxEvents}
-                    </strong>
-                  </span>
-                  <span>
-                    {isVi ? "Gói gửi ứng dụng cần xử lý lại" : "Deliveries needing retry"}:{" "}
-                    <strong className="font-semibold text-[var(--text-primary)]">
-                      {summary.dlqDeliveries}
+                      {syncErrors}
                     </strong>
                   </span>
                 </div>
@@ -315,9 +307,9 @@ export function DashboardPage({ locale, onNavigate }: DashboardPageProps) {
                       <p className="mt-0.5 mb-0 text-xs text-[var(--text-secondary)] tabular-nums">
                         {isVi
                           ? brandedCount > 0
-                            ? `MFA bật ở ${mfaCount}/${summary.totalTenants} đơn vị · ${brandedCount}/${summary.totalTenants} đơn vị có giao diện riêng`
-                            : `MFA bật ở ${mfaCount}/${summary.totalTenants} đơn vị · Dùng giao diện chuẩn QTS`
-                          : `MFA enforced on ${mfaCount}/${summary.totalTenants} units`}
+                            ? `Bảo mật 2 lớp: ${mfaCount}/${summary.totalTenants} đơn vị · ${brandedCount} giao diện riêng`
+                            : `Bảo mật 2 lớp: ${mfaCount}/${summary.totalTenants} đơn vị`
+                          : `2FA active on ${mfaCount}/${summary.totalTenants} units`}
                       </p>
                     </div>
                   </div>
@@ -335,43 +327,45 @@ export function DashboardPage({ locale, onNavigate }: DashboardPageProps) {
                         onClick={() => onNavigate("audit")}
                         className="wm-btn-secondary h-8 px-3 text-xs"
                       >
-                        {isVi ? "Nhật ký hoạt động" : "Activity Log"}
+                        {isVi ? "Nhật ký" : "Activity"}
                       </button>
                     )}
                   </div>
                 </div>
 
-                <details className="qts-details" open={completedSteps < checklist.length}>
-                  <summary>
-                    <span>
-                      {isVi
-                        ? `Thiết lập ban đầu (${completedSteps}/${checklist.length} hoàn tất)`
-                        : `Initial setup (${completedSteps}/${checklist.length} complete)`}
-                    </span>
-                  </summary>
-                  <div className="grid gap-2 sm:grid-cols-3">
-                    {checklist.map((item) => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => onNavigate?.(item.nav)}
-                        className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3 py-2 text-left text-xs transition-colors hover:bg-[var(--surface-hover)] cursor-pointer"
-                      >
-                        <span
-                          className={
-                            item.done
-                              ? "font-medium text-[var(--sem-green-text)]"
-                              : "font-medium text-[var(--text-primary)]"
-                          }
+                {completedSteps < checklist.length && (
+                  <details className="qts-details" open>
+                    <summary>
+                      <span>
+                        {isVi
+                          ? `Thiết lập ban đầu (${completedSteps}/${checklist.length})`
+                          : `Initial setup (${completedSteps}/${checklist.length})`}
+                      </span>
+                    </summary>
+                    <div className="grid gap-2 sm:grid-cols-3">
+                      {checklist.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => onNavigate?.(item.nav)}
+                          className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3 py-2 text-left text-xs transition-colors hover:bg-[var(--surface-hover)] cursor-pointer"
                         >
-                          {item.done ? "✓ " : "○ "}
-                          {item.label}
-                        </span>
-                        <ArrowRightIcon className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
-                      </button>
-                    ))}
-                  </div>
-                </details>
+                          <span
+                            className={
+                              item.done
+                                ? "font-medium text-[var(--sem-green-text)]"
+                                : "font-medium text-[var(--text-primary)]"
+                            }
+                          >
+                            {item.done ? "✓ " : "○ "}
+                            {item.label}
+                          </span>
+                          <ArrowRightIcon className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+                        </button>
+                      ))}
+                    </div>
+                  </details>
+                )}
               </section>
             );
           })()}

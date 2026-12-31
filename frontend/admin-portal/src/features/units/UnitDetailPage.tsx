@@ -88,15 +88,15 @@ export function UnitDetailPage({
 
   const tabOptions: Array<SegmentOption<UnitDetailTab>> = isGlobalAdmin
     ? [
-        { value: "overview", label: isVi ? "Tổng quan & Chủ doanh nghiệp" : "Overview & Owner" },
-        { value: "packages", label: isVi ? "Gói phần mềm & Thương mại" : "Packages & Commercial" },
-        { value: "branding", label: isVi ? "Thương hiệu & Bảo mật MFA" : "Branding & MFA" },
-        { value: "integrations", label: isVi ? "Đồng bộ HRM & Silo" : "HRM & Silo Sync" }
+        { value: "overview", label: isVi ? "Tổng quan" : "Overview" },
+        { value: "packages", label: isVi ? "Gói phần mềm" : "Packages" },
+        { value: "branding", label: isVi ? "Thương hiệu & Bảo mật" : "Branding & Security" },
+        { value: "integrations", label: isVi ? "Kết nối nâng cao" : "Integrations" }
       ]
     : [
-        { value: "overview", label: isVi ? "Tổng quan đơn vị" : "Unit Overview" },
+        { value: "overview", label: isVi ? "Tổng quan" : "Overview" },
         { value: "packages", label: isVi ? "Gói phần mềm" : "Packages" },
-        { value: "branding", label: isVi ? "Thương hiệu & Bảo mật MFA" : "Branding & MFA" }
+        { value: "branding", label: isVi ? "Thương hiệu & Bảo mật" : "Branding & Security" }
       ];
 
   const effectiveTab: UnitDetailTab =

@@ -239,17 +239,17 @@ export function SecurityCenterPage({ locale }: SecurityCenterPageProps) {
     }
     if (data.hasPasskey) {
       return isVi
-        ? "Đã bật Passkey. Bật thêm ứng dụng xác thực OTP làm dự phòng để tăng điểm bảo vệ."
-        : "Passkey enabled. Add an OTP authenticator app as backup.";
+        ? "Đã bật Passkey. Nên thêm OTP dự phòng."
+        : "Passkey enabled. Add OTP as backup.";
     }
     if (data.hasTotp) {
       return isVi
-        ? "Đã bật ứng dụng OTP. Bật thêm Passkey (Windows Hello / Touch ID) để đăng nhập nhanh và chống giả mạo."
-        : "OTP enabled. Add a Passkey for phishing-resistant sign-in.";
+        ? "Đã bật OTP. Nên thêm Passkey để đăng nhập nhanh hơn."
+        : "OTP enabled. Add a Passkey for faster sign-in.";
     }
     return isVi
-      ? "Chưa thiết lập Passkey hoặc ứng dụng xác thực 2 lớp."
-      : "Neither Passkey nor OTP is enrolled yet.";
+      ? "Chưa bật Passkey hoặc xác thực 2 lớp."
+      : "No Passkey or 2FA enabled yet.";
   })();
 
   const friendlyClientName = (clientId: string): string => {
@@ -272,13 +272,8 @@ export function SecurityCenterPage({ locale }: SecurityCenterPageProps) {
       <div className="flex items-start justify-between gap-3 border-b border-[var(--border-subtle)] pb-4 sm:items-end sm:pb-5">
         <div className="min-w-0">
           <h1 className="font-editorial m-0 text-xl font-semibold text-[var(--text-primary)] sm:text-[1.75rem]">
-            {isVi ? "Bảo mật cá nhân" : "Personal Security"}
+            {isVi ? "Bảo mật tài khoản" : "Personal Security"}
           </h1>
-          <p className="mt-1 mb-0 text-xs sm:text-sm text-[var(--text-secondary)]">
-            {isVi
-              ? "Quản lý phương thức xác thực (Passkey, OTP), thông báo bảo mật và các phiên đang đăng nhập."
-              : "Manage Passkey/OTP sign-in methods, security alerts, and active device sessions."}
-          </p>
         </div>
         <button
           type="button"
@@ -401,7 +396,7 @@ export function SecurityCenterPage({ locale }: SecurityCenterPageProps) {
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="space-y-1.5">
                 <h2 className="m-0 text-sm font-semibold text-[var(--text-primary)]">
-                  {isVi ? "Thông báo đẩy bảo mật (Web Push)" : "Security Push Notifications"}
+                  {isVi ? "Cảnh báo bảo mật trên trình duyệt" : "Security Push Notifications"}
                 </h2>
                 <div className="flex flex-wrap items-center gap-2 text-xs">
                   <StatusBadge
@@ -477,18 +472,9 @@ export function SecurityCenterPage({ locale }: SecurityCenterPageProps) {
               <div>
                 <h2 className="m-0 text-sm font-semibold text-[var(--text-primary)]">
                   {isVi
-                    ? `Thiết bị và phiên đang đăng nhập (${resolvedSessions.length})`
+                    ? `Thiết bị đang đăng nhập (${resolvedSessions.length})`
                     : `Active Devices & Sessions (${resolvedSessions.length})`}
                 </h2>
-                <p className="mt-0.5 mb-0 text-xs text-[var(--text-secondary)]">
-                  {hasIdentifiedCurrent
-                    ? isVi
-                      ? "Phiên hiện tại được đối chiếu chính xác theo mã phiên đăng nhập (không suy đoán theo địa chỉ IP)."
-                      : "Current session is matched by OIDC session ID."
-                    : isVi
-                      ? "Không xác định được mã phiên hiện tại cho phiên này — hãy kiểm tra kỹ trước khi đăng xuất."
-                      : "Current session ID is unavailable for this token."}
-                </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 {hasIdentifiedCurrent && otherSessionCount > 0 && (
@@ -594,11 +580,11 @@ export function SecurityCenterPage({ locale }: SecurityCenterPageProps) {
         description={
           confirmMode === "others"
             ? isVi
-              ? "Mọi phiên trên các trình duyệt/thiết bị khác sẽ bị thu hồi ngay lập tức. Trình duyệt hiện tại của bạn vẫn giữ nguyên đăng nhập."
-              : "All other sessions will be terminated immediately. Your current browser remains signed in."
+              ? "Đăng xuất tất cả thiết bị khác và giữ nguyên thiết bị này."
+              : "Sign out all other devices while keeping this one active."
             : isVi
-              ? "Toàn bộ phiên đăng nhập bao gồm cả trình duyệt hiện tại sẽ bị thu hồi. Bạn sẽ cần đăng nhập lại."
-              : "All sessions including this device will be signed out immediately."
+              ? "Đăng xuất toàn bộ thiết bị, bao gồm cả trình duyệt này."
+              : "Sign out all devices including this browser."
         }
         confirmLabel={
           confirmMode === "others"

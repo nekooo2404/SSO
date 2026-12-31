@@ -354,17 +354,17 @@ export function UnitIntegrationsTab({
         </section>
       </div>
 
-      {/* Isolated Dangerous Operation: HMAC Key Rotation */}
-      <section className="wm-card border border-[var(--sem-red-border)] p-5 space-y-3">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="space-y-1 max-w-2xl">
+        {/* Isolated Dangerous Operation: HMAC Key Rotation */}
+      <section className="wm-card border border-[var(--sem-red-border)] p-4 sm:p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-0.5 max-w-xl">
             <h2 className="m-0 text-sm font-semibold text-[var(--sem-red-text)]">
-              {isVi ? "Vùng nhạy cảm — Xoay khóa ký HMAC" : "Sensitive Action — Rotate HMAC Secret"}
+              {isVi ? "Đổi khóa kết nối bảo mật" : "Rotate HMAC Secret"}
             </h2>
             <p className="m-0 text-xs text-[var(--text-secondary)]">
               {isVi
-                ? `Thao tác này tách riêng khỏi việc lưu cấu hình. Khóa HMAC hiện tại của ${unitName} sẽ lập tức hết hiệu lực và đồng bộ HRM/Silo sẽ gián đoạn cho tới khi bạn cập nhật khóa mới sang QSystem.`
-                : `Isolated from regular config saves. Rotating immediately invalidates ${unitName}'s current HMAC key until updated in QSystem.`}
+                ? "Khóa cũ mất hiệu lực ngay; cần cập nhật lại trên QSystem."
+                : "Old key stops immediately; update QSystem right away."}
             </p>
           </div>
           <button

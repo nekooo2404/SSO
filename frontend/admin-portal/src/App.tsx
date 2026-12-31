@@ -797,10 +797,10 @@ export function App() {
               <h1 className="m-0 text-[clamp(1.625rem,1.25rem+1.6vw,2.25rem)] font-semibold leading-[1.15] tracking-[-0.03em] text-[var(--text-primary)] [text-wrap:balance]">
                 {m.app.loginTitle}
               </h1>
-              <p className="mt-2.5 mb-0 text-[0.9375rem] leading-relaxed text-[var(--text-secondary)]">
+              <p className="mt-2 mb-0 text-sm text-[var(--text-secondary)]">
                 {isVi
-                  ? "Nhập đơn vị, email công việc và mật khẩu để đăng nhập trực tiếp vào hệ thống."
-                  : "Enter your unit, work email, and password to sign in directly."}
+                  ? "Nhập đơn vị, tài khoản và mật khẩu."
+                  : "Enter your unit, account, and password."}
               </p>
 
               {loggedOutFromUrl && !authErrorFromUrl && (
@@ -1041,8 +1041,8 @@ export function App() {
                     className="wm-btn-secondary h-10 w-full text-xs font-medium"
                   >
                     {isVi
-                      ? "Đăng nhập bằng Passkey (Windows Hello / Touch ID)"
-                      : "Sign in with Passkey (Windows Hello / Touch ID)"}
+                      ? "Dùng Passkey (Windows Hello / Touch ID)"
+                      : "Use Passkey (Windows Hello / Touch ID)"}
                   </button>
                 </div>
               </form>

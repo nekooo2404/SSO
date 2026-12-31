@@ -23,8 +23,7 @@ export function UnitOverviewTab({
   overview,
   onRefresh,
   onNotice,
-  onError,
-  onGoToTab
+  onError
 }: UnitOverviewTabProps) {
   const isVi = locale === "vi";
   const employees = Array.isArray(overview.employees) ? overview.employees : [];
@@ -100,31 +99,15 @@ export function UnitOverviewTab({
               </strong>
             </div>
           </div>
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => onGoToTab("packages")}
-              className="wm-btn-secondary h-8 px-3 text-xs"
-            >
-              {isVi ? "Gói phần mềm" : "Packages"}
-            </button>
-            <button
-              type="button"
-              onClick={() => onGoToTab("branding")}
-              className="wm-btn-secondary h-8 px-3 text-xs"
-            >
-              {isVi ? "Thương hiệu & MFA" : "Branding & MFA"}
-            </button>
-          </div>
         </div>
-        <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3.5 py-2.5 text-xs text-[var(--text-secondary)]">
+        <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3.5 py-2 text-xs text-[var(--text-secondary)]">
           {overview.governanceMode === "SINGLE_APP_OWNER"
             ? isVi
-              ? "Đơn vị đang dùng 1 phần mềm nên Chủ doanh nghiệp trực tiếp quản trị phần mềm này. Khi bật phần mềm thứ 2, hệ thống tự mở chế độ ủy quyền Admin theo từng phần mềm."
-              : "Single-app mode: Company Owner directly administers the active product."
+              ? "Chế độ 1 phần mềm — Chủ doanh nghiệp quản trị trực tiếp."
+              : "Single-app mode: Company Owner directly administers the product."
             : isVi
-              ? "Chế độ đa phần mềm: Chủ doanh nghiệp có thể ủy quyền Quản trị viên riêng cho từng phần mềm tại tab Gói phần mềm."
-              : "Multi-app mode: Company Owner can delegate per-product administrators."}
+              ? "Chế độ đa phần mềm — Có thể ủy quyền Admin riêng cho từng phần mềm."
+              : "Multi-app mode: per-product administrators supported."}
         </div>
       </section>
 

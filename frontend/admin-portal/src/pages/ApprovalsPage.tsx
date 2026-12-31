@@ -175,13 +175,8 @@ export function ApprovalsPage({ locale, currentUser }: ApprovalsPageProps) {
       <div className="flex items-start justify-between gap-3 border-b border-[var(--border-subtle)] pb-4 sm:items-end sm:pb-5">
         <div className="min-w-0">
           <h1 className="font-editorial m-0 text-xl font-semibold text-[var(--text-primary)] sm:text-3xl">
-            {isVi ? "Phê duyệt 2 lớp" : m.approvals.title}
+            {isVi ? "Phê duyệt" : m.approvals.title}
           </h1>
-          <p className="mt-1 mb-0 text-xs sm:text-sm text-[var(--text-secondary)]">
-            {isVi
-              ? "Tách rõ yêu cầu đến lượt bạn xem xét và yêu cầu do bạn gửi đang chờ quản trị viên khác phê duyệt."
-              : "Separates requests awaiting your review from requests you submitted for peer approval."}
-          </p>
         </div>
         <button
           type="button"
@@ -358,7 +353,7 @@ export function ApprovalsPage({ locale, currentUser }: ApprovalsPageProps) {
 
                 <details className="qts-details">
                   <summary>
-                    {isVi ? "Chi tiết kỹ thuật & mã tham chiếu" : "Technical payload & reference"}
+                    {isVi ? "Chi tiết kỹ thuật" : "Technical details"}
                   </summary>
                   <div className="space-y-2 text-xs">
                     <div className="font-mono text-[var(--text-muted)]">
@@ -375,8 +370,8 @@ export function ApprovalsPage({ locale, currentUser }: ApprovalsPageProps) {
                   <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] pt-4">
                     <p className="m-0 text-xs text-[var(--text-secondary)]">
                       {isVi
-                        ? "Theo quy tắc phê duyệt 2 lớp, bạn không thể tự phê duyệt yêu cầu do chính mình gửi."
-                        : "Under 4-eyes governance, another eligible administrator must review your request."}
+                        ? "Cần quản trị viên khác phê duyệt."
+                        : "Requires another administrator to approve."}
                     </p>
                     {summary.canWithdraw && (
                       <button
@@ -407,9 +402,7 @@ export function ApprovalsPage({ locale, currentUser }: ApprovalsPageProps) {
                           htmlFor={reasonInputId}
                           className="mb-1 block text-xs font-medium text-[var(--text-secondary)]"
                         >
-                          {isVi
-                            ? "Lý do / Ghi chú quyết định (bắt buộc khi Từ chối)"
-                            : "Decision note (required when rejecting)"}
+                          {isVi ? "Ghi chú (bắt buộc nếu từ chối)" : "Note (required if rejecting)"}
                         </label>
                         <input
                           id={reasonInputId}
@@ -427,11 +420,7 @@ export function ApprovalsPage({ locale, currentUser }: ApprovalsPageProps) {
                               });
                             }
                           }}
-                          placeholder={
-                            isVi
-                              ? "Ví dụ: Đã xác minh biên bản nghỉ việc / Sai thông tin nhân sự..."
-                              : "e.g., Verified offboarding ticket / Incorrect account..."
-                          }
+                          placeholder={isVi ? "Nhập lý do..." : "Enter reason..."}
                           className="wm-input py-1.5"
                         />
                         {inlineReasonErr && (
@@ -459,7 +448,7 @@ export function ApprovalsPage({ locale, currentUser }: ApprovalsPageProps) {
                           className="wm-btn-primary w-full sm:w-auto py-2 text-xs sm:text-sm"
                         >
                           <CheckMarkIcon className="h-4 w-4" />
-                          {isVi ? "Xem tác động & Duyệt" : "Review & Approve"}
+                          {isVi ? "Phê duyệt" : "Approve"}
                         </button>
                       </div>
                     </div>

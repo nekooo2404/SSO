@@ -67,7 +67,6 @@ export function AuditLogPage({ locale }: AuditLogPageProps) {
 
   const rows = useMemo(() => collapseAuditEntries(logs), [logs]);
 
-  const hasActiveFilter = source !== "ALL" || outcome !== "" || query.trim() !== "";
   const exportCsvUrl = apiClient.buildAuditExportUrl({
     format: "csv",
     source,
@@ -92,38 +91,21 @@ export function AuditLogPage({ locale }: AuditLogPageProps) {
       <div className="flex items-start justify-between gap-3 border-b border-[var(--border-subtle)] pb-4 sm:items-end sm:pb-5">
         <div className="min-w-0">
           <h1 className="font-editorial m-0 text-xl font-semibold text-[var(--text-primary)] sm:text-3xl">
-            {isVi ? "Nhật ký hoạt động" : "Activity Log"}
+            {isVi ? "Nhật ký" : "Activity"}
           </h1>
-          <p className="mt-1 mb-0 text-xs sm:text-sm text-[var(--text-secondary)]">
-            {isVi
-              ? "Tự động gộp các lượt đối soát HRM định kỳ thành công để thao tác quản trị và mọi sự cố luôn nổi bật (giờ Việt Nam UTC+7)."
-              : "Collapses repetitive automated HRM sync runs while keeping manual admin actions and all failures immediately visible (UTC+7)."}
-          </p>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
           <a
             href={exportCsvUrl}
             className="wm-btn-secondary h-9 px-3 text-xs no-underline"
           >
-            {hasActiveFilter
-              ? isVi
-                ? "Xuất CSV (theo bộ lọc)"
-                : "Export CSV (filtered)"
-              : isVi
-                ? "Xuất CSV (tất cả)"
-                : "Export CSV (all)"}
+            {isVi ? "Xuất CSV" : "CSV"}
           </a>
           <a
             href={exportJsonUrl}
             className="wm-btn-secondary h-9 px-3 text-xs no-underline"
           >
-            {hasActiveFilter
-              ? isVi
-                ? "Xuất JSON (theo bộ lọc)"
-                : "Export JSON (filtered)"
-              : isVi
-                ? "Xuất JSON (tất cả)"
-                : "Export JSON (all)"}
+            {isVi ? "Xuất JSON" : "JSON"}
           </a>
           <button
             type="button"
@@ -162,9 +144,9 @@ export function AuditLogPage({ locale }: AuditLogPageProps) {
           }}
           className="wm-select h-9 w-auto text-xs"
         >
-          <option value="ALL">{isVi ? "Tất cả (Thủ công & Tự động)" : "All (Manual & Automated)"}</option>
-          <option value="MANUAL">{isVi ? "Chỉ thao tác quản trị (Thủ công)" : "Manual admin actions only"}</option>
-          <option value="AUTOMATED">{isVi ? "Chỉ tác vụ tự động (HRM)" : "Automated HRM runs only"}</option>
+          <option value="ALL">{isVi ? "Tất cả" : "All"}</option>
+          <option value="MANUAL">{isVi ? "Thao tác quản trị" : "Admin actions"}</option>
+          <option value="AUTOMATED">{isVi ? "Tự động (HRM)" : "Automated (HRM)"}</option>
         </select>
         <select
           aria-label={isVi ? "Kết quả" : "Outcome"}
@@ -294,9 +276,6 @@ export function AuditLogPage({ locale }: AuditLogPageProps) {
                       <div className="font-semibold text-[var(--text-primary)]">
                         {humanizeAuditAction(entry.action, locale)}
                       </div>
-                      <div className="font-mono text-[11px] text-[var(--text-muted)]">
-                        {entry.action}
-                      </div>
                     </td>
                     <td>
                       <StatusBadge
@@ -374,14 +353,11 @@ export function AuditLogPage({ locale }: AuditLogPageProps) {
         </div>
       </div>
 
-      {/* Technical Detail Drawer (Raw UTC, full UUIDs, copyable correlationId & JSON) */}
       <InspectorSheet
         open={detailEntry !== null}
         title={detailEntry ? humanizeAuditAction(detailEntry.action, locale) : ""}
         subtitle={
-          detailEntry
-            ? `${formatVietnamDateTime(detailEntry.createdAt)} (UTC+7) · UTC: ${detailEntry.createdAt}`
-            : undefined
+          detailEntry ? formatVietnamDateTime(detailEntry.createdAt) : undefined
         }
         onClose={() => setDetailEntry(null)}
         locale={locale}
@@ -390,45 +366,63 @@ export function AuditLogPage({ locale }: AuditLogPageProps) {
           <div className="space-y-4 text-xs">
             <dl className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-3.5">
               <div>
-                <dt className="text-[var(--text-muted)]">Action</dt>
-                <dd className="m-0 font-mono font-semibold text-[var(--text-primary)]">{detailEntry.action}</dd>
+                <dt className="text-[var(--text-muted)]">{isVi ? "Hành động" : "Action"}</dt>
+                <dd className="m-0 font-semibold text-[var(--text-primary)]">
+                  {humanizeAuditAction(detailEntry.action, locale)}
+                </dd>
               </div>
               <div>
-                <dt className="text-[var(--text-muted)]">Outcome</dt>
-                <dd className="m-0 font-mono font-semibold text-[var(--text-primary)]">{detailEntry.outcome}</dd>
+                <dt className="text-[var(--text-muted)]">{isVi ? "Kết quả" : "Outcome"}</dt>
+                <dd className="m-0 font-semibold text-[var(--text-primary)]">
+                  {humanizeAuditOutcome(detailEntry.outcome, locale)}
+                </dd>
               </div>
               <div>
-                <dt className="text-[var(--text-muted)]">Operation ID</dt>
-                <dd className="m-0 font-mono break-all text-[var(--text-primary)]">{detailEntry.operationId ?? "—"}</dd>
+                <dt className="text-[var(--text-muted)]">{isVi ? "Người thực hiện" : "Actor"}</dt>
+                <dd className="m-0 break-all text-[var(--text-primary)]">
+                  {detailEntry.actorDisplayName ?? detailEntry.actorSub}
+                </dd>
               </div>
               <div>
-                <dt className="text-[var(--text-muted)]">Correlation ID</dt>
-                <dd className="m-0 font-mono break-all text-[var(--text-primary)]">{detailEntry.correlationId ?? "—"}</dd>
-              </div>
-              <div>
-                <dt className="text-[var(--text-muted)]">Actor</dt>
-                <dd className="m-0 font-mono break-all text-[var(--text-primary)]">{detailEntry.actorSub}</dd>
-              </div>
-              <div>
-                <dt className="text-[var(--text-muted)]">Target</dt>
+                <dt className="text-[var(--text-muted)]">{isVi ? "Đối tượng" : "Target"}</dt>
                 <dd className="m-0 font-mono break-all text-[var(--text-primary)]">
-                  {detailEntry.targetType ? `${detailEntry.targetType}: ` : ""}
                   {detailEntry.targetId ?? "—"}
                 </dd>
               </div>
             </dl>
-            <div>
-              <div className="mb-1.5 font-medium text-[var(--text-secondary)]">Details JSON</div>
-              <pre className="m-0 max-h-80 overflow-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-3 font-mono text-xs text-[var(--text-body)]">
-                {(() => {
-                  try {
-                    return JSON.stringify(JSON.parse(detailEntry.detailsJson ?? "{}"), null, 2);
-                  } catch {
-                    return detailEntry.detailsJson ?? "{}";
-                  }
-                })()}
-              </pre>
-            </div>
+
+            <details className="qts-details">
+              <summary>{isVi ? "Thông tin kỹ thuật" : "Technical details"}</summary>
+              <div className="space-y-3">
+                <dl className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <div>
+                    <dt className="text-[var(--text-muted)]">Action code</dt>
+                    <dd className="m-0 font-mono text-[var(--text-primary)]">{detailEntry.action}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-[var(--text-muted)]">Operation ID</dt>
+                    <dd className="m-0 font-mono break-all text-[var(--text-primary)]">{detailEntry.operationId ?? "—"}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-[var(--text-muted)]">Correlation ID</dt>
+                    <dd className="m-0 font-mono break-all text-[var(--text-primary)]">{detailEntry.correlationId ?? "—"}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-[var(--text-muted)]">UTC</dt>
+                    <dd className="m-0 font-mono text-[var(--text-primary)]">{detailEntry.createdAt}</dd>
+                  </div>
+                </dl>
+                <pre className="m-0 max-h-72 overflow-auto rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-3 font-mono text-xs text-[var(--text-body)]">
+                  {(() => {
+                    try {
+                      return JSON.stringify(JSON.parse(detailEntry.detailsJson ?? "{}"), null, 2);
+                    } catch {
+                      return detailEntry.detailsJson ?? "{}";
+                    }
+                  })()}
+                </pre>
+              </div>
+            </details>
           </div>
         )}
       </InspectorSheet>

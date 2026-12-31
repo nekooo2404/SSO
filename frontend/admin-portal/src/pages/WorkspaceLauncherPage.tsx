@@ -4,6 +4,7 @@ import type { AdminMeResponse } from "../api/types";
 import type { NavKey } from "../App";
 import { QtsBrandMark } from "../components/QtsBrandMark";
 import { ModalDialog } from "../components/ModalDialog";
+import { humanizeAppRole } from "../domain/permissions";
 import type { Locale } from "../i18n/messages";
 import { isSafeHttpUrl, isSafeLogoUrl } from "../utils/wcag";
 
@@ -71,15 +72,13 @@ export function WorkspaceLauncherPage({ locale, currentUser, onNavigate }: Works
           <div className="min-w-0">
             <h1 className="m-0 text-[clamp(1.375rem,1.1rem+1.1vw,1.75rem)] font-semibold tracking-tight text-[var(--text-primary)]">
               {currentUser.tenantDisplayName
-                ? `${currentUser.tenantDisplayName} — ${isVi ? "Không gian làm việc" : "Workspace Hub"}`
+                ? `${currentUser.tenantDisplayName} — ${isVi ? "Ứng dụng" : "Apps"}`
                 : isVi
-                  ? "Không gian ứng dụng của bạn"
-                  : "Your Workspace Hub"}
+                  ? "Ứng dụng của bạn"
+                  : "Your Apps"}
             </h1>
             <p className="mt-1 mb-0 text-sm text-[var(--text-secondary)]">
-              {isVi
-                ? "Mở nhanh 1 chạm vào các phần mềm được cấp phép · Protected by QTS Identity."
-                : "One-click launch into every entitled software workspace · Protected by QTS Identity."}
+              {isVi ? "Chọn phần mềm để làm việc." : "Choose an application to open."}
             </p>
           </div>
         </div>
@@ -98,7 +97,7 @@ export function WorkspaceLauncherPage({ locale, currentUser, onNavigate }: Works
               }}
               className="wm-btn-secondary min-h-[44px] sm:min-h-[38px] flex-1 sm:flex-none px-3.5 text-xs no-underline"
             >
-              {isVi ? "Passkey, MFA & Phiên của tôi" : "My Passkey, MFA & Sessions"}
+              {isVi ? "Bảo mật tài khoản" : "Account Security"}
             </a>
           )}
           {currentUser.tenantSlug && (
@@ -108,7 +107,7 @@ export function WorkspaceLauncherPage({ locale, currentUser, onNavigate }: Works
               onClick={() => setReqModalOpen(true)}
               className="wm-btn-primary min-h-[44px] sm:min-h-[38px] flex-1 sm:flex-none px-3.5 text-xs"
             >
-              {isVi ? "Yêu cầu mở thêm quyền" : "Request Access"}
+              {isVi ? "Xin mở quyền" : "Request Access"}
             </button>
           )}
         </div>
@@ -156,27 +155,25 @@ export function WorkspaceLauncherPage({ locale, currentUser, onNavigate }: Works
                     <h2 className="m-0 text-base font-semibold text-[var(--text-primary)]">
                       {app.displayName}
                     </h2>
-                    <span className="font-mono text-xs text-[var(--text-muted)]">
-                      {app.productCode}
-                    </span>
+                    {app.effectiveModules.length > 0 && (
+                      <span className="text-xs text-[var(--text-muted)]">
+                        {isVi
+                          ? `${app.effectiveModules.length} phân hệ được cấp`
+                          : `${app.effectiveModules.length} module(s) enabled`}
+                      </span>
+                    )}
                   </div>
                   <span
                     className={
                       app.appAdmin ? "wm-pill wm-pill-blue shrink-0" : "wm-pill wm-pill-green shrink-0"
                     }
                   >
-                    {app.appAdmin ? "App Admin" : app.appRole}
+                    {app.appAdmin
+                      ? isVi
+                        ? "Quản trị"
+                        : "Admin"
+                      : humanizeAppRole(app.appRole, locale)}
                   </span>
-                </div>
-                <div className="flex flex-wrap gap-1.5 pt-1">
-                  {app.effectiveModules.map((mod) => (
-                    <span
-                      key={mod}
-                      className="rounded-md border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-2 py-0.5 font-mono text-[11px] text-[var(--text-secondary)]"
-                    >
-                      {mod}
-                    </span>
-                  ))}
                 </div>
               </div>
 

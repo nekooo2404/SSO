@@ -154,11 +154,6 @@ export function UnitsListPage({ locale, onOpenUnit }: UnitsListPageProps) {
           <h1 className="font-editorial m-0 text-xl font-semibold text-[var(--text-primary)] sm:text-3xl">
             {isVi ? "Đơn vị" : "Units"}
           </h1>
-          <p className="mt-1 mb-0 text-xs sm:text-sm text-[var(--text-secondary)]">
-            {isVi
-              ? "Chọn một đơn vị để cấu hình gói phần mềm, thương hiệu, chính sách MFA và đồng bộ HRM/Silo."
-              : "Select a unit to manage software packages, branding, MFA policy, and HRM/Silo sync."}
-          </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <button
@@ -195,18 +190,16 @@ export function UnitsListPage({ locale, onOpenUnit }: UnitsListPageProps) {
         <table className="wm-table w-full text-left text-sm">
           <thead>
             <tr>
-              <th>{isVi ? "Tên đơn vị" : "Unit name"}</th>
-              <th>{isVi ? "Mã đơn vị" : "Unit ID"}</th>
-              <th>{isVi ? "Mô hình cô lập" : "Isolation"}</th>
+              <th>{isVi ? "Đơn vị" : "Unit"}</th>
               <th>{isVi ? "Trạng thái" : "Status"}</th>
-              <th>{isVi ? "Ngăn xóa đơn vị" : "Legal hold"}</th>
+              <th>{isVi ? "Khóa chống xóa" : "Legal hold"}</th>
               <th className="text-right">{isVi ? "Thao tác" : "Actions"}</th>
             </tr>
           </thead>
           <tbody>
             {tenants.length === 0 ? (
               <tr>
-                <td colSpan={6} className="py-10 text-center text-sm text-[var(--text-secondary)]">
+                <td colSpan={4} className="py-10 text-center text-sm text-[var(--text-secondary)]">
                   {loading ? m.common.loading : m.common.noData}
                 </td>
               </tr>
@@ -221,10 +214,7 @@ export function UnitsListPage({ locale, onOpenUnit }: UnitsListPageProps) {
                     >
                       {t.displayName}
                     </button>
-                  </td>
-                  <td className="font-mono text-xs text-[var(--text-secondary)]">{t.slug}</td>
-                  <td className="text-xs text-[var(--text-secondary)]">
-                    {isolationModeLabel(t.isolationMode, locale)}
+                    <div className="font-mono text-xs text-[var(--text-muted)]">{t.slug}</div>
                   </td>
                   <td>
                     <span className={`wm-pill ${statusPillClass(t.status)}`}>
@@ -260,22 +250,22 @@ export function UnitsListPage({ locale, onOpenUnit }: UnitsListPageProps) {
                         items={[
                           {
                             id: "packages",
-                            label: isVi ? "Gói phần mềm & Thương mại" : "Packages & Commercial",
+                            label: isVi ? "Gói phần mềm" : "Packages",
                             onSelect: () => onOpenUnit(t.id, "packages")
                           },
                           {
                             id: "branding",
-                            label: isVi ? "Thương hiệu & Chính sách MFA" : "Branding & MFA",
+                            label: isVi ? "Thương hiệu & Bảo mật" : "Branding & Security",
                             onSelect: () => onOpenUnit(t.id, "branding")
                           },
                           {
                             id: "integrations",
-                            label: isVi ? "Đồng bộ HRM & Silo" : "HRM & Silo Sync",
+                            label: isVi ? "Kết nối nâng cao" : "Integrations",
                             onSelect: () => onOpenUnit(t.id, "integrations")
                           },
                           {
                             id: "edit",
-                            label: isVi ? "Sửa tên & ngăn xóa" : "Edit name & legal hold",
+                            label: isVi ? "Sửa tên & khóa chống xóa" : "Edit name & legal hold",
                             onSelect: () => {
                               setEditing(t);
                               setEditDisplayName(t.displayName);
@@ -284,7 +274,7 @@ export function UnitsListPage({ locale, onOpenUnit }: UnitsListPageProps) {
                           },
                           {
                             id: "decommission",
-                            label: isVi ? "Ngừng hoạt động đơn vị" : "Decommission unit",
+                            label: isVi ? "Ngừng hoạt động" : "Decommission unit",
                             danger: true,
                             dividerBefore: true,
                             disabled: t.legalHold || t.status === "DELETED" || t.status === "DECOMMISSIONING",
@@ -304,18 +294,18 @@ export function UnitsListPage({ locale, onOpenUnit }: UnitsListPageProps) {
       {/* Create Tenant Modal (Honest 4-eyes explanation per A11) */}
       <ModalDialog
         open={showCreate}
-        title={isVi ? "Gửi yêu cầu tạo đơn vị mới" : "Request New Unit"}
+        title={isVi ? "Tạo đơn vị mới" : "Request New Unit"}
         subtitle={
           isVi
-            ? "Đơn vị chỉ được tạo sau khi yêu cầu này được quản trị viên thứ hai phê duyệt."
-            : "This unit will only be provisioned after a second administrator approves the request."
+            ? "Đơn vị chỉ được tạo sau khi quản trị viên khác phê duyệt."
+            : "Provisioned after a second administrator approves."
         }
         onClose={() => setShowCreate(false)}
       >
         <form onSubmit={(e) => void handleCreate(e)} className="space-y-4">
           <label className="block space-y-1 text-xs">
             <span className="font-medium text-[var(--text-secondary)]">
-              {isVi ? "Tên hiển thị đơn vị *" : "Unit display name *"}
+              {isVi ? "Tên đơn vị *" : "Unit name *"}
             </span>
             <input
               type="text"
@@ -326,37 +316,40 @@ export function UnitsListPage({ locale, onOpenUnit }: UnitsListPageProps) {
               className="wm-input"
             />
           </label>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className="block space-y-1 text-xs">
-              <span className="font-medium text-[var(--text-secondary)]">
-                {isVi ? "Mã đơn vị (tùy chọn)" : "Unit ID (optional)"}
-              </span>
-              <input
-                type="text"
-                value={slug}
-                onChange={(e) => setSlug(e.target.value)}
-                placeholder="qts"
-                className="wm-input font-mono"
-              />
-            </label>
-            <label className="block space-y-1 text-xs">
-              <span className="font-medium text-[var(--text-secondary)]">
-                {isVi ? "Mô hình cô lập" : "Isolation mode"}
-              </span>
-              <select
-                value={isolationMode}
-                onChange={(e) => setIsolationMode(e.target.value as IsolationMode)}
-                className="wm-select"
-              >
-                <option value="LOGICAL_REALM">
-                  {isolationModeLabel("LOGICAL_REALM", locale)}
-                </option>
-                <option value="PHYSICAL_INSTANCE">
-                  {isolationModeLabel("PHYSICAL_INSTANCE", locale)}
-                </option>
-              </select>
-            </label>
-          </div>
+          <details className="qts-details">
+            <summary>{isVi ? "Tùy chọn nâng cao (mã đơn vị & hạ tầng)" : "Advanced options (unit ID & isolation)"}</summary>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="block space-y-1 text-xs">
+                <span className="font-medium text-[var(--text-secondary)]">
+                  {isVi ? "Mã đơn vị (tự sinh nếu để trống)" : "Unit ID (auto if blank)"}
+                </span>
+                <input
+                  type="text"
+                  value={slug}
+                  onChange={(e) => setSlug(e.target.value)}
+                  placeholder="qts"
+                  className="wm-input font-mono"
+                />
+              </label>
+              <label className="block space-y-1 text-xs">
+                <span className="font-medium text-[var(--text-secondary)]">
+                  {isVi ? "Hạ tầng triển khai" : "Isolation mode"}
+                </span>
+                <select
+                  value={isolationMode}
+                  onChange={(e) => setIsolationMode(e.target.value as IsolationMode)}
+                  className="wm-select"
+                >
+                  <option value="LOGICAL_REALM">
+                    {isolationModeLabel("LOGICAL_REALM", locale)}
+                  </option>
+                  <option value="PHYSICAL_INSTANCE">
+                    {isolationModeLabel("PHYSICAL_INSTANCE", locale)}
+                  </option>
+                </select>
+              </label>
+            </div>
+          </details>
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="block space-y-1 text-xs">
               <span className="font-medium text-[var(--text-secondary)]">
