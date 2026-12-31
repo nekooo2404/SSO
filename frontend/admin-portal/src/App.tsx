@@ -1,6 +1,7 @@
 import { Component, useCallback, useEffect, useMemo, useState, type ErrorInfo, type FormEvent, type ReactNode } from "react";
 import { ApiError, apiClient } from "./api/client";
-import type { AdminMeResponse } from "./api/types";
+import type { AdminMeResponse, PublicTenantOption } from "./api/types";
+import { executeDirectOidcPasswordLogin, isSafeRealmSlug } from "./domain/directLogin";
 import {
   AlertMarkIcon,
   AppGridIcon,
@@ -181,6 +182,10 @@ export function App() {
   const [stepUpRequiredAcr, setStepUpRequiredAcr] = useState<string>("urn:qts:loa:2");
 
   const [companyId, setCompanyId] = useState<string>(() => readRememberedCompanyId());
+  const [loginEmail, setLoginEmail] = useState<string>("");
+  const [loginPassword, setLoginPassword] = useState<string>("");
+  const [showLoginPassword, setShowLoginPassword] = useState<boolean>(false);
+  const [publicTenants, setPublicTenants] = useState<PublicTenantOption[]>([]);
   const [rememberedSlug, setRememberedSlug] = useState<string>(() => readRememberedCompanyId());
   const [verifiedUnitName, setVerifiedUnitName] = useState<string | null>(null);
   const [discoveryNotice, setDiscoveryNotice] = useState<string | null>(null);
@@ -309,14 +314,9 @@ export function App() {
     return unsubscribe;
   }, []);
 
-  // Verify remembered company ID against active tenants list so CTA only says "Tiếp tục đến <Unit>" when verified
+  // Load active public tenants once while unauthenticated for unit suggestions & verified CTA naming
   useEffect(() => {
     if (sessionStatus !== "unauthenticated") return;
-    const trimmed = companyId.trim().toLowerCase();
-    if (!trimmed || trimmed.includes("@") || trimmed === "platform" || trimmed === "superadmin") {
-      setVerifiedUnitName(null);
-      return;
-    }
     let cancelled = false;
     const loader =
       typeof apiClient.listPublicTenants === "function"
@@ -325,17 +325,26 @@ export function App() {
     loader
       .then((list) => {
         if (cancelled) return;
-        const safeList = Array.isArray(list) ? list : [];
-        const hit = safeList.find((t) => t.unitCode.toLowerCase() === trimmed);
-        setVerifiedUnitName(hit ? hit.displayName : null);
+        setPublicTenants(Array.isArray(list) ? list : []);
       })
       .catch(() => {
-        if (!cancelled) setVerifiedUnitName(null);
+        if (!cancelled) setPublicTenants([]);
       });
     return () => {
       cancelled = true;
     };
-  }, [sessionStatus, companyId]);
+  }, [sessionStatus]);
+
+  useEffect(() => {
+    if (sessionStatus !== "unauthenticated") return;
+    const trimmed = companyId.trim().toLowerCase();
+    if (!trimmed || trimmed.includes("@") || trimmed === "platform" || trimmed === "superadmin") {
+      setVerifiedUnitName(null);
+      return;
+    }
+    const hit = publicTenants.find((t) => t.unitCode.toLowerCase() === trimmed);
+    setVerifiedUnitName(hit ? hit.displayName : null);
+  }, [sessionStatus, companyId, publicTenants]);
 
   useEffect(() => {
     let active = true;
@@ -398,58 +407,144 @@ export function App() {
     );
   }
 
-  async function handleUnifiedLogin(e: FormEvent) {
-    e.preventDefault();
-    setDiscoveryNotice(null);
-    const normalized = companyId.trim();
-    const promptSuffix = loggedOutFromUrl ? "?prompt=login" : "";
+  async function resolveLoginRealmSlug(rawUnit: string, rawEmail: string): Promise<string | null> {
+    const unit = rawUnit.trim();
+    const email = rawEmail.trim();
 
-    if (!normalized) {
-      setDiscoveryNotice(
-        isVi
-          ? "Vui lòng nhập email công việc hoặc mã đơn vị của bạn (hoặc chọn Đăng nhập quản trị trung tâm bên dưới)."
-          : "Enter your work email or unit ID, or use Platform Admin Sign-In below."
-      );
-      return;
-    }
-
-    if (normalized.includes("@")) {
+    // Convenience: if user typed an email directly into the Unit field (or left Unit blank and typed email in Row 2)
+    const emailForDiscovery = unit.includes("@") ? unit : !unit && email.includes("@") ? email : null;
+    if (emailForDiscovery) {
       setDiscovering(true);
       try {
-        const res = await apiClient.discoverByEmail(normalized);
+        const res = await apiClient.discoverByEmail(emailForDiscovery);
         if (res.matched && res.tenantSlug) {
           saveRememberedCompanyId(res.tenantSlug);
           setCompanyId(res.tenantSlug);
           setRememberedSlug(res.tenantSlug);
-          navigateTo(`/oauth2/authorization/${encodeURIComponent(res.tenantSlug)}${promptSuffix}`);
-          return;
+          return res.tenantSlug;
         }
         setDiscoveryNotice(
           isVi
-            ? "Email này không gắn tên miền doanh nghiệp tự động. Vui lòng nhập mã đơn vị để tiếp tục."
-            : "This email is not linked to an enterprise domain. Enter your Unit ID to continue."
+            ? "Email này chưa gắn tự động với đơn vị. Vui lòng nhập mã đơn vị ở hàng Đơn vị để tiếp tục."
+            : "This email is not linked to an enterprise domain. Enter your Unit ID above to continue."
         );
+        return null;
       } catch {
         setDiscoveryNotice(
           isVi
             ? "Không thể nhận diện tự động tên miền. Vui lòng nhập mã đơn vị."
             : "Could not resolve email domain automatically. Enter your Unit ID."
         );
+        return null;
       } finally {
         setDiscovering(false);
       }
+    }
+
+    if (unit) {
+      const loweredUnit = unit.toLowerCase();
+      if (loweredUnit === "superadmin" || loweredUnit === "platform") {
+        return "platform";
+      }
+      if (!isSafeRealmSlug(unit)) {
+        setDiscoveryNotice(
+          isVi
+            ? "Mã đơn vị chỉ gồm chữ cái không dấu, số và dấu gạch ngang (ví dụ: qts)."
+            : "Unit ID must contain only letters, digits, and hyphens (e.g. qts)."
+        );
+        return null;
+      }
+      saveRememberedCompanyId(unit);
+      setRememberedSlug(unit);
+      return unit;
+    }
+
+    const loweredEmail = email.toLowerCase();
+    if (loweredEmail === "superadmin" || loweredEmail === "platform") {
+      return "platform";
+    }
+
+    setDiscoveryNotice(
+      isVi
+        ? "Vui lòng nhập mã đơn vị (ví dụ: qts) hoặc email công việc của bạn."
+        : "Enter your Unit ID (e.g. qts) or work email to continue."
+    );
+    return null;
+  }
+
+  async function handleUnifiedLogin(e: FormEvent) {
+    e.preventDefault();
+    setDiscoveryNotice(null);
+    const promptSuffix = loggedOutFromUrl ? "?prompt=login" : "";
+    const rawUnit = companyId.trim();
+    const rawEmail = loginEmail.trim();
+    const effectiveUsername = rawEmail || (rawUnit.includes("@") ? rawUnit : "");
+    const hasPassword = loginPassword.length > 0;
+
+    if (hasPassword && !effectiveUsername) {
+      setDiscoveryNotice(
+        isVi
+          ? "Vui lòng nhập email hoặc tên đăng nhập trước khi bấm Đăng nhập."
+          : "Enter your email or username before signing in."
+      );
       return;
     }
 
-    const lowered = normalized.toLowerCase();
-    if (lowered === "superadmin" || lowered === "platform") {
-      navigateTo(`/oauth2/authorization/platform${promptSuffix}`);
+    const realmSlug = await resolveLoginRealmSlug(rawUnit, rawEmail);
+    if (!realmSlug) {
       return;
     }
 
-    saveRememberedCompanyId(normalized);
-    setRememberedSlug(normalized);
-    navigateTo(`/oauth2/authorization/${encodeURIComponent(normalized)}${promptSuffix}`);
+    if (hasPassword && effectiveUsername) {
+      setDiscovering(true);
+      const result = await executeDirectOidcPasswordLogin({
+        realmSlug,
+        username: effectiveUsername,
+        password: loginPassword,
+        promptSuffix
+      });
+
+      if (result.status === "submitted") {
+        return;
+      }
+      if (result.status === "already_authenticated") {
+        navigateTo("/");
+        return;
+      }
+      if (result.status === "invalid_unit") {
+        setDiscovering(false);
+        setDiscoveryNotice(
+          isVi
+            ? `Không tìm thấy đơn vị "${realmSlug}" hoặc đơn vị chưa được kích hoạt.`
+            : `Unit "${realmSlug}" was not found or is not active.`
+        );
+        return;
+      }
+      setDiscovering(false);
+      navigateTo(result.redirectUrl ?? `/oauth2/authorization/${encodeURIComponent(realmSlug)}${promptSuffix}`);
+      return;
+    }
+
+    navigateTo(`/oauth2/authorization/${encodeURIComponent(realmSlug)}${promptSuffix}`);
+  }
+
+  async function handlePasskeyShortcut() {
+    setDiscoveryNotice(null);
+    const promptSuffix = loggedOutFromUrl ? "?prompt=login" : "";
+    const realmSlug = await resolveLoginRealmSlug(companyId, loginEmail);
+    if (!realmSlug) {
+      return;
+    }
+    navigateTo(`/oauth2/authorization/${encodeURIComponent(realmSlug)}${promptSuffix}`);
+  }
+
+  async function handleForgotPasswordShortcut() {
+    setDiscoveryNotice(null);
+    const realmSlug = await resolveLoginRealmSlug(companyId, loginEmail);
+    if (!realmSlug) {
+      return;
+    }
+    navigateTo(`/realms/${encodeURIComponent(realmSlug)}/login-actions/reset-credentials?client_id=admin-portal`);
   }
 
   function handleClearInputOnly() {
@@ -695,17 +790,17 @@ export function App() {
               <h1 className="m-0 text-[clamp(1.625rem,1.25rem+1.6vw,2.25rem)] font-semibold leading-[1.15] tracking-[-0.03em] text-[var(--text-primary)] [text-wrap:balance]">
                 {m.app.loginTitle}
               </h1>
-              <p className="mt-3 mb-0 text-[0.9375rem] leading-relaxed text-[var(--text-secondary)]">
+              <p className="mt-2.5 mb-0 text-[0.9375rem] leading-relaxed text-[var(--text-secondary)]">
                 {isVi
-                  ? "Nhập email công việc hoặc mã đơn vị để chuyển đúng trang đăng nhập của tổ chức bạn."
-                  : "Enter your work email or unit ID to continue to your organization's sign-in page."}
+                  ? "Nhập đơn vị, email công việc và mật khẩu để đăng nhập trực tiếp vào hệ thống."
+                  : "Enter your unit, work email, and password to sign in directly."}
               </p>
 
               {loggedOutFromUrl && !authErrorFromUrl && (
                 <div
                   role="status"
                   data-testid="login-logged-out-notice"
-                  className="wm-alert-success mt-6 flex items-start gap-2.5 px-3.5 py-2.5 text-xs leading-relaxed"
+                  className="wm-alert-success mt-5 flex items-start gap-2.5 px-3.5 py-2.5 text-xs leading-relaxed"
                 >
                   <CheckMarkIcon className="mt-0.5 h-4 w-4 shrink-0" />
                   <span>{m.app.loginLoggedOutNotice}</span>
@@ -716,20 +811,21 @@ export function App() {
                 <div
                   role="alert"
                   data-testid="login-auth-error"
-                  className="wm-alert-error mt-6 px-3.5 py-2.5 text-xs leading-relaxed"
+                  className="wm-alert-error mt-5 px-3.5 py-2.5 text-xs leading-relaxed"
                 >
                   {authErrorCode === "expired" ? m.app.loginSessionExpiredError : m.app.loginAuthError}
                 </div>
               )}
 
-              <form onSubmit={(e) => void handleUnifiedLogin(e)} className="mt-7 space-y-5">
+              <form onSubmit={(e) => void handleUnifiedLogin(e)} className="mt-6 space-y-4">
+                {/* Hàng 1: Đơn vị */}
                 <div>
-                  <div className="mb-2 flex items-center justify-between gap-2">
+                  <div className="mb-1.5 flex items-center justify-between gap-2">
                     <label
                       htmlFor="login-company-id"
                       className="block text-sm font-medium text-[var(--text-primary)]"
                     >
-                      {isVi ? "Email công việc hoặc mã đơn vị" : "Work email or Unit ID"}
+                      {isVi ? "Đơn vị" : "Unit"}
                     </label>
                     {hasInput && (
                       <button
@@ -746,31 +842,32 @@ export function App() {
                     id="login-company-id"
                     name="companyId"
                     type="text"
+                    list="sso-unit-options"
                     data-testid="login-company-id-input"
                     value={companyId}
                     onChange={(e) => {
                       setCompanyId(e.target.value);
                       setDiscoveryNotice(null);
                     }}
-                    autoComplete="username"
+                    autoComplete="organization"
                     autoCorrect="off"
                     autoCapitalize="none"
                     spellCheck={false}
-                    enterKeyHint="go"
-                    placeholder={isVi ? "ten@congty.vn hoặc qts" : "name@company.vn or qts"}
-                    className="wm-input h-12 px-4 text-base font-mono"
+                    enterKeyHint="next"
+                    placeholder={isVi ? "Mã đơn vị (vd: qts) hoặc để trống theo email" : "Unit ID (e.g. qts) or leave blank for email"}
+                    className="wm-input h-11 px-3.5 text-sm font-mono"
                   />
-                  {discoveryNotice && (
-                    <p
-                      role="status"
-                      data-testid="email-discovery-notice"
-                      className="mt-2 mb-0 text-xs leading-relaxed text-[var(--sem-amber-text)]"
-                    >
-                      {discoveryNotice}
-                    </p>
+                  {publicTenants.length > 0 && (
+                    <datalist id="sso-unit-options">
+                      {publicTenants.map((unit) => (
+                        <option key={unit.id} value={unit.unitCode}>
+                          {unit.displayName}
+                        </option>
+                      ))}
+                    </datalist>
                   )}
                   {rememberedSlug && !discoveryNotice && (
-                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs leading-relaxed text-[var(--text-muted)]">
+                    <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-xs leading-relaxed text-[var(--text-muted)]">
                       <span>
                         {isRememberedActive
                           ? isVi
@@ -792,24 +889,151 @@ export function App() {
                   )}
                 </div>
 
-                <button
-                  type="submit"
-                  disabled={discovering}
-                  data-testid="login-platform-btn"
-                  className="wm-btn-primary h-12 w-full text-base font-semibold"
-                >
-                  {discovering
-                    ? isVi
-                      ? "Đang nhận diện đơn vị..."
-                      : "Finding your unit..."
-                    : verifiedUnitName
+                {/* Hàng 2: Email / Tên đăng nhập */}
+                <div>
+                  <label
+                    htmlFor="login-email"
+                    className="mb-1.5 block text-sm font-medium text-[var(--text-primary)]"
+                  >
+                    {isVi ? "Email hoặc tên đăng nhập" : "Email or username"}
+                  </label>
+                  <input
+                    id="login-email"
+                    name="username"
+                    type="text"
+                    data-testid="login-email-input"
+                    value={loginEmail}
+                    onChange={(e) => {
+                      setLoginEmail(e.target.value);
+                      setDiscoveryNotice(null);
+                    }}
+                    autoComplete="username"
+                    autoCorrect="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    enterKeyHint="next"
+                    placeholder={isVi ? "ten@congty.vn hoặc superadmin" : "name@company.vn or superadmin"}
+                    className="wm-input h-11 px-3.5 text-sm"
+                  />
+                </div>
+
+                {/* Hàng 3: Mật khẩu */}
+                <div>
+                  <div className="mb-1.5 flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="login-password"
+                      className="block text-sm font-medium text-[var(--text-primary)]"
+                    >
+                      {isVi ? "Mật khẩu" : "Password"}
+                    </label>
+                    <button
+                      type="button"
+                      data-testid="login-forgot-password-btn"
+                      onClick={() => void handleForgotPasswordShortcut()}
+                      className="shrink-0 whitespace-nowrap border-0 bg-transparent p-0 text-xs font-medium text-[var(--accent-primary)] hover:underline cursor-pointer"
+                    >
+                      {isVi ? "Quên mật khẩu?" : "Forgot password?"}
+                    </button>
+                  </div>
+                  <div className="relative">
+                    <input
+                      id="login-password"
+                      name="password"
+                      type={showLoginPassword ? "text" : "password"}
+                      data-testid="login-password-input"
+                      value={loginPassword}
+                      onChange={(e) => {
+                        setLoginPassword(e.target.value);
+                        setDiscoveryNotice(null);
+                      }}
+                      autoComplete="current-password"
+                      enterKeyHint="go"
+                      placeholder={isVi ? "Nhập mật khẩu" : "Enter password"}
+                      className="wm-input h-11 pl-3.5 pr-11 text-sm"
+                    />
+                    <button
+                      type="button"
+                      data-testid="toggle-password-visibility-btn"
+                      onClick={() => setShowLoginPassword((prev) => !prev)}
+                      aria-label={
+                        showLoginPassword
+                          ? isVi
+                            ? "Ẩn mật khẩu"
+                            : "Hide password"
+                          : isVi
+                            ? "Hiện mật khẩu"
+                            : "Show password"
+                      }
+                      aria-pressed={showLoginPassword}
+                      className="absolute inset-y-0 right-0 flex items-center border-0 bg-transparent px-3 text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                    >
+                      {showLoginPassword ? (
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
+                          <circle cx="12" cy="12" r="3" />
+                        </svg>
+                      ) : (
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M9.88 9.88a3 3 0 1 0 4.24 4.24" />
+                          <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c6.5 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68" />
+                          <path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3.5 7 10 7a9.74 9.74 0 0 0 5.39-1.61" />
+                          <line x1="2" x2="22" y1="2" y2="22" />
+                        </svg>
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                {discoveryNotice && (
+                  <p
+                    role="status"
+                    data-testid="email-discovery-notice"
+                    className="m-0 rounded-lg border border-[var(--sem-amber-border)] bg-[var(--sem-amber-bg)] px-3 py-2 text-xs leading-relaxed text-[var(--sem-amber-text)]"
+                  >
+                    {discoveryNotice}
+                  </p>
+                )}
+
+                <div className="space-y-2.5 pt-1">
+                  <button
+                    type="submit"
+                    disabled={discovering}
+                    data-testid="login-platform-btn"
+                    className="wm-btn-primary h-11 w-full text-[0.9375rem] font-semibold"
+                  >
+                    {discovering
                       ? isVi
-                        ? `Tiếp tục đến ${verifiedUnitName}`
-                        : `Continue to ${verifiedUnitName}`
-                      : isVi
-                        ? "Tiếp tục"
-                        : "Continue"}
-                </button>
+                        ? "Đang đăng nhập..."
+                        : "Signing in..."
+                      : loginPassword.length > 0
+                        ? verifiedUnitName
+                          ? isVi
+                            ? `Đăng nhập vào ${verifiedUnitName}`
+                            : `Sign in to ${verifiedUnitName}`
+                          : isVi
+                            ? "Đăng nhập"
+                            : "Sign in"
+                        : verifiedUnitName
+                          ? isVi
+                            ? `Tiếp tục đến ${verifiedUnitName}`
+                            : `Continue to ${verifiedUnitName}`
+                          : isVi
+                            ? "Tiếp tục"
+                            : "Continue"}
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={discovering}
+                    data-testid="login-passkey-btn"
+                    onClick={() => void handlePasskeyShortcut()}
+                    className="wm-btn-secondary h-10 w-full text-xs font-medium"
+                  >
+                    {isVi
+                      ? "Đăng nhập bằng Passkey (Windows Hello / Touch ID)"
+                      : "Sign in with Passkey (Windows Hello / Touch ID)"}
+                  </button>
+                </div>
               </form>
 
               <div className="mt-7 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-5 text-xs">

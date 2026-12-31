@@ -97,17 +97,6 @@ export function Login({ kcContext }: { kcContext: any }) {
       subtitle={pageSubtitle}
       hideGlobalAlert={hasAuthError || isSessionRefreshed}
     >
-      {!isPlatformRealm && kcContext.client?.clientId === "admin-portal" && (
-        <div className="mb-4 flex items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3 py-2 text-xs">
-          <span className="text-[var(--text-secondary)]">
-            {t.realmLabel}: <strong className="text-[var(--text-primary)]">{unitDisplayName}</strong>
-          </span>
-          <a href="/" className="font-medium sso-link">
-            {t.switchUnitShort}
-          </a>
-        </div>
-      )}
-
       {tabMayBeStale && !isSessionRefreshed && (
         <div role="status" className="mb-5 sso-alert-warning flex flex-wrap items-center justify-between gap-2">
           <span>{t.sessionRefreshedNotice}</span>
@@ -134,13 +123,45 @@ export function Login({ kcContext }: { kcContext: any }) {
         action={kcContext.url.loginAction}
         method="post"
         onSubmit={() => setSubmitting(true)}
-        className="space-y-5"
+        className="space-y-4"
       >
+        {/* Hàng 1: Đơn vị */}
+        <div>
+          <div className="flex items-center justify-between gap-2 mb-1.5">
+            <label
+              htmlFor="kc-unit-display"
+              className="block text-sm font-medium text-[var(--text-primary)]"
+            >
+              {t.realmLabel}
+            </label>
+            {kcContext.client?.clientId === "admin-portal" && (
+              <a href="/" className="text-xs font-medium sso-link">
+                {t.switchUnitShort}
+              </a>
+            )}
+          </div>
+          <input
+            id="kc-unit-display"
+            type="text"
+            readOnly
+            value={
+              isPlatformRealm
+                ? `${t.platformWorkspaceLabel} (${realmName || "platform"})`
+                : unitDisplayName && realmName && unitDisplayName.toLowerCase() !== realmName.toLowerCase()
+                  ? `${unitDisplayName} (${realmName})`
+                  : unitDisplayName || realmName
+            }
+            aria-readonly="true"
+            className="sso-input h-11 text-[0.9375rem] font-medium bg-[var(--surface-inset)] text-[var(--text-secondary)] cursor-default"
+          />
+        </div>
+
+        {/* Hàng 2: Email hoặc tên đăng nhập */}
         {!kcContext.usernameHidden && (
           <div>
             <label
               htmlFor="username"
-              className="block text-sm font-medium text-[var(--text-primary)] mb-2"
+              className="block text-sm font-medium text-[var(--text-primary)] mb-1.5"
             >
               {t.usernameLabel}
             </label>
@@ -162,8 +183,9 @@ export function Login({ kcContext }: { kcContext: any }) {
           </div>
         )}
 
+        {/* Hàng 3: Mật khẩu */}
         <div>
-          <div className="flex items-center justify-between gap-2 mb-2">
+          <div className="flex items-center justify-between gap-2 mb-1.5">
             <label
               htmlFor="password"
               className="block text-sm font-medium text-[var(--text-primary)]"
