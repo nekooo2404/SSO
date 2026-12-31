@@ -125,8 +125,9 @@ public class IdentityLifecycle {
             validateTemporaryPassword(cmd.temporaryPassword());
         }
 
-        boolean requireMfaOnFirstLogin = cmd.companyOwner()
-                || "REQUIRED_ALL".equalsIgnoreCase(tenant.getMfaPolicy());
+        boolean mfaDisabled = "DISABLED".equalsIgnoreCase(tenant.getMfaPolicy());
+        boolean requireMfaOnFirstLogin = !mfaDisabled
+                && (cmd.companyOwner() || "REQUIRED_ALL".equalsIgnoreCase(tenant.getMfaPolicy()));
         List<String> requiredActions = requireMfaOnFirstLogin
                 ? HrmSyncService.ONBOARDING_REQUIRED_ACTIONS
                 : List.of("UPDATE_PASSWORD");

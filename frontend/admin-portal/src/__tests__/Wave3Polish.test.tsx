@@ -6,6 +6,8 @@ import { ActionMenu, computePopoverCoords } from "../components/ui/ActionMenu";
 import { InspectorSheet } from "../components/ui/InspectorSheet";
 import { QuickHelpDialog } from "../components/ui/QuickHelpDialog";
 import { SelectMenu } from "../components/ui/SelectMenu";
+import { UnitBrandingMfaTab } from "../features/units/UnitBrandingMfaTab";
+import { SecurityCenterPage } from "../pages/SecurityCenterPage";
 
 vi.mock("../api/client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../api/client")>();
@@ -16,6 +18,11 @@ vi.mock("../api/client", async (importOriginal) => {
       getMe: vi.fn(),
       listPublicTenants: vi.fn(),
       discoverByEmail: vi.fn(),
+      updateTenantMfaPolicy: vi.fn(),
+      getSecurityOverview: vi.fn(),
+      getPushConfig: vi.fn(),
+      disableOwnTotp: vi.fn(),
+      removeOwnMfaCredential: vi.fn(),
       onStepUpRequired: vi.fn(() => () => {})
     }
   };
@@ -187,5 +194,103 @@ describe("Wave 3 Polish — A01 Sign-in Discovery & A09 Task-Based Help", () => 
     fireEvent.click(screen.getByRole("combobox", { name: "Đơn vị modal" }));
     const dialogEl = container.querySelector("dialog");
     expect(screen.getByRole("listbox", { name: "Đơn vị modal" }).parentElement).toBe(dialogEl);
+  });
+
+  it("UnitBrandingMfaTab allows toggling MFA ON/OFF (DISABLED) and SecurityCenterPage allows turning off OTP", async () => {
+    mockedClient.updateTenantMfaPolicy.mockResolvedValue({
+      id: "t-qts",
+      slug: "qts",
+      displayName: "QTS",
+      isolationMode: "LOGICAL_REALM",
+      issuerUrl: null,
+      keycloakEndpoint: null,
+      vaultSecretPath: null,
+      status: "ACTIVE",
+      legalHold: false,
+      version: 2,
+      tombstoneAt: null,
+      createdAt: "2026-12-01T00:00:00Z",
+      updatedAt: "2026-12-31T00:00:00Z",
+      mfaPolicy: "DISABLED"
+    });
+
+    const onRefresh = vi.fn().mockResolvedValue(undefined);
+    const { unmount } = render(
+      <UnitBrandingMfaTab
+        locale="vi"
+        overview={{
+          tenantId: "t-qts",
+          tenantSlug: "qts",
+          tenantDisplayName: "QTS",
+          governanceMode: "SINGLE_APP_OWNER",
+          activeProductCount: 1,
+          canDelegateAppAdmins: false,
+          companyOwner: null,
+          entitlements: [],
+          employees: []
+        }}
+        tenantMeta={{
+          id: "t-qts",
+          slug: "qts",
+          displayName: "QTS",
+          isolationMode: "LOGICAL_REALM",
+          issuerUrl: null,
+          keycloakEndpoint: null,
+          vaultSecretPath: null,
+          status: "ACTIVE",
+          legalHold: false,
+          version: 1,
+          tombstoneAt: null,
+          createdAt: "2026-12-01T00:00:00Z",
+          updatedAt: "2026-12-31T00:00:00Z",
+          mfaPolicy: "RISK_BASED"
+        }}
+        onRefresh={onRefresh}
+        onNotice={vi.fn()}
+        onError={vi.fn()}
+      />
+    );
+
+    const masterSwitch = screen.getByTestId("unit-mfa-master-toggle");
+    expect(masterSwitch).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(masterSwitch);
+    expect(masterSwitch).toHaveAttribute("aria-checked", "false");
+    expect(screen.getByTestId("unit-mfa-disabled-banner")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("save-unit-mfa-btn"));
+    await waitFor(() => {
+      expect(mockedClient.updateTenantMfaPolicy).toHaveBeenCalledWith("t-qts", "DISABLED");
+    });
+    unmount();
+
+    // Personal Security Center: toggle OTP OFF when allowed
+    mockedClient.getSecurityOverview.mockResolvedValue({
+      accountLabel: "hoabd@qtsgroup.vn",
+      persona: "COMPANY_OWNER",
+      realmSlug: "qts",
+      mfaPolicy: "DISABLED",
+      mfaRequiredForRole: false,
+      hasTotp: true,
+      hasPasskey: false,
+      securityScore: 80,
+      keycloakSynced: true,
+      sessions: [],
+      credentials: [{ id: "otp-1", type: "otp", label: "Google Authenticator", createdAt: "2026-12-30T00:00:00Z" }],
+      enrollPasskeyUrl: "https://sso.qtsgroup.vn/realms/qts/account",
+      enrollTotpUrl: "https://sso.qtsgroup.vn/realms/qts/account",
+      accountConsoleUrl: "https://sso.qtsgroup.vn/realms/qts/account"
+    });
+    mockedClient.getPushConfig.mockResolvedValue({ vapidConfigured: false, vapidPublicKey: null, subscribedDevices: 0 });
+    mockedClient.disableOwnTotp.mockResolvedValue({ disabled: true, removedCount: 1 });
+
+    render(<SecurityCenterPage locale="vi" />);
+    const otpSwitch = await screen.findByTestId("toggle-totp-switch");
+    expect(otpSwitch).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(otpSwitch);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Tắt OTP" }));
+    await waitFor(() => {
+      expect(mockedClient.disableOwnTotp).toHaveBeenCalledTimes(1);
+    });
   });
 });

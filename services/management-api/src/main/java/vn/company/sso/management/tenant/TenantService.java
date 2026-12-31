@@ -479,7 +479,7 @@ public class TenantService {
     }
 
     private static final Pattern HEX_COLOR_PATTERN = Pattern.compile("^#[0-9a-fA-F]{6}$");
-    private static final Set<String> VALID_MFA_POLICIES = Set.of("RISK_BASED", "REQUIRED_ALL", "OPTIONAL");
+    private static final Set<String> VALID_MFA_POLICIES = Set.of("DISABLED", "RISK_BASED", "REQUIRED_ALL", "OPTIONAL");
 
     public static String normalizeLogoUrl(String rawLogoUrl) {
         if (!StringUtils.hasText(rawLogoUrl)) {
@@ -579,11 +579,11 @@ public class TenantService {
         stepUpMfaGuard.requireStepUp(actor, vn.company.sso.management.security.StepUpOperation.POLICY_CHANGE);
 
         if (!StringUtils.hasText(rawMfaPolicy)) {
-            throw new IllegalArgumentException("mfaPolicy is required and must be one of RISK_BASED, REQUIRED_ALL, OPTIONAL");
+            throw new IllegalArgumentException("mfaPolicy is required and must be one of DISABLED, RISK_BASED, REQUIRED_ALL, OPTIONAL");
         }
         String candidate = rawMfaPolicy.trim().toUpperCase(java.util.Locale.ROOT);
         if (!VALID_MFA_POLICIES.contains(candidate)) {
-            throw new IllegalArgumentException("mfaPolicy must be one of RISK_BASED, REQUIRED_ALL, OPTIONAL");
+            throw new IllegalArgumentException("mfaPolicy must be one of DISABLED, RISK_BASED, REQUIRED_ALL, OPTIONAL");
         }
 
         TenantEntity existing = tenantRepository.findById(tenantId)
@@ -601,11 +601,13 @@ public class TenantService {
             return tenantRepository.saveAndFlush(managed);
         }));
 
-        java.util.Set<String> protectedAdminSubjects = adminBindingRepository.findByTenantIdAndActiveTrue(tenantId)
-                .stream()
-                .map(vn.company.sso.management.security.AdminBindingEntity::getSubject)
-                .filter(StringUtils::hasText)
-                .collect(java.util.stream.Collectors.toUnmodifiableSet());
+        java.util.Set<String> protectedAdminSubjects = "DISABLED".equals(candidate)
+                ? java.util.Set.of()
+                : adminBindingRepository.findByTenantIdAndActiveTrue(tenantId)
+                        .stream()
+                        .map(vn.company.sso.management.security.AdminBindingEntity::getSubject)
+                        .filter(StringUtils::hasText)
+                        .collect(java.util.stream.Collectors.toUnmodifiableSet());
 
         auditService.record(new AuditRecordCmd(
                 CorrelationIdFilter.currentCorrelationId(),

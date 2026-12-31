@@ -175,6 +175,9 @@ public class HrmSyncService {
         String lastName = trimToEmpty(request.lastName());
         String fullName = composeFullName(firstName, lastName, employeeCode);
 
+        List<String> onboardingActions = "DISABLED".equalsIgnoreCase(tenant.getMfaPolicy())
+                ? List.of("UPDATE_PASSWORD")
+                : ONBOARDING_REQUIRED_ACTIONS;
         String subject = keycloakAdminGateway.createUser(
                 tenant.getSlug(),
                 new KeycloakUserRequest(
@@ -183,7 +186,7 @@ public class HrmSyncService {
                         firstName,
                         lastName,
                         true,
-                        ONBOARDING_REQUIRED_ACTIONS
+                        onboardingActions
                 )
         );
 
@@ -191,7 +194,7 @@ public class HrmSyncService {
             keycloakAdminGateway.sendExecuteActionsEmail(
                     tenant.getSlug(),
                     subject,
-                    ONBOARDING_REQUIRED_ACTIONS
+                    onboardingActions
             );
         } catch (RuntimeException ex) {
             log.warn("Failed to send Keycloak execute-actions email for tenant={} employeeCode={} sub={}: {}",

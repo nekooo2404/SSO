@@ -114,7 +114,8 @@ public class AuditAndOutboxController {
                     .filter(t -> t.getStatus() != TenantStatus.DELETED)
                     .toList();
             long mfaEnforcedTenants = allTenants.stream()
-                    .filter(t -> !"OPTIONAL".equalsIgnoreCase(t.getMfaPolicy()))
+                    .filter(t -> !"OPTIONAL".equalsIgnoreCase(t.getMfaPolicy())
+                            && !"DISABLED".equalsIgnoreCase(t.getMfaPolicy()))
                     .count();
             long brandedTenants = allTenants.stream()
                     .filter(t -> StringUtils.hasText(t.getLogoUrl()) || StringUtils.hasText(t.getPrimaryColor()))
@@ -171,7 +172,8 @@ public class AuditAndOutboxController {
         long pendingDeliveries = eventDeliveryRepository.countByTenantIdAndStatus(tenantId, "PENDING");
         long dlqDeliveries = eventDeliveryRepository.countByTenantIdAndStatusIn(tenantId, DLQ_STATUSES);
         long mfaEnforcedTenants = tenantOpt
-                .filter(t -> !"OPTIONAL".equalsIgnoreCase(t.getMfaPolicy()))
+                .filter(t -> !"OPTIONAL".equalsIgnoreCase(t.getMfaPolicy())
+                        && !"DISABLED".equalsIgnoreCase(t.getMfaPolicy()))
                 .isPresent() ? 1L : 0L;
         long brandedTenants = tenantOpt
                 .filter(t -> StringUtils.hasText(t.getLogoUrl()) || StringUtils.hasText(t.getPrimaryColor()))

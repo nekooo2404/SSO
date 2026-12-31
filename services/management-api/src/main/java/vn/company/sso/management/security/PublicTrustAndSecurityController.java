@@ -21,6 +21,7 @@ import vn.company.sso.management.app.AppStatus;
 import vn.company.sso.management.app.ApplicationRepository;
 import vn.company.sso.management.audit.AuditRecordCmd;
 import vn.company.sso.management.audit.AuditService;
+import vn.company.sso.management.exception.ConflictException;
 import vn.company.sso.management.exception.ForbiddenException;
 import vn.company.sso.management.exception.NotFoundException;
 import vn.company.sso.management.keycloak.KeycloakAdminGateway;
@@ -421,6 +422,112 @@ public class PublicTrustAndSecurityController {
         ));
     }
 
+    @PostMapping("/api/v1/auth/security/mfa/disable-totp")
+    public ResponseEntity<Map<String, Object>> disableOwnTotp(Authentication authentication) {
+        SessionContextService.SessionContextResponse session = sessionContextService.resolveSession(authentication);
+        String realmSlug = extractRealmSlug(session.issuer());
+        if (!StringUtils.hasText(realmSlug)) {
+            throw new ForbiddenException("Unable to determine user realm");
+        }
+        String mfaPolicy = resolveTenantMfaPolicy(session.tenantId(), realmSlug);
+        boolean mfaRequiredForRole = isMfaRequiredForPersona(mfaPolicy, session.persona());
+
+        List<KeycloakAdminGateway.KeycloakUserCredential> creds =
+                keycloakAdminGateway.listUserCredentials(realmSlug, session.subject());
+        List<KeycloakAdminGateway.KeycloakUserCredential> totpCreds = creds.stream()
+                .filter(PublicTrustAndSecurityController::isTotpCredential)
+                .toList();
+        boolean hasPasskeyBackup = creds.stream().anyMatch(PublicTrustAndSecurityController::isPasskeyCredential);
+
+        if (mfaRequiredForRole && !hasPasskeyBackup) {
+            throw new ConflictException(
+                    "MFA_REQUIRED_BY_POLICY: Chính sách bảo mật hiện tại yêu cầu tối thiểu 1 phương thức xác thực 2 bước. Hãy thêm Passkey dự phòng hoặc chuyển chính sách đơn vị sang Tắt/Tùy chọn trước khi tắt OTP."
+            );
+        }
+
+        for (KeycloakAdminGateway.KeycloakUserCredential cred : totpCreds) {
+            keycloakAdminGateway.deleteUserCredential(realmSlug, session.subject(), cred.id());
+        }
+        keycloakAdminGateway.removeUserRequiredAction(realmSlug, session.subject(), "CONFIGURE_TOTP");
+
+        auditService.record(new AuditRecordCmd(
+                CorrelationIdFilter.currentCorrelationId(),
+                null,
+                session.issuer(),
+                session.subject(),
+                session.tenantId(),
+                "SELF_TOTP_DISABLED",
+                "USER",
+                session.subject(),
+                "DISABLED",
+                toJson(Map.of("realm", realmSlug, "removedCount", totpCreds.size(), "hasPasskeyBackup", hasPasskeyBackup))
+        ));
+        return ResponseEntity.ok(Map.of("disabled", true, "removedCount", totpCreds.size()));
+    }
+
+    @DeleteMapping("/api/v1/auth/security/mfa/credentials/{credentialId}")
+    public ResponseEntity<Map<String, Object>> removeOwnMfaCredential(
+            @PathVariable("credentialId") String credentialId,
+            Authentication authentication
+    ) {
+        if (!StringUtils.hasText(credentialId) || credentialId.length() > 128) {
+            throw new IllegalArgumentException("Invalid credentialId");
+        }
+        SessionContextService.SessionContextResponse session = sessionContextService.resolveSession(authentication);
+        String realmSlug = extractRealmSlug(session.issuer());
+        if (!StringUtils.hasText(realmSlug)) {
+            throw new ForbiddenException("Unable to determine user realm");
+        }
+        String mfaPolicy = resolveTenantMfaPolicy(session.tenantId(), realmSlug);
+        boolean mfaRequiredForRole = isMfaRequiredForPersona(mfaPolicy, session.persona());
+
+        List<KeycloakAdminGateway.KeycloakUserCredential> creds =
+                keycloakAdminGateway.listUserCredentials(realmSlug, session.subject());
+        KeycloakAdminGateway.KeycloakUserCredential target = creds.stream()
+                .filter(c -> credentialId.equals(c.id()))
+                .findFirst()
+                .orElseThrow(() -> new NotFoundException("Credential not found: " + credentialId));
+
+        boolean targetIsTotp = isTotpCredential(target);
+        boolean targetIsPasskey = isPasskeyCredential(target);
+        if (!targetIsTotp && !targetIsPasskey) {
+            throw new ForbiddenException("Only OTP or Passkey MFA credentials can be removed from this endpoint");
+        }
+
+        long remainingMfaFactors = creds.stream()
+                .filter(c -> !credentialId.equals(c.id()))
+                .filter(c -> isTotpCredential(c) || isPasskeyCredential(c))
+                .count();
+        if (mfaRequiredForRole && remainingMfaFactors == 0) {
+            throw new ConflictException(
+                    "MFA_REQUIRED_BY_POLICY: Chính sách bảo mật hiện tại yêu cầu tối thiểu 1 phương thức xác thực 2 bước. Hãy thêm phương thức khác trước khi gỡ phương thức cuối cùng."
+            );
+        }
+
+        keycloakAdminGateway.deleteUserCredential(realmSlug, session.subject(), credentialId);
+        if (targetIsTotp && !mfaRequiredForRole) {
+            keycloakAdminGateway.removeUserRequiredAction(realmSlug, session.subject(), "CONFIGURE_TOTP");
+        }
+
+        auditService.record(new AuditRecordCmd(
+                CorrelationIdFilter.currentCorrelationId(),
+                null,
+                session.issuer(),
+                session.subject(),
+                session.tenantId(),
+                "SELF_MFA_CREDENTIAL_REMOVED",
+                "USER",
+                credentialId,
+                "REMOVED",
+                toJson(Map.of(
+                        "realm", realmSlug,
+                        "credentialType", target.type() != null ? target.type() : "",
+                        "remainingMfaFactors", remainingMfaFactors
+                ))
+        ));
+        return ResponseEntity.ok(Map.of("removed", true, "credentialId", credentialId));
+    }
+
     @GetMapping("/api/v1/auth/security/push/config")
     public PushConfigResponse pushConfig(Authentication authentication) {
         SessionContextService.SessionContextResponse session = sessionContextService.resolveSession(authentication);
@@ -512,12 +619,22 @@ public class PublicTrustAndSecurityController {
                 .orElse("RISK_BASED");
     }
 
+    private static boolean isTotpCredential(KeycloakAdminGateway.KeycloakUserCredential c) {
+        return c != null && c.type() != null
+                && ("otp".equalsIgnoreCase(c.type()) || "totp".equalsIgnoreCase(c.type()));
+    }
+
+    private static boolean isPasskeyCredential(KeycloakAdminGateway.KeycloakUserCredential c) {
+        return c != null && c.type() != null
+                && c.type().toLowerCase(Locale.ROOT).contains("webauthn");
+    }
+
     private static boolean isMfaRequiredForPersona(String mfaPolicy, String persona) {
+        if ("DISABLED".equalsIgnoreCase(mfaPolicy) || "OPTIONAL".equalsIgnoreCase(mfaPolicy)) {
+            return false;
+        }
         if ("REQUIRED_ALL".equalsIgnoreCase(mfaPolicy)) {
             return true;
-        }
-        if ("OPTIONAL".equalsIgnoreCase(mfaPolicy)) {
-            return false;
         }
         return persona != null && HIGH_PRIVILEGE_PERSONAS.contains(persona.toUpperCase(Locale.ROOT));
     }

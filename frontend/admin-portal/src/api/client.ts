@@ -273,7 +273,7 @@ class AdminApiClient {
     });
   }
 
-  updateTenantMfaPolicy(id: string, mfaPolicy: "RISK_BASED" | "REQUIRED_ALL" | "OPTIONAL"): Promise<TenantResponse> {
+  updateTenantMfaPolicy(id: string, mfaPolicy: "DISABLED" | "RISK_BASED" | "REQUIRED_ALL" | "OPTIONAL"): Promise<TenantResponse> {
     return this.request<TenantResponse>(`/api/v1/admin/tenants/${encodeURIComponent(id)}/mfa-policy`, {
       method: "PUT",
       body: JSON.stringify({ mfaPolicy })
@@ -317,6 +317,20 @@ class AdminApiClient {
         method: "POST",
         body: JSON.stringify({ method })
       }
+    );
+  }
+
+  disableOwnTotp(): Promise<{ disabled: boolean; removedCount: number }> {
+    return this.request<{ disabled: boolean; removedCount: number }>(
+      "/api/v1/auth/security/mfa/disable-totp",
+      { method: "POST" }
+    );
+  }
+
+  removeOwnMfaCredential(credentialId: string): Promise<{ removed: boolean; credentialId: string }> {
+    return this.request<{ removed: boolean; credentialId: string }>(
+      `/api/v1/auth/security/mfa/credentials/${encodeURIComponent(credentialId)}`,
+      { method: "DELETE" }
     );
   }
 

@@ -294,4 +294,51 @@ class TrustAndSecurityCenterTest {
                 .andExpect(jsonPath("$.attempted").value(0))
                 .andExpect(jsonPath("$.error").value("NO_SUBSCRIPTIONS"));
     }
+
+    @Test
+    void tenantMfaCanBeDisabledAndUsersCanToggleOwnTwoStepVerificationSafely() throws Exception {
+        // 1. Toggle tenant MFA policy to DISABLED -> passes empty protectedAdminSubjects so no forced OTP
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .put("/api/v1/admin/tenants/{id}/mfa-policy", activeTenant.getId())
+                        .with(TestAuthSupport.adminJwt(PLATFORM_ISS, GLOBAL_SUB, "global-wavea@qtsgroup.vn"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"mfaPolicy\":\"DISABLED\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.mfaPolicy").value("DISABLED"));
+        verify(keycloakAdminGateway).syncRealmMfaPolicy("wavea-corp", "DISABLED", java.util.Set.of());
+
+        long nowMs = Instant.now().toEpochMilli();
+        // 2. When MFA is required (platform Superadmin) and user ONLY has OTP -> cannot turn off last factor (409)
+        when(keycloakAdminGateway.listUserCredentials("platform", GLOBAL_SUB)).thenReturn(List.of(
+                new KeycloakAdminGateway.KeycloakUserCredential("cred-pwd", "password", "Password", nowMs),
+                new KeycloakAdminGateway.KeycloakUserCredential("cred-otp-1", "otp", "Google Authenticator", nowMs)
+        ));
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .post("/api/v1/auth/security/mfa/disable-totp")
+                        .with(TestAuthSupport.portalSession(PLATFORM_ISS, GLOBAL_SUB, "global-wavea@qtsgroup.vn"))
+                        .with(TestAuthSupport.cookieCsrf()))
+                .andExpect(status().isConflict());
+
+        // Never allow deleting password credential via MFA endpoint (403)
+        mockMvc.perform(delete("/api/v1/auth/security/mfa/credentials/cred-pwd")
+                        .with(TestAuthSupport.portalSession(PLATFORM_ISS, GLOBAL_SUB, "global-wavea@qtsgroup.vn"))
+                        .with(TestAuthSupport.cookieCsrf()))
+                .andExpect(status().isForbidden());
+
+        // 3. When user ALSO has a Passkey backup -> turning off OTP succeeds and clears CONFIGURE_TOTP!
+        when(keycloakAdminGateway.listUserCredentials("platform", GLOBAL_SUB)).thenReturn(List.of(
+                new KeycloakAdminGateway.KeycloakUserCredential("cred-otp-1", "otp", "Google Authenticator", nowMs),
+                new KeycloakAdminGateway.KeycloakUserCredential("cred-pk-1", "webauthn-passwordless", "Windows Hello", nowMs)
+        ));
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .post("/api/v1/auth/security/mfa/disable-totp")
+                        .with(TestAuthSupport.portalSession(PLATFORM_ISS, GLOBAL_SUB, "global-wavea@qtsgroup.vn"))
+                        .with(TestAuthSupport.cookieCsrf()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.disabled").value(true))
+                .andExpect(jsonPath("$.removedCount").value(1));
+
+        verify(keycloakAdminGateway).deleteUserCredential("platform", GLOBAL_SUB, "cred-otp-1");
+        verify(keycloakAdminGateway).removeUserRequiredAction("platform", GLOBAL_SUB, "CONFIGURE_TOTP");
+    }
 }

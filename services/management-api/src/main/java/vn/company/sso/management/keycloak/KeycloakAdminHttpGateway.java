@@ -407,6 +407,63 @@ public class KeycloakAdminHttpGateway implements KeycloakAdminGateway {
     }
 
     @Override
+    public void deleteUserCredential(String realmSlug, String userId, String credentialId) {
+        if (!StringUtils.hasText(realmSlug) || !StringUtils.hasText(userId) || !StringUtils.hasText(credentialId)) {
+            return;
+        }
+        executeVoidWithClassification("deleteUserCredential(" + realmSlug + "," + userId + ")", () -> {
+            try {
+                restClient.delete()
+                        .uri("/admin/realms/{realm}/users/{userId}/credentials/{credentialId}", realmSlug, userId, credentialId)
+                        .header(HttpHeaders.AUTHORIZATION, bearerToken())
+                        .retrieve()
+                        .toBodilessEntity();
+            } catch (HttpClientErrorException.NotFound ignored) {
+                // Already removed
+            }
+        });
+    }
+
+    @Override
+    public void removeUserRequiredAction(String realmSlug, String userId, String action) {
+        if (!StringUtils.hasText(realmSlug) || !StringUtils.hasText(userId) || !StringUtils.hasText(action)) {
+            return;
+        }
+        executeVoidWithClassification("removeUserRequiredAction(" + realmSlug + "," + userId + "," + action + ")", () -> {
+            try {
+                JsonNode user = restClient.get()
+                        .uri("/admin/realms/{realm}/users/{userId}", realmSlug, userId)
+                        .header(HttpHeaders.AUTHORIZATION, bearerToken())
+                        .retrieve()
+                        .body(JsonNode.class);
+                if (user == null) {
+                    return;
+                }
+                java.util.ArrayList<String> actions = new java.util.ArrayList<>();
+                JsonNode reqActions = user.path("requiredActions");
+                if (reqActions != null && reqActions.isArray()) {
+                    for (JsonNode item : reqActions) {
+                        if (StringUtils.hasText(item.asText())) {
+                            actions.add(item.asText());
+                        }
+                    }
+                }
+                if (actions.remove(action)) {
+                    restClient.put()
+                            .uri("/admin/realms/{realm}/users/{userId}", realmSlug, userId)
+                            .header(HttpHeaders.AUTHORIZATION, bearerToken())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .body(Map.of("requiredActions", actions))
+                            .retrieve()
+                            .toBodilessEntity();
+                }
+            } catch (HttpClientErrorException.NotFound ignored) {
+                // User not found
+            }
+        });
+    }
+
+    @Override
     public void syncRealmMfaPolicy(String realmSlug, String mfaPolicy) {
         syncRealmMfaPolicy(realmSlug, mfaPolicy, java.util.Set.of());
     }
@@ -417,6 +474,7 @@ public class KeycloakAdminHttpGateway implements KeycloakAdminGateway {
             return;
         }
         java.util.Set<String> adminSubs = protectedAdminSubjects != null ? protectedAdminSubjects : java.util.Set.of();
+        boolean disableAll = "DISABLED".equalsIgnoreCase(mfaPolicy);
         boolean requireAll = "REQUIRED_ALL".equalsIgnoreCase(mfaPolicy);
         executeVoidWithClassification("syncRealmMfaPolicy(" + realmSlug + "," + mfaPolicy + ")", () -> {
             // 1. Update realm-level CONFIGURE_TOTP defaultAction so new users inherit the MFA policy
@@ -444,8 +502,9 @@ public class KeycloakAdminHttpGateway implements KeycloakAdminGateway {
             }
 
             // 2. Sync existing enabled users in this realm:
+            //    - DISABLED clears CONFIGURE_TOTP requiredAction for all users (no forced 2-step verification).
             //    - REQUIRED_ALL forces enrollment for every unenrolled user.
-            //    - Protected active admins ALWAYS retain minimum MFA enrollment even under OPTIONAL / RISK_BASED.
+            //    - Protected active admins retain minimum MFA enrollment under OPTIONAL / RISK_BASED.
             JsonNode users = restClient.get()
                     .uri(uriBuilder -> uriBuilder
                             .path("/admin/realms/{realm}/users")
@@ -463,7 +522,7 @@ public class KeycloakAdminHttpGateway implements KeycloakAdminGateway {
                 if (!StringUtils.hasText(uid) || !enabled) {
                     continue;
                 }
-                boolean mustRequireMfa = requireAll || adminSubs.contains(uid);
+                boolean mustRequireMfa = !disableAll && (requireAll || adminSubs.contains(uid));
                 java.util.ArrayList<String> actions = new java.util.ArrayList<>();
                 JsonNode reqActions = user.path("requiredActions");
                 if (reqActions != null && reqActions.isArray()) {

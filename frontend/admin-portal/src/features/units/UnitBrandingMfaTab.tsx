@@ -1,4 +1,4 @@
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { apiClient } from "../../api/client";
 import type {
   MfaPolicy,
@@ -38,7 +38,28 @@ export function UnitBrandingMfaTab({
   const [savingBrand, setSavingBrand] = useState(false);
 
   const [mfaPolicy, setMfaPolicy] = useState<MfaPolicy>(initialMfa);
+  const [lastActiveMfaPolicy, setLastActiveMfaPolicy] = useState<Exclude<MfaPolicy, "DISABLED">>(
+    initialMfa === "DISABLED" ? "RISK_BASED" : initialMfa
+  );
   const [savingMfa, setSavingMfa] = useState(false);
+
+  useEffect(() => {
+    setMfaPolicy(initialMfa);
+    if (initialMfa !== "DISABLED") {
+      setLastActiveMfaPolicy(initialMfa);
+    }
+  }, [initialMfa]);
+
+  const mfaEnabled = mfaPolicy !== "DISABLED";
+
+  function handleToggleMfaEnabled() {
+    if (mfaEnabled) {
+      setLastActiveMfaPolicy(mfaPolicy);
+      setMfaPolicy("DISABLED");
+    } else {
+      setMfaPolicy(lastActiveMfaPolicy);
+    }
+  }
 
   const contrast = hexContrastOnWhite(primaryColor);
   const contrastPass = contrast !== null && contrast >= 4.5;
@@ -179,69 +200,115 @@ export function UnitBrandingMfaTab({
         </form>
       </section>
 
-      {/* Independent Form 2: MFA Security Policy (no raw "LoA 2", clear impact description per A17) */}
+      {/* Independent Form 2: MFA / Two-Step Verification ON/OFF Policy */}
       <section className="wm-card p-5 space-y-4">
-        <div>
-          <h2 className="m-0 text-sm font-semibold text-[var(--text-primary)]">
-            {isVi ? "Xác thực 2 lớp (MFA)" : "Two-Factor Policy"}
-          </h2>
-          <p className="mt-1 mb-0 text-xs text-[var(--text-secondary)]">
-            {isVi ? "Cần xác nhận lại bảo mật khi thay đổi." : "Requires recent verification to change."}
-          </p>
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2">
+              <h2 className="m-0 text-sm font-semibold text-[var(--text-primary)]">
+                {isVi ? "Xác thực 2 bước (MFA)" : "Two-Step Verification (MFA)"}
+              </h2>
+              <StatusBadge
+                tone={mfaEnabled ? "green" : "neutral"}
+                dot={mfaEnabled}
+                label={
+                  mfaEnabled
+                    ? isVi
+                      ? "Đang bật"
+                      : "Enabled"
+                    : isVi
+                      ? "Đang tắt"
+                      : "Disabled"
+                }
+              />
+            </div>
+            <p className="mt-1 mb-0 text-xs text-[var(--text-secondary)]">
+              {isVi
+                ? "Bật hoặc tắt yêu cầu xác thực 2 bước cho toàn đơn vị."
+                : "Turn two-step verification on or off for this unit."}
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={mfaEnabled}
+            aria-label={isVi ? "Bật hoặc tắt xác thực 2 bước cho đơn vị" : "Toggle unit MFA"}
+            data-testid="unit-mfa-master-toggle"
+            disabled={savingMfa}
+            onClick={handleToggleMfaEnabled}
+            className="apple-switch mt-0.5"
+          >
+            <span className="apple-switch-thumb" aria-hidden="true" />
+          </button>
         </div>
 
         <form onSubmit={(e) => void handleSaveMfa(e)} className="space-y-3">
-          {(
-            [
-              {
-                value: "RISK_BASED" as MfaPolicy,
-                title: isVi ? "Theo rủi ro (Khuyến nghị)" : "Risk-based (Recommended)",
-                desc: isVi
-                  ? "Bắt buộc với quản trị; nhân viên dùng khi đăng nhập thiết bị lạ."
-                  : "Mandatory for admins; prompted for staff on new devices."
-              },
-              {
-                value: "REQUIRED_ALL" as MfaPolicy,
-                title: isVi ? "Bắt buộc toàn bộ nhân sự" : "Mandatory for everyone",
-                desc: isVi
-                  ? "Mọi tài khoản phải bật Passkey hoặc OTP."
-                  : "Everyone must enroll Passkey or OTP."
-              },
-              {
-                value: "OPTIONAL" as MfaPolicy,
-                title: isVi ? "Tùy chọn cho nhân viên" : "Optional for employees",
-                desc: isVi
-                  ? "Nhân viên tự chọn; quản trị vẫn bắt buộc."
-                  : "Optional for staff; admins remain protected."
-              }
-            ] as const
-          ).map((opt) => (
-            <label
-              key={opt.value}
-              className={`flex items-start gap-2.5 rounded-xl border p-3 text-xs cursor-pointer transition-colors ${
-                mfaPolicy === opt.value
-                  ? "border-[var(--accent-primary)] bg-[var(--accent-soft-bg)]"
-                  : "border-[var(--border-subtle)] hover:bg-[var(--surface-hover)]"
-              }`}
+          {!mfaEnabled ? (
+            <div
+              data-testid="unit-mfa-disabled-banner"
+              className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-3.5 text-xs text-[var(--text-secondary)] leading-relaxed"
             >
-              <input
-                type="radio"
-                name="unit-mfa-policy"
-                checked={mfaPolicy === opt.value}
-                onChange={() => setMfaPolicy(opt.value)}
-                className="mt-0.5"
-              />
-              <span>
-                <strong className="block text-[var(--text-primary)]">{opt.title}</strong>
-                <span className="mt-0.5 block text-[var(--text-secondary)]">{opt.desc}</span>
-              </span>
-            </label>
-          ))}
+              {isVi
+                ? "Xác thực 2 bước đang tắt. Nhân sự đăng nhập bằng mật khẩu bình thường; những người muốn bảo mật hơn vẫn có thể tự bật OTP/Passkey trong mục Bảo mật tài khoản."
+                : "Two-step verification is turned off. Staff sign in with password only; individuals may still enable OTP or Passkey optionally."}
+            </div>
+          ) : (
+            (
+              [
+                {
+                  value: "RISK_BASED" as Exclude<MfaPolicy, "DISABLED">,
+                  title: isVi ? "Theo rủi ro (Khuyến nghị)" : "Risk-based (Recommended)",
+                  desc: isVi
+                    ? "Bắt buộc với quản trị; nhân viên dùng khi đăng nhập thiết bị lạ."
+                    : "Mandatory for admins; prompted for staff on new devices."
+                },
+                {
+                  value: "REQUIRED_ALL" as Exclude<MfaPolicy, "DISABLED">,
+                  title: isVi ? "Bắt buộc toàn bộ nhân sự" : "Mandatory for everyone",
+                  desc: isVi
+                    ? "Mọi tài khoản phải bật Passkey hoặc ứng dụng OTP."
+                    : "Everyone must enroll Passkey or OTP."
+                },
+                {
+                  value: "OPTIONAL" as Exclude<MfaPolicy, "DISABLED">,
+                  title: isVi ? "Tùy chọn cho nhân viên" : "Optional for employees",
+                  desc: isVi
+                    ? "Nhân viên tự chọn; quản trị đơn vị vẫn được bảo vệ 2 bước."
+                    : "Optional for staff; unit admins remain protected."
+                }
+              ] as const
+            ).map((opt) => (
+              <label
+                key={opt.value}
+                className={`flex items-start gap-2.5 rounded-xl border p-3 text-xs cursor-pointer transition-colors ${
+                  mfaPolicy === opt.value
+                    ? "border-[var(--accent-primary)] bg-[var(--accent-soft-bg)]"
+                    : "border-[var(--border-subtle)] hover:bg-[var(--surface-hover)]"
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="unit-mfa-policy"
+                  checked={mfaPolicy === opt.value}
+                  onChange={() => {
+                    setMfaPolicy(opt.value);
+                    setLastActiveMfaPolicy(opt.value);
+                  }}
+                  className="mt-0.5"
+                />
+                <span>
+                  <strong className="block text-[var(--text-primary)]">{opt.title}</strong>
+                  <span className="mt-0.5 block text-[var(--text-secondary)]">{opt.desc}</span>
+                </span>
+              </label>
+            ))
+          )}
 
           <div className="flex justify-end pt-2">
             <button
               type="submit"
               disabled={savingMfa}
+              data-testid="save-unit-mfa-btn"
               className="wm-btn-primary h-9 px-4 text-xs"
             >
               {savingMfa

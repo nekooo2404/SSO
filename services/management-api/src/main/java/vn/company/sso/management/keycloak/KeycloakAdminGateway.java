@@ -32,6 +32,12 @@ public interface KeycloakAdminGateway {
         return List.of();
     }
 
+    default void deleteUserCredential(String realmSlug, String userId, String credentialId) {
+    }
+
+    default void removeUserRequiredAction(String realmSlug, String userId, String action) {
+    }
+
     default void deleteSession(String realmSlug, String sessionId) {
     }
 

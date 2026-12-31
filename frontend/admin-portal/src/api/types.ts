@@ -99,7 +99,7 @@ export interface AdminMeResponse {
   accountConsoleUrl?: string | null;
 }
 
-export type MfaPolicy = "RISK_BASED" | "REQUIRED_ALL" | "OPTIONAL";
+export type MfaPolicy = "DISABLED" | "RISK_BASED" | "REQUIRED_ALL" | "OPTIONAL";
 
 export interface DashboardSummaryResponse {
   totalTenants: number;

@@ -1320,6 +1320,49 @@ input[type="checkbox"] {
   cursor: not-allowed;
 }
 
+/* Apple HIG Toggle Switch (used for MFA / Two-Step Verification ON/OFF controls) */
+.apple-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 2.75rem;
+  height: 1.5rem;
+  flex-shrink: 0;
+  padding: 2px;
+  border: 1px solid var(--border-strong);
+  border-radius: 9999px;
+  background-color: var(--surface-inset);
+  cursor: pointer;
+  transition:
+    background-color 180ms var(--ease-standard),
+    border-color 180ms var(--ease-standard);
+}
+
+.apple-switch[aria-checked="true"] {
+  background-color: var(--accent-primary);
+  border-color: var(--accent-primary);
+}
+
+.apple-switch:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.apple-switch-thumb {
+  display: block;
+  width: 1.125rem;
+  height: 1.125rem;
+  border-radius: 9999px;
+  background-color: #ffffff;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.25);
+  transform: translateX(0);
+  transition: transform 180ms var(--ease-spring);
+}
+
+.apple-switch[aria-checked="true"] .apple-switch-thumb {
+  transform: translateX(1.25rem);
+}
+
 .wm-btn-danger {
   display: inline-flex;
   align-items: center;
