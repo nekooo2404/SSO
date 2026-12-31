@@ -27,6 +27,7 @@ import vn.company.sso.management.security.AdminBindingRepository;
 import vn.company.sso.management.security.AdminPrincipal;
 import vn.company.sso.management.security.AdminPrincipalResolver;
 import vn.company.sso.management.security.AdminRole;
+import vn.company.sso.management.security.CompanyOwnerIdentityMatcher;
 import vn.company.sso.management.security.CorrelationIdFilter;
 import vn.company.sso.management.security.GlobalAdminIdentityMatcher;
 import vn.company.sso.management.security.StepUpMfaGuard;
@@ -102,10 +103,7 @@ public class UserAdminService {
             List<IdentityRecordEntity> rows = requestedTenantId != null
                     ? identityRecordRepository.findByTenantIdOrderByCreatedAtDesc(requestedTenantId)
                     : identityRecordRepository.findAllByOrderByCreatedAtDesc();
-            if (viewer.role() == AdminRole.GLOBAL_ADMIN) {
-                return rows;
-            }
-            return filterOutGlobalAdmins(rows);
+            return filterCompanyOwnersOnly(rows, requestedTenantId);
         }
         if (requestedTenantId != null) {
             adminPrincipalResolver.assertCanAccessTenant(viewer, requestedTenantId, "USER_LIST", null);
@@ -125,6 +123,15 @@ public class UserAdminService {
         requireAdminMutatorRole(actor, cmd.tenantId(), "USER_CREATE_LOCAL", null);
         UUID targetTenantId = resolveTargetTenantId(actor, cmd.tenantId());
         adminPrincipalResolver.assertCanAccessTenant(actor, targetTenantId, "USER_CREATE_LOCAL", null);
+
+        if (actor.isGlobal()) {
+            recordAudit(CorrelationIdFilter.currentCorrelationId(), null, actor, targetTenantId,
+                    "USER_CREATE_LOCAL", null, "DENIED",
+                    Map.of("reason", "tenant_employee_private", "actorRole", actor.role().name()));
+            throw new ForbiddenException(
+                    "TENANT_EMPLOYEE_PRIVATE: Platform administrators can only provision Company Owners; internal company employees are managed exclusively by each Company Owner"
+            );
+        }
 
         if (hrmProperties.isAuthoritativeOnly()) {
             recordAudit(CorrelationIdFilter.currentCorrelationId(), null, actor, targetTenantId,
@@ -577,6 +584,23 @@ public class UserAdminService {
         }
     }
 
+    private List<IdentityRecordEntity> filterCompanyOwnersOnly(
+            List<IdentityRecordEntity> rows,
+            UUID scopedTenantId
+    ) {
+        if (rows == null || rows.isEmpty()) {
+            return List.of();
+        }
+        List<AdminBindingEntity> activeTenantAdmins = scopedTenantId != null
+                ? adminBindingRepository.findByTenantIdAndActiveTrue(scopedTenantId)
+                : adminBindingRepository.findByRoleAndActiveTrue(AdminRole.TENANT_ADMIN);
+        List<AdminBindingEntity> activeGlobalAdmins = loadActiveGlobalAdmins();
+        return rows.stream()
+                .filter(identity -> CompanyOwnerIdentityMatcher.isCompanyOwnerIdentity(
+                        identity, activeTenantAdmins, activeGlobalAdmins))
+                .toList();
+    }
+
     private List<IdentityRecordEntity> filterOutGlobalAdmins(List<IdentityRecordEntity> rows) {
         if (rows == null || rows.isEmpty()) {
             return List.of();
@@ -593,10 +617,24 @@ public class UserAdminService {
             String action,
             String operationId
     ) {
-        if (actor.role() == AdminRole.GLOBAL_ADMIN) {
+        List<AdminBindingEntity> activeGlobalAdmins = loadActiveGlobalAdmins();
+        if (actor.isGlobal()) {
+            List<AdminBindingEntity> tenantBindings =
+                    adminBindingRepository.findByTenantIdAndActiveTrue(target.getTenantId());
+            if (!CompanyOwnerIdentityMatcher.isCompanyOwnerIdentity(target, tenantBindings, activeGlobalAdmins)) {
+                recordAudit(CorrelationIdFilter.currentCorrelationId(), operationId, actor, target.getTenantId(),
+                        action, target.getId().toString(), "DENIED",
+                        Map.of(
+                                "reason", "tenant_employee_private",
+                                "actorRole", actor.role().name(),
+                                "employeeCode", target.getEmployeeCode()
+                        ));
+                throw new ForbiddenException(
+                        "TENANT_EMPLOYEE_PRIVATE: Platform administrators can only manage Company Owner accounts; internal company employees are private to their Company Owner"
+                );
+            }
             return;
         }
-        List<AdminBindingEntity> activeGlobalAdmins = loadActiveGlobalAdmins();
         if (GlobalAdminIdentityMatcher.isGlobalAdminIdentity(target, activeGlobalAdmins)) {
             recordAudit(CorrelationIdFilter.currentCorrelationId(), operationId, actor, target.getTenantId(),
                     action, target.getId().toString(), "DENIED",

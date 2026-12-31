@@ -27,16 +27,23 @@ export function UnitOverviewTab({
 }: UnitOverviewTabProps) {
   const isVi = locale === "vi";
   const employees = Array.isArray(overview.employees) ? overview.employees : [];
-  const activeCount = employees.filter((e) => e.status === "ACTIVE").length;
+  const activeFromEmployees = employees.filter((e) => e.status === "ACTIVE").length;
+  const activeCount = overview.commercial?.activeSeats ?? activeFromEmployees;
   const totalProfiles = employees.length;
   const seatLimit = overview.commercial?.seatLimit;
-  const seatSummary = isVi
-    ? `${activeCount} đang hoạt động / ${totalProfiles} hồ sơ · ${
-        seatLimit ? `Giới hạn ${seatLimit}` : "Không giới hạn"
-      }`
-    : `${activeCount} active / ${totalProfiles} profiles · ${
-        seatLimit ? `Limit ${seatLimit}` : "Unlimited"
-      }`;
+  const seatSummary = isGlobalAdmin
+    ? isVi
+      ? `${activeCount} nhân sự đang hoạt động · ${
+          seatLimit ? `Giới hạn ${seatLimit}` : "Không giới hạn"
+        }`
+      : `${activeCount} active seats · ${seatLimit ? `Limit ${seatLimit}` : "Unlimited"}`
+    : isVi
+      ? `${activeFromEmployees} đang hoạt động / ${totalProfiles} hồ sơ · ${
+          seatLimit ? `Giới hạn ${seatLimit}` : "Không giới hạn"
+        }`
+      : `${activeFromEmployees} active / ${totalProfiles} profiles · ${
+          seatLimit ? `Limit ${seatLimit}` : "Unlimited"
+        }`;
 
   const hasExistingOwner = overview.companyOwner !== null;
   const [ownerModalOpen, setOwnerModalOpen] = useState(false);

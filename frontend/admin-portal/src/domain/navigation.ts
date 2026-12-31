@@ -106,7 +106,7 @@ export function buildNavigationGroups(
           },
           {
             key: "users",
-            label: isVi ? "Nhân sự" : "People",
+            label: isVi ? "Chủ doanh nghiệp" : "Company Owners",
             hash: "#/users",
             priorityMobile: true
           },

@@ -195,16 +195,81 @@ class GlobalAdminVisibilityAndProtectionTest {
                 .doesNotContain(superIdentity.getId());
         assertThat(ownerOverview.commercial().activeSeats()).isEqualTo(2);
 
-        // 2. Visibility: Superadmin STILL sees all records including Super Admin, and Silo Snapshot still grants DIRECTOR
+        // 2. Visibility: Platform Superadmin sees ONLY Company Owners (NEVER internal employees or superadmin shadow),
+        //    while aggregate commercial.activeSeats stays accurate and System/Silo snapshots still include all employees.
         List<IdentityRecordEntity> globalUsers = userAdminService.listUsers(superadmin, tenant.getId());
         assertThat(globalUsers)
                 .extracting(IdentityRecordEntity::getId)
-                .contains(superIdentity.getId(), ownerIdentity.getId(), normalEmp.getId());
+                .containsExactly(ownerIdentity.getId())
+                .doesNotContain(normalEmp.getId(), superIdentity.getId());
+
+        List<IdentityRecordEntity> globalAllUsers = userAdminService.listUsers(superadmin, null);
+        assertThat(globalAllUsers)
+                .extracting(IdentityRecordEntity::getId)
+                .contains(ownerIdentity.getId())
+                .doesNotContain(normalEmp.getId(), superIdentity.getId());
 
         TenantGovernanceOverview globalOverview = entitlementService.getTenantOverview(superadmin, tenant.getId());
         assertThat(globalOverview.employees())
                 .extracting(e -> e.identityId())
+                .containsExactly(ownerIdentity.getId())
+                .doesNotContain(normalEmp.getId(), superIdentity.getId());
+        assertThat(globalOverview.commercial().activeSeats()).isEqualTo(2);
+
+        TenantGovernanceOverview systemOverview = entitlementService.getTenantOverviewForSystem(tenant.getId());
+        assertThat(systemOverview.employees())
+                .extracting(e -> e.identityId())
                 .contains(superIdentity.getId(), ownerIdentity.getId(), normalEmp.getId());
+
+        // 2b. Hard 403 TENANT_EMPLOYEE_PRIVATE when Global Admin attempts to create or mutate internal company employees
+        assertThatThrownBy(() -> userAdminService.createLocalUser(
+                superadmin,
+                new UserAdminService.CreateLocalUserCmd(tenant.getId(), "NV-999", "intrude@" + slug + ".vn", "In", "Trude")
+        )).isInstanceOf(ForbiddenException.class).hasMessageContaining("TENANT_EMPLOYEE_PRIVATE");
+
+        assertThatThrownBy(() -> userAdminService.updateUser(
+                superadmin,
+                normalEmp.getId(),
+                new UserAdminService.UpdateUserCmd(null, null, null, true, normalEmp.getVersion())
+        )).isInstanceOf(ForbiddenException.class).hasMessageContaining("TENANT_EMPLOYEE_PRIVATE");
+
+        assertThatThrownBy(() -> userAdminService.revokeSessions(superadmin, normalEmp.getId()))
+                .isInstanceOf(ForbiddenException.class).hasMessageContaining("TENANT_EMPLOYEE_PRIVATE");
+
+        assertThatThrownBy(() -> userAdminService.resetMfa(superadmin, normalEmp.getId()))
+                .isInstanceOf(ForbiddenException.class).hasMessageContaining("TENANT_EMPLOYEE_PRIVATE");
+
+        assertThatThrownBy(() -> userAdminService.requestDelete(superadmin, normalEmp.getId(), "op-ga-del-emp"))
+                .isInstanceOf(ForbiddenException.class).hasMessageContaining("TENANT_EMPLOYEE_PRIVATE");
+
+        assertThatThrownBy(() -> entitlementService.createCoreHrmEmployee(
+                superadmin,
+                tenant.getId(),
+                new vn.company.sso.management.entitlement.EntitlementDtos.CreateCoreHrmEmployeeRequest(
+                        "NV-998", "intrude2@" + slug + ".vn", "In", "Trude", null, null
+                )
+        )).isInstanceOf(ForbiddenException.class).hasMessageContaining("TENANT_EMPLOYEE_PRIVATE");
+
+        assertThatThrownBy(() -> entitlementService.setEmployeeTemporaryPassword(
+                superadmin,
+                tenant.getId(),
+                normalEmp.getId(),
+                new SetTemporaryPasswordRequest("TempPass@2026!")
+        )).isInstanceOf(ForbiddenException.class).hasMessageContaining("TENANT_EMPLOYEE_PRIVATE");
+
+        assertThatThrownBy(() -> entitlementService.updateCoreHrmEmployee(
+                superadmin,
+                tenant.getId(),
+                normalEmp.getId(),
+                new UpdateCoreHrmEmployeeRequest("edited@" + slug + ".vn", "Ed", "Ited")
+        )).isInstanceOf(ForbiddenException.class).hasMessageContaining("TENANT_EMPLOYEE_PRIVATE");
+
+        assertThatThrownBy(() -> entitlementService.upsertUserAppGrant(
+                superadmin,
+                tenant.getId(),
+                normalEmp.getId(),
+                new UpsertUserGrantRequest("qsystem", "EMPLOYEE", true, List.of("qhrm"), List.of("qhrm.directory"))
+        )).isInstanceOf(ForbiddenException.class).hasMessageContaining("TENANT_EMPLOYEE_PRIVATE");
 
         SiloEntitlementSnapshotResponse siloSnapshot =
                 entitlementService.getSiloEntitlementSnapshot(slug, "qsystem");
@@ -213,7 +278,8 @@ class GlobalAdminVisibilityAndProtectionTest {
                     assertThat(u.email()).isEqualTo("superadmin@qtsgroup.vn");
                     assertThat(u.appAdmin()).isTrue();
                     assertThat(u.appRole()).isEqualTo("DIRECTOR");
-                });
+                })
+                .anySatisfy(u -> assertThat(u.email()).isEqualTo(normalEmp.getEmail()));
 
         // 3. Hard 403 Forbidden on ALL Company Owner mutations against the GLOBAL_ADMIN identity
         assertThatThrownBy(() -> userAdminService.updateUser(

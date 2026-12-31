@@ -262,7 +262,7 @@ describe("Wave 2 Units — UnitsListPage & 4-tab UnitDetailPage", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText(/2 đang hoạt động \/ 3 hồ sơ/i)).toBeInTheDocument();
+      expect(screen.getByText(/2 nhân sự đang hoạt động/i)).toBeInTheDocument();
     });
     // Existing owner -> explicit replace/update wording
     expect(screen.getByRole("button", { name: /Thay đổi \/ Cập nhật chủ doanh nghiệp/i })).toBeInTheDocument();

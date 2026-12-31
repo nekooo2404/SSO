@@ -206,10 +206,7 @@ public class SessionContextService {
             String subject,
             boolean isAdminBinding
     ) {
-        TenantGovernanceOverview overview = entitlementService.getTenantOverview(
-                new AdminPrincipal(issuer, subject, "", AdminRole.GLOBAL_ADMIN, null, Instant.now()),
-                tenant.getId()
-        );
+        TenantGovernanceOverview overview = entitlementService.getTenantOverviewForSystem(tenant.getId());
         EmployeeGovernanceView matchedEmp = overview.employees().stream()
                 .filter(e -> Objects.equals(e.issuer(), issuer) && Objects.equals(e.subject(), subject))
                 .findFirst()

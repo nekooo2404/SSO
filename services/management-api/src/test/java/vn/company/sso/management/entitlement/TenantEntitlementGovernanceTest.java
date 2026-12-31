@@ -271,7 +271,8 @@ class TenantEntitlementGovernanceTest {
                 .andExpect(jsonPath("$.entitlements[?(@.productCode=='qpos')].appAdmins[0].identityId").value(emp2Id))
                 .andExpect(jsonPath("$.entitlements[?(@.productCode=='qpos')].appAdmins[0].autoInherited").value(false));
 
-        // 8. Global Admin turns off qtask on qsystem -> NV-002's effective features drop qtask.tasks immediately
+        // 8. Global Admin turns off qtask on qsystem -> Global Admin overview only shows Company Owner (never NV-002),
+        //    while Company Owner's overview confirms NV-002's effective features dropped qtask.tasks immediately
         String shrinkQsystem = objectMapper.writeValueAsString(Map.of(
                 "productCode", "qsystem",
                 "enabled", true,
@@ -282,6 +283,12 @@ class TenantEntitlementGovernanceTest {
                         .with(vn.company.sso.management.security.TestAuthSupport.adminJwt(PLATFORM_ISS, globalSub))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(shrinkQsystem))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.employees[?(@.employeeCode=='OWNER-001')]").exists())
+                .andExpect(jsonPath("$.employees[?(@.employeeCode=='NV-002')]").doesNotExist());
+
+        mockMvc.perform(get("/api/v1/admin/entitlements/tenants/" + tenant.getId())
+                        .with(vn.company.sso.management.security.TestAuthSupport.adminJwt(ownerIss, ownerSub)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.employees[?(@.employeeCode=='NV-002')].grants[?(@.productCode=='qsystem')].effectiveFeatures.length()").value(0));
 

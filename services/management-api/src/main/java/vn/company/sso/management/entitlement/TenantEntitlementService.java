@@ -49,6 +49,7 @@ import vn.company.sso.management.security.AdminBindingRepository;
 import vn.company.sso.management.security.AdminPrincipal;
 import vn.company.sso.management.security.AdminPrincipalResolver;
 import vn.company.sso.management.security.AdminRole;
+import vn.company.sso.management.security.CompanyOwnerIdentityMatcher;
 import vn.company.sso.management.security.CorrelationIdFilter;
 import vn.company.sso.management.security.GlobalAdminIdentityMatcher;
 import vn.company.sso.management.tenant.TenantEntity;
@@ -183,7 +184,18 @@ public class TenantEntitlementService {
         Objects.requireNonNull(viewer, "viewer must not be null");
         adminPrincipalResolver.assertCanAccessTenant(viewer, tenantId, "ENTITLEMENT_VIEW", null);
         TenantEntity tenant = loadTenant(tenantId);
-        return buildTenantOverview(tenant, viewer.role() == AdminRole.GLOBAL_ADMIN);
+        return buildTenantOverview(tenant, visibilityFor(viewer));
+    }
+
+    /**
+     * Internal/system-only overview (e.g. SSO session launcher & silo snapshots) that needs
+     * full visibility of every tenant identity regardless of human-admin privacy boundaries.
+     */
+    @Transactional
+    public TenantGovernanceOverview getTenantOverviewForSystem(UUID tenantId) {
+        Objects.requireNonNull(tenantId, "tenantId must not be null");
+        TenantEntity tenant = loadTenant(tenantId);
+        return buildTenantOverview(tenant, OverviewVisibility.SYSTEM_FULL);
     }
 
     // -------------------------------------------------------------------------
@@ -379,7 +391,7 @@ public class TenantEntitlementService {
                         "activeProductCount", afterEnabledCodes.size()
                 ));
 
-        return buildTenantOverview(tenant);
+        return buildTenantOverview(tenant, visibilityFor(actor));
     }
 
     // -------------------------------------------------------------------------
@@ -475,7 +487,7 @@ public class TenantEntitlementService {
                 Map.of("productCode", productCode,
                         "appAdminIdentityIds", targetIds.stream().map(UUID::toString).toList()));
 
-        return buildTenantOverview(tenant, actor.role() == AdminRole.GLOBAL_ADMIN);
+        return buildTenantOverview(tenant, visibilityFor(actor));
     }
 
     // -------------------------------------------------------------------------
@@ -488,6 +500,13 @@ public class TenantEntitlementService {
             CreateCoreHrmEmployeeRequest req
     ) {
         requireOwnerOrGlobalAdmin(actor, tenantId, "CORE_HRM_EMPLOYEE_CREATE");
+        if (actor.isGlobal()) {
+            recordAudit(actor, tenantId, "CORE_HRM_EMPLOYEE_CREATE", "IDENTITY", null, "DENIED",
+                    Map.of("reason", "tenant_employee_private", "actorRole", actor.role().name()));
+            throw new ForbiddenException(
+                    "TENANT_EMPLOYEE_PRIVATE: Platform administrators can only provision Company Owners; internal company employees are managed exclusively by each Company Owner"
+            );
+        }
         TenantEntity tenant = loadActiveTenant(tenantId);
 
         // Pre-validate initial grants against Tenant Entitlement Ceiling BEFORE calling Keycloak
@@ -579,6 +598,7 @@ public class TenantEntitlementService {
                     Map.of("reason", "global_admin_target_forbidden", "employeeCode", target.getEmployeeCode()));
             throw new ForbiddenException("Cannot set a tenant temporary password on a platform Superadmin account");
         }
+        assertCanModifyTargetIdentity(actor, target, "EMPLOYEE_TEMP_PASSWORD_SET", activeGlobalAdmins);
         identityLifecycle.assignTemporaryPassword(actor, tenant, target, req.temporaryPassword());
         return getTenantOverview(actor, tenantId);
     }
@@ -656,7 +676,7 @@ public class TenantEntitlementService {
                         "grantedFeatures", validated.features()
                 ));
 
-        return buildTenantOverview(tenant, actor.role() == AdminRole.GLOBAL_ADMIN);
+        return buildTenantOverview(tenant, visibilityFor(actor));
     }
 
     // -------------------------------------------------------------------------
@@ -678,13 +698,26 @@ public class TenantEntitlementService {
     // Internal Resolution & Ceiling Intersection Logic
     // -------------------------------------------------------------------------
 
-    private TenantGovernanceOverview buildTenantOverview(TenantEntity tenant) {
-        return buildTenantOverview(tenant, true);
+    private enum OverviewVisibility {
+        SYSTEM_FULL,
+        GLOBAL_ADMIN_OWNERS_ONLY,
+        TENANT_ADMIN_NO_GLOBAL_ADMINS
     }
 
-    private TenantGovernanceOverview buildTenantOverview(TenantEntity tenant, boolean includeGlobalAdmins) {
+    private OverviewVisibility visibilityFor(AdminPrincipal viewer) {
+        return viewer != null && viewer.isGlobal()
+                ? OverviewVisibility.GLOBAL_ADMIN_OWNERS_ONLY
+                : OverviewVisibility.TENANT_ADMIN_NO_GLOBAL_ADMINS;
+    }
+
+    private TenantGovernanceOverview buildTenantOverview(TenantEntity tenant) {
+        return buildTenantOverview(tenant, OverviewVisibility.SYSTEM_FULL);
+    }
+
+    private TenantGovernanceOverview buildTenantOverview(TenantEntity tenant, OverviewVisibility visibility) {
         UUID tenantId = tenant.getId();
         List<AdminBindingEntity> activeGlobalAdmins = loadActiveGlobalAdmins();
+        List<AdminBindingEntity> tenantBindings = adminBindingRepository.findByTenantIdAndActiveTrue(tenantId);
         Map<String, ProductCatalogEntity> catalogMap = new LinkedHashMap<>();
         for (ProductCatalogEntity p : productCatalogRepository.findAllByOrderByProductCodeAsc()) {
             catalogMap.put(p.getProductCode(), p);
@@ -705,11 +738,24 @@ public class TenantEntitlementService {
         List<IdentityRecordEntity> identities = identityRecordRepository.findByTenantIdOrderByCreatedAtDesc(tenantId);
         reconcilePendingTempPasswords(tenant, identities);
         Map<UUID, IdentityRecordEntity> identityById = new LinkedHashMap<>();
+        List<IdentityRecordEntity> commercialIdentities = new ArrayList<>();
         List<IdentityRecordEntity> visibleIdentities = new ArrayList<>();
+        Set<UUID> visibleIdentityIds = new LinkedHashSet<>();
         for (IdentityRecordEntity id : identities) {
             identityById.put(id.getId(), id);
-            if (includeGlobalAdmins || !GlobalAdminIdentityMatcher.isGlobalAdminIdentity(id, activeGlobalAdmins)) {
+            boolean isGlobalAdmin = GlobalAdminIdentityMatcher.isGlobalAdminIdentity(id, activeGlobalAdmins);
+            if (visibility == OverviewVisibility.SYSTEM_FULL || !isGlobalAdmin) {
+                commercialIdentities.add(id);
+            }
+            boolean isVisible = switch (visibility) {
+                case SYSTEM_FULL -> true;
+                case TENANT_ADMIN_NO_GLOBAL_ADMINS -> !isGlobalAdmin;
+                case GLOBAL_ADMIN_OWNERS_ONLY -> CompanyOwnerIdentityMatcher.isCompanyOwnerIdentity(
+                        id, tenantBindings, activeGlobalAdmins);
+            };
+            if (isVisible) {
                 visibleIdentities.add(id);
+                visibleIdentityIds.add(id.getId());
             }
         }
 
@@ -742,12 +788,17 @@ public class TenantEntitlementService {
                     adminsByProduct.getOrDefault(code, List.of()),
                     identityById
             );
-            if (!includeGlobalAdmins) {
+            if (visibility == OverviewVisibility.TENANT_ADMIN_NO_GLOBAL_ADMINS) {
                 effectiveAdmins = effectiveAdmins.stream()
                         .filter(adm -> {
                             IdentityRecordEntity admId = adm.identityId() != null ? identityById.get(adm.identityId()) : null;
                             return !GlobalAdminIdentityMatcher.isGlobalAdminIdentity(admId, activeGlobalAdmins);
                         })
+                        .toList();
+            } else if (visibility == OverviewVisibility.GLOBAL_ADMIN_OWNERS_ONLY) {
+                effectiveAdmins = effectiveAdmins.stream()
+                        .filter(adm -> adm.implicitSingleAppOwner()
+                                || (adm.identityId() != null && visibleIdentityIds.contains(adm.identityId())))
                         .toList();
             }
             effectiveAdminsByProduct.put(code, effectiveAdmins);
@@ -861,7 +912,7 @@ public class TenantEntitlementService {
                 mode,
                 enabledCodes.size(),
                 mode == GovernanceMode.MULTI_APP_DELEGATED,
-                buildCommercialSummary(tenant, visibleIdentities),
+                buildCommercialSummary(tenant, commercialIdentities),
                 ownerSummary,
                 entitlementViews,
                 employeeViews
@@ -901,7 +952,20 @@ public class TenantEntitlementService {
             String action,
             List<AdminBindingEntity> activeGlobalAdmins
     ) {
-        if (actor.role() == AdminRole.GLOBAL_ADMIN) {
+        if (actor.isGlobal()) {
+            List<AdminBindingEntity> tenantBindings =
+                    adminBindingRepository.findByTenantIdAndActiveTrue(target.getTenantId());
+            if (!CompanyOwnerIdentityMatcher.isCompanyOwnerIdentity(target, tenantBindings, activeGlobalAdmins)) {
+                recordAudit(actor, target.getTenantId(), action, "IDENTITY", target.getId().toString(), "DENIED",
+                        Map.of(
+                                "reason", "tenant_employee_private",
+                                "actorRole", actor.role().name(),
+                                "employeeCode", target.getEmployeeCode()
+                        ));
+                throw new ForbiddenException(
+                        "TENANT_EMPLOYEE_PRIVATE: Platform administrators can only manage Company Owner accounts; internal company employees are private to their Company Owner"
+                );
+            }
             return;
         }
         if (GlobalAdminIdentityMatcher.isGlobalAdminIdentity(target, activeGlobalAdmins)) {
@@ -963,7 +1027,7 @@ public class TenantEntitlementService {
                         "expiresAt", req.expiresAt() != null ? req.expiresAt().toString() : "none",
                         "gracePeriodDays", tenant.getGracePeriodDays()
                 ));
-        return buildTenantOverview(tenant);
+        return buildTenantOverview(tenant, visibilityFor(actor));
     }
 
     public CommercialProfileSummary buildCommercialSummary(
@@ -1070,9 +1134,12 @@ public class TenantEntitlementService {
 
         List<AccessRequestEntity> rows;
         if (viewer.isGlobal()) {
-            rows = requestedTenantId != null
+            List<AccessRequestEntity> allRows = requestedTenantId != null
                     ? accessRequestRepository.findByTenantIdOrderByCreatedAtDesc(requestedTenantId)
                     : accessRequestRepository.findAllByOrderByCreatedAtDesc();
+            rows = allRows.stream()
+                    .filter(r -> "TENANT_PACKAGE_UPGRADE".equals(r.getRequestScope()))
+                    .toList();
         } else {
             UUID scopedTenant = requestedTenantId != null ? requestedTenantId : viewer.tenantId();
             adminPrincipalResolver.assertCanAccessTenant(viewer, scopedTenant, "ACCESS_REQUEST_LIST", null);

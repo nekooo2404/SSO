@@ -150,8 +150,18 @@ class QSystemHrmReconciliationTest {
 
     @Test
     void authoritativeOnlyBlocksManualLocalCreateAndProfileEdit() {
+        AdminPrincipal tenantAAdmin = new AdminPrincipal(
+                tenantA.getIssuerUrl(),
+                "ta-owner-" + shortId(),
+                "owner@qtsgroup.vn",
+                AdminRole.TENANT_ADMIN,
+                tenantA.getId(),
+                Instant.now(),
+                vn.company.sso.management.security.TestAuthSupport.LOA2_ACR
+        );
+
         assertThatThrownBy(() -> userAdminService.createLocalUser(
-                globalAdmin,
+                tenantAAdmin,
                 new UserAdminService.CreateLocalUserCmd(tenantA.getId(), "MANUAL-001", "manual@qtsgroup.vn", "Manual", "User")
         ))
                 .isInstanceOf(ForbiddenException.class)
@@ -174,7 +184,7 @@ class QSystemHrmReconciliationTest {
         ));
 
         assertThatThrownBy(() -> userAdminService.updateUser(
-                globalAdmin,
+                tenantAAdmin,
                 localUser.getId(),
                 new UserAdminService.UpdateUserCmd("changed@qtsgroup.vn", null, null, null, localUser.getVersion())
         ))

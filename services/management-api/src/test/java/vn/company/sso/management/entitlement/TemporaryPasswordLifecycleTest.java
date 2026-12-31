@@ -182,9 +182,19 @@ class TemporaryPasswordLifecycleTest {
                 now
         ));
 
+        AdminPrincipal companyOwner = new AdminPrincipal(
+                tenant.getIssuerUrl(),
+                "kc-sub-owner-2",
+                "owner@" + slug + ".vn",
+                AdminRole.TENANT_ADMIN,
+                tenant.getId(),
+                now,
+                "urn:qts:loa:2"
+        );
+
         // Weak password rejected before calling Keycloak
         assertThatThrownBy(() -> entitlementService.setEmployeeTemporaryPassword(
-                globalAdmin,
+                companyOwner,
                 tenant.getId(),
                 employee.getId(),
                 new SetTemporaryPasswordRequest("weak123")
@@ -192,17 +202,25 @@ class TemporaryPasswordLifecycleTest {
 
         // Platform Superadmin shadow account cannot have a tenant temporary password set
         assertThatThrownBy(() -> entitlementService.setEmployeeTemporaryPassword(
-                globalAdmin,
+                companyOwner,
                 tenant.getId(),
                 superShadow.getId(),
                 new SetTemporaryPasswordRequest("ValidTemp@2026!")
         )).isInstanceOf(ForbiddenException.class);
 
-        // Valid password succeeds and applies in Keycloak
+        // Global Admin cannot set temporary password on internal non-owner employee
+        assertThatThrownBy(() -> entitlementService.setEmployeeTemporaryPassword(
+                globalAdmin,
+                tenant.getId(),
+                employee.getId(),
+                new SetTemporaryPasswordRequest("ValidTemp@2026!")
+        )).isInstanceOf(ForbiddenException.class).hasMessageContaining("TENANT_EMPLOYEE_PRIVATE");
+
+        // Valid password by Company Owner succeeds and applies in Keycloak
         when(keycloakAdminGateway.getUserRequiredActions(slug, "kc-sub-nv002"))
                 .thenReturn(Optional.of(List.of("UPDATE_PASSWORD")));
         TenantGovernanceOverview updated = entitlementService.setEmployeeTemporaryPassword(
-                globalAdmin,
+                companyOwner,
                 tenant.getId(),
                 employee.getId(),
                 new SetTemporaryPasswordRequest("ValidTemp@2026!")
@@ -232,6 +250,16 @@ class TemporaryPasswordLifecycleTest {
                 now
         ));
 
+        AdminPrincipal companyOwner = new AdminPrincipal(
+                tenant.getIssuerUrl(),
+                "kc-sub-owner-guard",
+                "owner@" + slug + ".vn",
+                AdminRole.TENANT_ADMIN,
+                tenant.getId(),
+                now,
+                "urn:qts:loa:2"
+        );
+
         // 1. Regular employee in RISK_BASED tenant gets ONLY UPDATE_PASSWORD (no forced TOTP wall)
         when(keycloakAdminGateway.createUser(eq(slug), org.mockito.ArgumentMatchers.any(KeycloakUserRequest.class)))
                 .thenReturn("kc-sub-new-1");
@@ -239,7 +267,7 @@ class TemporaryPasswordLifecycleTest {
                 .thenReturn(Optional.of(List.of("UPDATE_PASSWORD")));
 
         entitlementService.createCoreHrmEmployee(
-                globalAdmin,
+                companyOwner,
                 tenant.getId(),
                 new CreateCoreHrmEmployeeRequest(
                         "NV-100",
@@ -259,7 +287,7 @@ class TemporaryPasswordLifecycleTest {
 
         // 2. Duplicate employeeCode (case-insensitive) rejected cleanly BEFORE Keycloak
         assertThatThrownBy(() -> entitlementService.createCoreHrmEmployee(
-                globalAdmin,
+                companyOwner,
                 tenant.getId(),
                 new CreateCoreHrmEmployeeRequest("nv-100", "other@" + slug + ".vn", "Khac", "Tran", null, "StrongTemp@2026!")
         )).isInstanceOf(ConflictException.class)
@@ -267,7 +295,7 @@ class TemporaryPasswordLifecycleTest {
 
         // 3. Duplicate email (case-insensitive) rejected cleanly BEFORE Keycloak
         assertThatThrownBy(() -> entitlementService.createCoreHrmEmployee(
-                globalAdmin,
+                companyOwner,
                 tenant.getId(),
                 new CreateCoreHrmEmployeeRequest("NV-101", "LINH@" + slug + ".vn", "Khac", "Tran", null, "StrongTemp@2026!")
         )).isInstanceOf(ConflictException.class)
@@ -277,7 +305,7 @@ class TemporaryPasswordLifecycleTest {
         when(keycloakAdminGateway.createUser(eq(slug), org.mockito.ArgumentMatchers.any(KeycloakUserRequest.class)))
                 .thenThrow(new KeycloakOperationException("Keycloak operation createUser failed with HTTP 409", 409, false));
         assertThatThrownBy(() -> entitlementService.createCoreHrmEmployee(
-                globalAdmin,
+                companyOwner,
                 tenant.getId(),
                 new CreateCoreHrmEmployeeRequest("NV-102", "orphan@" + slug + ".vn", "An", "Le", null, "StrongTemp@2026!")
         )).isInstanceOf(ConflictException.class)
@@ -302,7 +330,7 @@ class TemporaryPasswordLifecycleTest {
         when(keycloakAdminGateway.getUserRequiredActions(slug, "kc-sub-disabled"))
                 .thenReturn(Optional.of(List.of("UPDATE_PASSWORD")));
         entitlementService.setEmployeeTemporaryPassword(
-                globalAdmin,
+                companyOwner,
                 tenant.getId(),
                 disabledEmp.getId(),
                 new SetTemporaryPasswordRequest("Reactivate@2026!")

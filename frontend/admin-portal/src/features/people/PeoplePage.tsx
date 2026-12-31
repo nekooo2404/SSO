@@ -282,30 +282,45 @@ export function PeoplePage({ locale, currentUser }: PeoplePageProps) {
       <div className="flex items-start justify-between gap-3 border-b border-[var(--border-subtle)] pb-4 sm:items-end sm:pb-5">
         <div className="min-w-0">
           <h1 className="font-editorial m-0 text-xl font-semibold text-[var(--text-primary)] sm:text-3xl">
-            {isVi ? "Nhân sự" : "People"}
+            {isGlobalAdmin
+              ? isVi
+                ? "Chủ doanh nghiệp"
+                : "Company Owners"
+              : isVi
+                ? "Nhân sự"
+                : "People"}
           </h1>
+          {isGlobalAdmin && (
+            <p className="mt-1 mb-0 text-xs text-[var(--text-secondary)]">
+              {isVi
+                ? "Chỉ hiển thị tài khoản Chủ doanh nghiệp của các đơn vị. Nhân viên nội bộ do từng Chủ doanh nghiệp quản lý riêng."
+                : "Shows Company Owners across units only. Internal employees are managed privately by each Company Owner."}
+            </p>
+          )}
         </div>
-        <div className="flex shrink-0 flex-wrap items-center gap-2">
-          {hrmStatus?.qsystemEnabled && (
+        {!isGlobalAdmin && (
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            {hrmStatus?.qsystemEnabled && (
+              <button
+                type="button"
+                disabled={syncingHrm}
+                onClick={() => void handleSyncHrmNow()}
+                className="wm-btn-secondary h-9 px-3 text-xs"
+              >
+                <RefreshArrowsIcon className={`h-3.5 w-3.5 ${syncingHrm ? "animate-spin" : ""}`} />
+                <span>{isVi ? "Đồng bộ HRM ngay" : "Sync HRM"}</span>
+              </button>
+            )}
             <button
               type="button"
-              disabled={syncingHrm}
-              onClick={() => void handleSyncHrmNow()}
-              className="wm-btn-secondary h-9 px-3 text-xs"
+              onClick={() => setShowAddModal(true)}
+              className="wm-btn-primary h-9 px-3.5 text-xs"
             >
-              <RefreshArrowsIcon className={`h-3.5 w-3.5 ${syncingHrm ? "animate-spin" : ""}`} />
-              <span>{isVi ? "Đồng bộ HRM ngay" : "Sync HRM"}</span>
+              <PlusMarkIcon className="h-4 w-4" />
+              <span>{isVi ? "Thêm tài khoản nội bộ" : "Add internal account"}</span>
             </button>
-          )}
-          <button
-            type="button"
-            onClick={() => setShowAddModal(true)}
-            className="wm-btn-primary h-9 px-3.5 text-xs"
-          >
-            <PlusMarkIcon className="h-4 w-4" />
-            <span>{isVi ? "Thêm tài khoản nội bộ" : "Add internal account"}</span>
-          </button>
-        </div>
+          </div>
+        )}
       </div>
 
       {/* One-time copyable credentials handoff card */}
@@ -445,7 +460,15 @@ export function PeoplePage({ locale, currentUser }: PeoplePageProps) {
         <table className="wm-table w-full text-left text-sm">
           <thead>
             <tr>
-              <th>{isVi ? "Nhân sự" : "Person"}</th>
+              <th>
+                {isGlobalAdmin
+                  ? isVi
+                    ? "Chủ doanh nghiệp"
+                    : "Company Owner"
+                  : isVi
+                    ? "Nhân sự"
+                    : "Person"}
+              </th>
               <th>{isVi ? "Mã nhân sự" : "Code"}</th>
               {isGlobalAdmin && !unitFilter && <th>{isVi ? "Đơn vị" : "Unit"}</th>}
               <th>{isVi ? "Nguồn dữ liệu" : "Source"}</th>

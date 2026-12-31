@@ -52,6 +52,19 @@ const globalAdmin: AdminMeResponse = {
   persona: "GLOBAL_ADMIN"
 };
 
+const companyOwner: AdminMeResponse = {
+  issuer: "https://sso.qtsgroup.vn/realms/qts",
+  subject: "sub-1",
+  email: "hoabd@qtsgroup.vn",
+  role: "TENANT_ADMIN",
+  tenantId: "t-qts",
+  tenantSlug: "qts",
+  tenantDisplayName: "QTS Group",
+  authTime: "2026-12-29T08:00:00Z",
+  global: false,
+  persona: "COMPANY_OWNER"
+};
+
 describe("Wave 2 Workspace — Unified People, Separated Sync & Audit, Security Center", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -182,7 +195,7 @@ describe("Wave 2 Workspace — Unified People, Separated Sync & Audit, Security 
     mockedClient.getTenantGovernance.mockResolvedValue(gov);
     mockedClient.getHrmSyncStatus.mockResolvedValue(null as never);
 
-    render(<PeoplePage locale="vi" currentUser={globalAdmin} />);
+    const { unmount } = render(<PeoplePage locale="vi" currentUser={companyOwner} />);
 
     await waitFor(() => {
       expect(screen.getByText("Bùi Đức Hòa")).toBeInTheDocument();
@@ -202,6 +215,16 @@ describe("Wave 2 Workspace — Unified People, Separated Sync & Audit, Security 
     expect(lastLabel.compareDocumentPosition(firstLabel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByText(/Gửi email kích hoạt/i)).toBeInTheDocument();
     expect(screen.getByText(/Đặt mật khẩu tạm/i)).toBeInTheDocument();
+
+    // Global Admin sees Company Owners view only (no internal staff creation or HRM sync button)
+    unmount();
+    mockedClient.listUsers.mockResolvedValue([users[0]]);
+    render(<PeoplePage locale="vi" currentUser={globalAdmin} />);
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: /^Chủ doanh nghiệp$/i })).toBeInTheDocument();
+    });
+    expect(screen.queryByRole("button", { name: /Thêm tài khoản nội bộ/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Đồng bộ HRM ngay/i })).not.toBeInTheDocument();
   });
 
   it("SyncPage shows unit + change type before UUID, app-named deliveries, and hides zero-count yellow pending pill", async () => {
