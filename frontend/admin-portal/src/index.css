@@ -894,11 +894,11 @@ input[type="checkbox"] {
   box-shadow: var(--shadow-card);
 }
 
-/* Full-Height Apple Slide-Over Inspector Sheet (right on desktop, full-screen on mobile) */
+/* Full-Height Apple Slide-Over Inspector Sheet (portaled to document.body, flush to viewport) */
 .apple-sheet-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 70;
+  z-index: 90;
   display: flex;
   justify-content: flex-end;
   background-color: var(--backdrop-bg);
@@ -1395,7 +1395,7 @@ dialog.wm-dialog::backdrop {
   border-radius: 8px;
 }
 
-/* Single gentle entrance animation */
+/* Single gentle entrance animation (backwards fill avoids leaving a persistent transform containing block) */
 @keyframes wm-fade-up {
   from {
     opacity: 0;
@@ -1403,12 +1403,12 @@ dialog.wm-dialog::backdrop {
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: none;
   }
 }
 
 .wm-enter {
-  animation: wm-fade-up 280ms var(--ease-standard) both;
+  animation: wm-fade-up 280ms var(--ease-standard) backwards;
 }
 } /* end @layer components */
 

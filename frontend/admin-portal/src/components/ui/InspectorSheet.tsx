@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { CloseMarkIcon } from "../Icons";
 
 interface InspectorSheetProps {
@@ -44,7 +45,16 @@ export function InspectorSheet({
       }
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    const prevOverflow = typeof document !== "undefined" ? document.body.style.overflow : "";
+    if (typeof document !== "undefined") {
+      document.body.style.overflow = "hidden";
+    }
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      if (typeof document !== "undefined") {
+        document.body.style.overflow = prevOverflow;
+      }
+    };
   }, [open, dirty, onClose]);
 
   if (!open) {
@@ -61,14 +71,14 @@ export function InspectorSheet({
 
   const headerAccentClass =
     scopeTone === "unit"
-      ? "border-t-4 border-t-[var(--accent-primary)]"
+      ? "border-t-2 border-t-[var(--accent-primary)]"
       : scopeTone === "personal"
-        ? "border-t-4 border-t-[var(--sem-green-dot)]"
+        ? "border-t-2 border-t-[var(--sem-green-dot)]"
         : "";
 
   const isVi = locale === "vi";
 
-  return (
+  const sheetNode = (
     <div
       role="dialog"
       aria-modal="true"
@@ -141,4 +151,9 @@ export function InspectorSheet({
       </div>
     </div>
   );
+
+  if (typeof document !== "undefined") {
+    return createPortal(sheetNode, document.body);
+  }
+  return sheetNode;
 }

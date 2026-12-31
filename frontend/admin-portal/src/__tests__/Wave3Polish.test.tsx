@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { apiClient, ApiError } from "../api/client";
 import { App, REMEMBERED_COMPANY_ID_KEY } from "../App";
 import { ActionMenu, computePopoverCoords } from "../components/ui/ActionMenu";
+import { InspectorSheet } from "../components/ui/InspectorSheet";
 import { QuickHelpDialog } from "../components/ui/QuickHelpDialog";
 
 vi.mock("../api/client", async (importOriginal) => {
@@ -117,5 +118,23 @@ describe("Wave 3 Polish — A01 Sign-in Discovery & A09 Task-Based Help", () => 
     );
     expect(topCoords.placement).toBe("bottom");
     expect(topCoords.top).toBe(158);
+  });
+
+  it("InspectorSheet portals to document.body and locks body scroll so .wm-enter transforms NEVER trap its backdrop", () => {
+    const { container, unmount } = render(
+      <div className="wm-enter">
+        <InspectorSheet open title="Phân quyền ứng dụng" onClose={() => {}}>
+          <div>Content</div>
+        </InspectorSheet>
+      </div>
+    );
+
+    const dialog = screen.getByRole("dialog", { name: "Phân quyền ứng dụng" });
+    expect(dialog.parentElement).toBe(document.body);
+    expect(container.contains(dialog)).toBe(false);
+    expect(document.body.style.overflow).toBe("hidden");
+
+    unmount();
+    expect(document.body.style.overflow).toBe("");
   });
 });

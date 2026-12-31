@@ -257,7 +257,7 @@ export function PermissionInspectorSheet({
         <div className="min-w-0 text-xs">
           {!diff.hasChanges ? (
             <span className="text-[var(--text-muted)]">
-              {isVi ? "Chưa có thay đổi nào so với cấu hình hiện tại." : "No changes yet."}
+              {isVi ? "Chưa có thay đổi." : "No changes yet."}
             </span>
           ) : (
             <div className="space-y-0.5">
@@ -302,11 +302,11 @@ export function PermissionInspectorSheet({
                 : "Saving..."
               : scope === "UNIT"
                 ? isVi
-                  ? "Xác nhận & Lưu quyền đơn vị"
-                  : "Confirm & Save Unit Package"
+                  ? "Lưu quyền đơn vị"
+                  : "Save unit permissions"
                 : isVi
-                  ? "Xác nhận & Lưu quyền cá nhân"
-                  : "Confirm & Save Personal Grants"}
+                  ? "Lưu quyền cá nhân"
+                  : "Save permissions"}
           </button>
         </div>
       </div>
