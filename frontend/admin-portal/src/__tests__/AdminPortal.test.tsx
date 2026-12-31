@@ -690,11 +690,10 @@ describe("Custom Admin Portal", () => {
       expect(screen.getByTestId("login-logged-out-notice")).toBeInTheDocument();
       expect(screen.queryByTestId("login-workspace-select")).not.toBeInTheDocument();
 
-      // Dedicated Platform Admin link appends ?prompt=login when ?logged_out=1
-      expect(screen.getByTestId("platform-admin-login-link")).toHaveAttribute(
-        "href",
-        "/oauth2/authorization/platform?prompt=login"
-      );
+      // Single unified 3-row login screen (no separate Platform Admin screen/link)
+      expect(screen.queryByTestId("platform-admin-login-link")).not.toBeInTheDocument();
+      expect(screen.getByTestId("login-email-input")).toBeInTheDocument();
+      expect(screen.getByTestId("login-password-input")).toBeInTheDocument();
 
       // Enter Company ID -> redirects to that unit and caches it
       const companyInput = screen.getByTestId("login-company-id-input") as HTMLInputElement;

@@ -410,6 +410,19 @@ export function App() {
   async function resolveLoginRealmSlug(rawUnit: string, rawEmail: string): Promise<string | null> {
     const unit = rawUnit.trim();
     const email = rawEmail.trim();
+    const loweredUnit = unit.toLowerCase();
+    const loweredEmail = email.toLowerCase();
+
+    // Unified 3-row entry for ALL users including Superadmin:
+    // Entering "superadmin" in Row 2 (or "platform"/"superadmin" in Row 1) always routes to the platform realm,
+    // even if a tenant unit was previously remembered in Row 1.
+    if (
+      loweredEmail === "superadmin" ||
+      loweredUnit === "platform" ||
+      loweredUnit === "superadmin"
+    ) {
+      return "platform";
+    }
 
     // Convenience: if user typed an email directly into the Unit field (or left Unit blank and typed email in Row 2)
     const emailForDiscovery = unit.includes("@") ? unit : !unit && email.includes("@") ? email : null;
@@ -442,10 +455,6 @@ export function App() {
     }
 
     if (unit) {
-      const loweredUnit = unit.toLowerCase();
-      if (loweredUnit === "superadmin" || loweredUnit === "platform") {
-        return "platform";
-      }
       if (!isSafeRealmSlug(unit)) {
         setDiscoveryNotice(
           isVi
@@ -459,8 +468,7 @@ export function App() {
       return unit;
     }
 
-    const loweredEmail = email.toLowerCase();
-    if (loweredEmail === "superadmin" || loweredEmail === "platform") {
+    if (loweredEmail === "platform") {
       return "platform";
     }
 
@@ -650,7 +658,6 @@ export function App() {
   if (sessionStatus === "unauthenticated") {
     const hasInput = companyId.trim() !== "";
     const isRememberedActive = rememberedSlug !== "" && companyId.trim().toLowerCase() === rememberedSlug.toLowerCase();
-    const promptSuffix = loggedOutFromUrl ? "?prompt=login" : "";
 
     return (
       <div className="auth-shell">
@@ -854,7 +861,7 @@ export function App() {
                     autoCapitalize="none"
                     spellCheck={false}
                     enterKeyHint="next"
-                    placeholder={isVi ? "Mã đơn vị (vd: qts) hoặc để trống theo email" : "Unit ID (e.g. qts) or leave blank for email"}
+                    placeholder={isVi ? "Mã đơn vị (vd: qts) hoặc để trống" : "Unit ID (e.g. qts) or leave blank"}
                     className="wm-input h-11 px-3.5 text-sm font-mono"
                   />
                   {publicTenants.length > 0 && (
@@ -1005,21 +1012,25 @@ export function App() {
                       ? isVi
                         ? "Đang đăng nhập..."
                         : "Signing in..."
-                      : loginPassword.length > 0
-                        ? verifiedUnitName
-                          ? isVi
-                            ? `Đăng nhập vào ${verifiedUnitName}`
-                            : `Sign in to ${verifiedUnitName}`
-                          : isVi
-                            ? "Đăng nhập"
-                            : "Sign in"
-                        : verifiedUnitName
-                          ? isVi
-                            ? `Tiếp tục đến ${verifiedUnitName}`
-                            : `Continue to ${verifiedUnitName}`
-                          : isVi
-                            ? "Tiếp tục"
-                            : "Continue"}
+                      : loginEmail.trim().toLowerCase() === "superadmin"
+                        ? isVi
+                          ? "Đăng nhập"
+                          : "Sign in"
+                        : loginPassword.length > 0
+                          ? verifiedUnitName
+                            ? isVi
+                              ? `Đăng nhập vào ${verifiedUnitName}`
+                              : `Sign in to ${verifiedUnitName}`
+                            : isVi
+                              ? "Đăng nhập"
+                              : "Sign in"
+                          : verifiedUnitName
+                            ? isVi
+                              ? `Tiếp tục đến ${verifiedUnitName}`
+                              : `Continue to ${verifiedUnitName}`
+                            : isVi
+                              ? "Tiếp tục"
+                              : "Continue"}
                   </button>
 
                   <button
@@ -1036,26 +1047,18 @@ export function App() {
                 </div>
               </form>
 
-              <div className="mt-7 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-5 text-xs">
-                <a
-                  href={`/oauth2/authorization/platform${promptSuffix}`}
-                  data-testid="platform-admin-login-link"
-                  className="font-medium text-[var(--accent-primary)] no-underline hover:underline"
-                >
-                  {isVi ? "Đăng nhập quản trị trung tâm →" : "Platform Admin Sign-In →"}
-                </a>
+              <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5 border-t border-[var(--border-subtle)] pt-4 text-[11px] text-[var(--text-muted)] lg:hidden">
                 <a
                   href="/trust"
                   onClick={(e) => {
                     e.preventDefault();
                     openPublicPage("trust");
                   }}
-                  className="font-medium text-[var(--text-secondary)] no-underline hover:underline lg:hidden"
+                  className="font-medium text-[var(--text-secondary)] no-underline hover:text-[var(--accent-primary)] hover:underline"
                 >
                   {isVi ? "Trạng thái hệ thống" : "System status"}
                 </a>
-              </div>
-              <div className="mt-3 flex flex-wrap items-center justify-center gap-2.5 text-[11px] text-[var(--text-muted)] lg:hidden">
+                <span aria-hidden="true">·</span>
                 <a
                   href="/legal/terms"
                   onClick={(e) => {

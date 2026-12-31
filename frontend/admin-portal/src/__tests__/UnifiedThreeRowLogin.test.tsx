@@ -174,4 +174,48 @@ describe("Unified 1-Page 3-Row SSO Login (Đơn vị · Email · Mật khẩu)",
       expect(submitSpy).toHaveBeenCalledTimes(1);
     });
   });
+
+  it("routes Superadmin directly on the exact same 3-row form even when another unit is cached in Row 1", async () => {
+    window.localStorage.setItem(REMEMBERED_COMPANY_ID_KEY, "qts");
+    vi.spyOn(apiClient, "getMe").mockRejectedValue(new ApiError(401, "UNAUTHORIZED", "Unauthorized"));
+    vi.spyOn(apiClient, "listPublicTenants").mockResolvedValue([
+      { id: "t-qts", unitCode: "qts", displayName: "QTS" }
+    ]);
+
+    const origin = window.location.origin;
+    const expectedAction = `${origin}/realms/platform/login-actions/authenticate?session_code=sup1&execution=e1`;
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      url: `${origin}/realms/platform/protocol/openid-connect/auth`,
+      text: async () => `const kcContext = { "loginAction": "${expectedAction}" };`
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const submitSpy = vi.spyOn(HTMLFormElement.prototype, "submit").mockImplementation(() => {});
+
+    const user = userEvent.setup();
+    render(<App />);
+    await waitFor(() => expect(screen.getByTestId("login-view")).toBeInTheDocument());
+
+    // No separate Platform Admin link exists
+    expect(screen.queryByTestId("platform-admin-login-link")).not.toBeInTheDocument();
+    // Row 1 has cached "qts", Superadmin simply types "superadmin" + password in Rows 2 & 3
+    expect(screen.getByTestId("login-company-id-input")).toHaveValue("qts");
+    await user.type(screen.getByTestId("login-email-input"), "superadmin");
+    await user.type(screen.getByTestId("login-password-input"), "SuperSecret!2026");
+
+    expect(screen.getByTestId("login-platform-btn")).toHaveTextContent(/^Đăng nhập$/);
+    await user.click(screen.getByTestId("login-platform-btn"));
+
+    await waitFor(() => {
+      expect(submitSpy).toHaveBeenCalledTimes(1);
+    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/oauth2/authorization/platform",
+      expect.objectContaining({ method: "GET", credentials: "include", redirect: "follow" })
+    );
+    const postedForm = document.body.querySelector(`form[action="${expectedAction}"]`) as HTMLFormElement | null;
+    expect(postedForm).not.toBeNull();
+    expect((postedForm?.querySelector('input[name="username"]') as HTMLInputElement)?.value).toBe("superadmin");
+  });
 });

@@ -46,11 +46,10 @@ describe("Wave 3 Polish — A01 Sign-in Discovery & A09 Task-Based Help", () => 
       expect(screen.getByTestId("login-platform-btn")).toHaveTextContent("Tiếp tục đến QTS Group");
     });
 
-    // Dedicated Platform Admin link exists (no longer telling admins to leave input blank)
-    expect(screen.getByTestId("platform-admin-login-link")).toHaveAttribute(
-      "href",
-      "/oauth2/authorization/platform"
-    );
+    // All personas including Superadmin share the same 3-row login screen (no separate admin link)
+    expect(screen.queryByTestId("platform-admin-login-link")).not.toBeInTheDocument();
+    expect(screen.getByTestId("login-email-input")).toBeInTheDocument();
+    expect(screen.getByTestId("login-password-input")).toBeInTheDocument();
 
     // "Xóa nội dung" clears input WITHOUT wiping remembered localStorage
     fireEvent.click(screen.getByTestId("clear-company-id-btn"));
