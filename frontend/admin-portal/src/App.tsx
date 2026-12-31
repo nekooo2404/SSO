@@ -1115,7 +1115,7 @@ export function App() {
                       autoCapitalize="none"
                       spellCheck={false}
                       enterKeyHint="next"
-                      placeholder={isVi ? "ten@congty.vn hoặc superadmin" : "name@company.vn or superadmin"}
+                      placeholder={isVi ? "ten@congty.vn" : "name@company.vn"}
                       className="auth-field-input"
                     />
                     {loginEmail.length > 0 && (
