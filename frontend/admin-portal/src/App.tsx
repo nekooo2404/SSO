@@ -1,4 +1,15 @@
-import { Component, useCallback, useEffect, useMemo, useState, type ErrorInfo, type FormEvent, type ReactNode } from "react";
+import {
+  Component,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ErrorInfo,
+  type FormEvent,
+  type KeyboardEvent,
+  type ReactNode
+} from "react";
 import { ApiError, apiClient } from "./api/client";
 import type { AdminMeResponse, PublicTenantOption } from "./api/types";
 import { executeDirectOidcPasswordLogin, isSafeRealmSlug } from "./domain/directLogin";
@@ -185,11 +196,20 @@ export function App() {
   const [loginEmail, setLoginEmail] = useState<string>("");
   const [loginPassword, setLoginPassword] = useState<string>("");
   const [showLoginPassword, setShowLoginPassword] = useState<boolean>(false);
+  const [capsLockOn, setCapsLockOn] = useState<boolean>(false);
+  const [unitPickerOpen, setUnitPickerOpen] = useState<boolean>(false);
+  const [unitPickerShowAll, setUnitPickerShowAll] = useState<boolean>(false);
+  const [unitPickerHighlight, setUnitPickerHighlight] = useState<number>(-1);
   const [publicTenants, setPublicTenants] = useState<PublicTenantOption[]>([]);
   const [rememberedSlug, setRememberedSlug] = useState<string>(() => readRememberedCompanyId());
   const [verifiedUnitName, setVerifiedUnitName] = useState<string | null>(null);
   const [discoveryNotice, setDiscoveryNotice] = useState<string | null>(null);
   const [discovering, setDiscovering] = useState(false);
+
+  const unitPickerRef = useRef<HTMLDivElement | null>(null);
+  const unitInputRef = useRef<HTMLInputElement | null>(null);
+  const emailInputRef = useRef<HTMLInputElement | null>(null);
+  const loginAutoFocusedRef = useRef<boolean>(false);
 
   const [publicPage, setPublicPage] = useState<PublicPageKind>(() => resolvePublicPage());
   const [helpOpen, setHelpOpen] = useState(false);
@@ -345,6 +365,35 @@ export function App() {
     const hit = publicTenants.find((t) => t.unitCode.toLowerCase() === trimmed);
     setVerifiedUnitName(hit ? hit.displayName : null);
   }, [sessionStatus, companyId, publicTenants]);
+
+  // Returning users with a pre-filled unit can start typing email immediately
+  useEffect(() => {
+    if (sessionStatus !== "unauthenticated") {
+      loginAutoFocusedRef.current = false;
+      return;
+    }
+    if (loginAutoFocusedRef.current) return;
+    loginAutoFocusedRef.current = true;
+    if (
+      typeof document !== "undefined" &&
+      document.activeElement === document.body &&
+      companyId.trim() !== ""
+    ) {
+      emailInputRef.current?.focus();
+    }
+  }, [sessionStatus, companyId]);
+
+  useEffect(() => {
+    if (!unitPickerOpen) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (unitPickerRef.current && !unitPickerRef.current.contains(event.target as Node)) {
+        setUnitPickerOpen(false);
+        setUnitPickerHighlight(-1);
+      }
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    return () => document.removeEventListener("mousedown", onPointerDown);
+  }, [unitPickerOpen]);
 
   useEffect(() => {
     let active = true;
@@ -555,18 +604,25 @@ export function App() {
     navigateTo(`/realms/${encodeURIComponent(realmSlug)}/login-actions/reset-credentials?client_id=admin-portal`);
   }
 
-  function handleClearInputOnly() {
-    setCompanyId("");
-    setVerifiedUnitName(null);
-    setDiscoveryNotice(null);
-  }
-
   function handleForgetRememberedUnit() {
     setCompanyId("");
     setRememberedSlug("");
     setVerifiedUnitName(null);
     setDiscoveryNotice(null);
     saveRememberedCompanyId("");
+    setUnitPickerShowAll(true);
+    setUnitPickerOpen(publicTenants.length > 0);
+    setUnitPickerHighlight(-1);
+    unitInputRef.current?.focus();
+  }
+
+  function handleSelectUnitOption(unit: PublicTenantOption) {
+    setCompanyId(unit.unitCode);
+    setVerifiedUnitName(unit.displayName);
+    setDiscoveryNotice(null);
+    setUnitPickerOpen(false);
+    setUnitPickerHighlight(-1);
+    emailInputRef.current?.focus();
   }
 
   async function handleLogout() {
@@ -656,8 +712,45 @@ export function App() {
   }
 
   if (sessionStatus === "unauthenticated") {
-    const hasInput = companyId.trim() !== "";
-    const isRememberedActive = rememberedSlug !== "" && companyId.trim().toLowerCase() === rememberedSlug.toLowerCase();
+    const hasUnitValue = companyId.trim() !== "" || rememberedSlug !== "";
+    const unitQuery = unitPickerShowAll ? "" : companyId.trim().toLowerCase();
+    const filteredUnits = unitQuery
+      ? publicTenants.filter(
+          (unit) =>
+            unit.unitCode.toLowerCase().includes(unitQuery) ||
+            unit.displayName.toLowerCase().includes(unitQuery)
+        )
+      : publicTenants;
+
+    function handleUnitInputKeyDown(e: KeyboardEvent<HTMLInputElement>) {
+      if (publicTenants.length === 0) return;
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        if (!unitPickerOpen) {
+          setUnitPickerOpen(true);
+          setUnitPickerShowAll(true);
+          setUnitPickerHighlight(0);
+        } else if (filteredUnits.length > 0) {
+          setUnitPickerHighlight((prev) => (prev + 1) % filteredUnits.length);
+        }
+      } else if (e.key === "ArrowUp" && unitPickerOpen && filteredUnits.length > 0) {
+        e.preventDefault();
+        setUnitPickerHighlight((prev) => (prev <= 0 ? filteredUnits.length - 1 : prev - 1));
+      } else if (e.key === "Enter" && unitPickerOpen && unitPickerHighlight >= 0 && filteredUnits[unitPickerHighlight]) {
+        e.preventDefault();
+        handleSelectUnitOption(filteredUnits[unitPickerHighlight]);
+      } else if (e.key === "Escape" && unitPickerOpen) {
+        e.preventDefault();
+        setUnitPickerOpen(false);
+        setUnitPickerHighlight(-1);
+      }
+    }
+
+    function syncCapsLock(e: KeyboardEvent<HTMLInputElement>) {
+      if (typeof e.getModifierState === "function") {
+        setCapsLockOn(e.getModifierState("CapsLock"));
+      }
+    }
 
     return (
       <div className="auth-shell">
@@ -792,15 +885,15 @@ export function App() {
           <main className="flex flex-1 items-start justify-center px-4 pt-6 pb-8 sm:items-center sm:px-10 sm:py-10">
             <section
               data-testid="login-view"
-              className="wm-enter auth-focal-card w-full max-w-[464px] p-6 sm:p-10"
+              className="wm-enter auth-focal-card w-full max-w-[448px] p-7 sm:p-9"
             >
-              <h1 className="m-0 text-[clamp(1.625rem,1.25rem+1.6vw,2.25rem)] font-semibold leading-[1.15] tracking-[-0.03em] text-[var(--text-primary)] [text-wrap:balance]">
+              <h1 className="m-0 text-[clamp(1.625rem,1.25rem+1.4vw,2rem)] font-semibold leading-[1.15] tracking-[-0.03em] text-[var(--text-primary)] [text-wrap:balance]">
                 {m.app.loginTitle}
               </h1>
-              <p className="mt-2 mb-0 text-sm text-[var(--text-secondary)]">
+              <p className="mt-1.5 mb-0 text-sm text-[var(--text-secondary)]">
                 {isVi
-                  ? "Nhập đơn vị, tài khoản và mật khẩu."
-                  : "Enter your unit, account, and password."}
+                  ? "Sử dụng tài khoản doanh nghiệp của bạn."
+                  : "Sign in with your enterprise account."}
               </p>
 
               {loggedOutFromUrl && !authErrorFromUrl && (
@@ -826,72 +919,167 @@ export function App() {
 
               <form onSubmit={(e) => void handleUnifiedLogin(e)} className="mt-6 space-y-4">
                 {/* Hàng 1: Đơn vị */}
-                <div>
+                <div ref={unitPickerRef} className="relative">
                   <div className="mb-1.5 flex items-center justify-between gap-2">
                     <label
                       htmlFor="login-company-id"
-                      className="block text-sm font-medium text-[var(--text-primary)]"
+                      className="block text-[0.8125rem] font-medium text-[var(--text-primary)]"
                     >
                       {isVi ? "Đơn vị" : "Unit"}
                     </label>
-                    {hasInput && (
-                      <button
-                        type="button"
-                        data-testid="clear-company-id-btn"
-                        onClick={handleClearInputOnly}
-                        className="shrink-0 whitespace-nowrap border-0 bg-transparent p-0 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--accent-primary)] cursor-pointer"
-                      >
-                        {isVi ? "Xóa nội dung" : "Clear input"}
-                      </button>
-                    )}
+                    <span className="text-[11px] text-[var(--text-muted)]">
+                      {isVi ? "Tùy chọn" : "Optional"}
+                    </span>
                   </div>
-                  <input
-                    id="login-company-id"
-                    name="companyId"
-                    type="text"
-                    list="sso-unit-options"
-                    data-testid="login-company-id-input"
-                    value={companyId}
-                    onChange={(e) => {
-                      setCompanyId(e.target.value);
-                      setDiscoveryNotice(null);
-                    }}
-                    autoComplete="organization"
-                    autoCorrect="off"
-                    autoCapitalize="none"
-                    spellCheck={false}
-                    enterKeyHint="next"
-                    placeholder={isVi ? "Mã đơn vị (vd: qts) hoặc để trống" : "Unit ID (e.g. qts) or leave blank"}
-                    className="wm-input h-11 px-3.5 text-sm font-mono"
-                  />
-                  {publicTenants.length > 0 && (
-                    <datalist id="sso-unit-options">
-                      {publicTenants.map((unit) => (
-                        <option key={unit.id} value={unit.unitCode}>
-                          {unit.displayName}
-                        </option>
-                      ))}
-                    </datalist>
-                  )}
-                  {rememberedSlug && !discoveryNotice && (
-                    <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-xs leading-relaxed text-[var(--text-muted)]">
-                      <span>
-                        {isRememberedActive
+                  <div className="auth-field-wrap pr-1.5">
+                    <span className="auth-field-icon" aria-hidden="true">
+                      <BuildingIcon className="h-4 w-4" />
+                    </span>
+                    <input
+                      ref={unitInputRef}
+                      id="login-company-id"
+                      name="companyId"
+                      type="text"
+                      role={publicTenants.length > 0 ? "combobox" : undefined}
+                      aria-expanded={publicTenants.length > 0 ? unitPickerOpen : undefined}
+                      aria-controls={publicTenants.length > 0 ? "login-unit-listbox" : undefined}
+                      aria-autocomplete={publicTenants.length > 0 ? "list" : undefined}
+                      data-testid="login-company-id-input"
+                      value={companyId}
+                      onFocus={() => {
+                        if (publicTenants.length > 0 && companyId.trim() === "") {
+                          setUnitPickerShowAll(true);
+                          setUnitPickerOpen(true);
+                        }
+                      }}
+                      onChange={(e) => {
+                        setCompanyId(e.target.value);
+                        setDiscoveryNotice(null);
+                        if (publicTenants.length > 0) {
+                          setUnitPickerShowAll(false);
+                          setUnitPickerOpen(true);
+                          setUnitPickerHighlight(-1);
+                        }
+                      }}
+                      onKeyDown={handleUnitInputKeyDown}
+                      autoComplete="organization"
+                      autoCorrect="off"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      enterKeyHint="next"
+                      placeholder={
+                        publicTenants.length > 0
                           ? isVi
-                            ? `Đang dùng đơn vị đã nhớ (${verifiedUnitName ?? rememberedSlug}).`
-                            : `Using remembered unit (${verifiedUnitName ?? rememberedSlug}).`
+                            ? "Chọn hoặc nhập mã đơn vị"
+                            : "Select or enter unit ID"
                           : isVi
-                            ? `Đơn vị đã nhớ: ${verifiedUnitName ?? rememberedSlug}`
-                            : `Remembered unit: ${verifiedUnitName ?? rememberedSlug}`}
-                      </span>
-                      <button
-                        type="button"
-                        data-testid="forget-company-id-btn"
-                        onClick={handleForgetRememberedUnit}
-                        className="shrink-0 whitespace-nowrap border-0 bg-transparent p-0 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--sem-red-text)] cursor-pointer"
-                      >
-                        {isVi ? "Quên đơn vị này" : "Forget unit"}
-                      </button>
+                            ? "Nhập mã đơn vị (vd: qts)"
+                            : "Enter unit ID (e.g. qts)"
+                      }
+                      className="auth-field-input"
+                    />
+                    <div className="flex shrink-0 items-center gap-1">
+                      {verifiedUnitName && (
+                        <span
+                          data-testid="verified-unit-pill"
+                          title={verifiedUnitName}
+                          className="inline-flex max-w-[7.5rem] items-center gap-1.5 rounded-md bg-[var(--sem-green-bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--sem-green-text)]"
+                        >
+                          <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--sem-green-dot)]" aria-hidden="true" />
+                          <span className="truncate">{verifiedUnitName}</span>
+                        </span>
+                      )}
+                      {hasUnitValue && (
+                        <button
+                          type="button"
+                          data-testid="clear-company-id-btn"
+                          aria-label={isVi ? "Xóa đơn vị" : "Clear unit"}
+                          title={isVi ? "Xóa đơn vị" : "Clear unit"}
+                          onClick={handleForgetRememberedUnit}
+                          className="auth-inline-btn"
+                        >
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <path d="M18 6 6 18" />
+                            <path d="m6 6 12 12" />
+                          </svg>
+                        </button>
+                      )}
+                      {publicTenants.length > 0 && (
+                        <button
+                          type="button"
+                          data-testid="unit-picker-toggle-btn"
+                          aria-label={isVi ? "Chọn đơn vị" : "Choose unit"}
+                          aria-expanded={unitPickerOpen}
+                          onClick={() => {
+                            setUnitPickerOpen((prev) => {
+                              const next = !prev;
+                              if (next) {
+                                setUnitPickerShowAll(true);
+                                setUnitPickerHighlight(-1);
+                              }
+                              return next;
+                            });
+                          }}
+                          className="auth-inline-btn"
+                        >
+                          <svg
+                            width="15"
+                            height="15"
+                            viewBox="0 0 20 20"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="1.7"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            aria-hidden="true"
+                            className={`transition-transform duration-150 ${unitPickerOpen ? "rotate-180" : ""}`}
+                          >
+                            <path d="m6 8 4 4 4-4" />
+                          </svg>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {unitPickerOpen && filteredUnits.length > 0 && (
+                    <div
+                      id="login-unit-listbox"
+                      role="listbox"
+                      data-testid="unit-picker-popover"
+                      aria-label={isVi ? "Danh sách đơn vị" : "Units"}
+                      className="auth-unit-popover"
+                    >
+                      {filteredUnits.map((unit, idx) => {
+                        const isSelected = unit.unitCode.toLowerCase() === companyId.trim().toLowerCase();
+                        const isHighlighted = idx === unitPickerHighlight;
+                        return (
+                          <button
+                            key={unit.id}
+                            type="button"
+                            role="option"
+                            aria-selected={isSelected}
+                            data-testid={`unit-option-${unit.unitCode}`}
+                            onMouseDown={(e) => e.preventDefault()}
+                            onMouseEnter={() => setUnitPickerHighlight(idx)}
+                            onClick={() => handleSelectUnitOption(unit)}
+                            className={`apple-select-option ${
+                              isSelected ? "apple-select-option-selected" : ""
+                            } ${isHighlighted ? "apple-select-option-active" : ""}`}
+                          >
+                            <span className="flex min-w-0 items-center gap-2">
+                              <span className="truncate font-medium">{unit.displayName}</span>
+                              <span className="shrink-0 rounded bg-[var(--surface-inset)] px-1.5 py-0.5 font-mono text-[11px] font-normal text-[var(--text-muted)]">
+                                {unit.unitCode}
+                              </span>
+                            </span>
+                            {isSelected && (
+                              <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0">
+                                <path d="M5 10.5 8.5 14 15 6.5" />
+                              </svg>
+                            )}
+                          </button>
+                        );
+                      })}
                     </div>
                   )}
                 </div>
@@ -900,28 +1088,54 @@ export function App() {
                 <div>
                   <label
                     htmlFor="login-email"
-                    className="mb-1.5 block text-sm font-medium text-[var(--text-primary)]"
+                    className="mb-1.5 block text-[0.8125rem] font-medium text-[var(--text-primary)]"
                   >
                     {isVi ? "Email hoặc tên đăng nhập" : "Email or username"}
                   </label>
-                  <input
-                    id="login-email"
-                    name="username"
-                    type="text"
-                    data-testid="login-email-input"
-                    value={loginEmail}
-                    onChange={(e) => {
-                      setLoginEmail(e.target.value);
-                      setDiscoveryNotice(null);
-                    }}
-                    autoComplete="username"
-                    autoCorrect="off"
-                    autoCapitalize="none"
-                    spellCheck={false}
-                    enterKeyHint="next"
-                    placeholder={isVi ? "ten@congty.vn hoặc superadmin" : "name@company.vn or superadmin"}
-                    className="wm-input h-11 px-3.5 text-sm"
-                  />
+                  <div className="auth-field-wrap pr-1.5">
+                    <span className="auth-field-icon" aria-hidden="true">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                        <circle cx="12" cy="8" r="4" />
+                        <path d="M5 20a7 7 0 0 1 14 0" />
+                      </svg>
+                    </span>
+                    <input
+                      ref={emailInputRef}
+                      id="login-email"
+                      name="username"
+                      type="text"
+                      data-testid="login-email-input"
+                      value={loginEmail}
+                      onChange={(e) => {
+                        setLoginEmail(e.target.value);
+                        setDiscoveryNotice(null);
+                      }}
+                      autoComplete="username"
+                      autoCorrect="off"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      enterKeyHint="next"
+                      placeholder={isVi ? "ten@congty.vn hoặc superadmin" : "name@company.vn or superadmin"}
+                      className="auth-field-input"
+                    />
+                    {loginEmail.length > 0 && (
+                      <button
+                        type="button"
+                        aria-label={isVi ? "Xóa email" : "Clear email"}
+                        onClick={() => {
+                          setLoginEmail("");
+                          setDiscoveryNotice(null);
+                          emailInputRef.current?.focus();
+                        }}
+                        className="auth-inline-btn"
+                      >
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M18 6 6 18" />
+                          <path d="m6 6 12 12" />
+                        </svg>
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 {/* Hàng 3: Mật khẩu */}
@@ -929,7 +1143,7 @@ export function App() {
                   <div className="mb-1.5 flex items-center justify-between gap-2">
                     <label
                       htmlFor="login-password"
-                      className="block text-sm font-medium text-[var(--text-primary)]"
+                      className="block text-[0.8125rem] font-medium text-[var(--text-primary)]"
                     >
                       {isVi ? "Mật khẩu" : "Password"}
                     </label>
@@ -942,7 +1156,13 @@ export function App() {
                       {isVi ? "Quên mật khẩu?" : "Forgot password?"}
                     </button>
                   </div>
-                  <div className="relative">
+                  <div className="auth-field-wrap pr-1.5">
+                    <span className="auth-field-icon" aria-hidden="true">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                        <rect width="16" height="11" x="4" y="10" rx="2.5" />
+                        <path d="M8 10V7a4 4 0 0 1 8 0v3" />
+                      </svg>
+                    </span>
                     <input
                       id="login-password"
                       name="password"
@@ -953,41 +1173,54 @@ export function App() {
                         setLoginPassword(e.target.value);
                         setDiscoveryNotice(null);
                       }}
+                      onKeyDown={syncCapsLock}
+                      onKeyUp={syncCapsLock}
+                      onBlur={() => setCapsLockOn(false)}
                       autoComplete="current-password"
                       enterKeyHint="go"
                       placeholder={isVi ? "Nhập mật khẩu" : "Enter password"}
-                      className="wm-input h-11 pl-3.5 pr-11 text-sm"
+                      className="auth-field-input"
                     />
-                    <button
-                      type="button"
-                      data-testid="toggle-password-visibility-btn"
-                      onClick={() => setShowLoginPassword((prev) => !prev)}
-                      aria-label={
-                        showLoginPassword
-                          ? isVi
-                            ? "Ẩn mật khẩu"
-                            : "Hide password"
-                          : isVi
-                            ? "Hiện mật khẩu"
-                            : "Show password"
-                      }
-                      aria-pressed={showLoginPassword}
-                      className="absolute inset-y-0 right-0 flex items-center border-0 bg-transparent px-3 text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
-                    >
-                      {showLoginPassword ? (
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                          <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
-                          <circle cx="12" cy="12" r="3" />
-                        </svg>
-                      ) : (
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                          <path d="M9.88 9.88a3 3 0 1 0 4.24 4.24" />
-                          <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c6.5 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68" />
-                          <path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3.5 7 10 7a9.74 9.74 0 0 0 5.39-1.61" />
-                          <line x1="2" x2="22" y1="2" y2="22" />
-                        </svg>
+                    <div className="flex shrink-0 items-center gap-1">
+                      {capsLockOn && (
+                        <span
+                          role="status"
+                          className="rounded bg-[var(--sem-amber-bg)] px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-[var(--sem-amber-text)]"
+                        >
+                          CAPS
+                        </span>
                       )}
-                    </button>
+                      <button
+                        type="button"
+                        data-testid="toggle-password-visibility-btn"
+                        onClick={() => setShowLoginPassword((prev) => !prev)}
+                        aria-label={
+                          showLoginPassword
+                            ? isVi
+                              ? "Ẩn mật khẩu"
+                              : "Hide password"
+                            : isVi
+                              ? "Hiện mật khẩu"
+                              : "Show password"
+                        }
+                        aria-pressed={showLoginPassword}
+                        className="auth-inline-btn"
+                      >
+                        {showLoginPassword ? (
+                          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
+                            <circle cx="12" cy="12" r="3" />
+                          </svg>
+                        ) : (
+                          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <path d="M9.88 9.88a3 3 0 1 0 4.24 4.24" />
+                            <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c6.5 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68" />
+                            <path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3.5 7 10 7a9.74 9.74 0 0 0 5.39-1.61" />
+                            <line x1="2" x2="22" y1="2" y2="22" />
+                          </svg>
+                        )}
+                      </button>
+                    </div>
                   </div>
                 </div>
 
@@ -995,19 +1228,25 @@ export function App() {
                   <p
                     role="status"
                     data-testid="email-discovery-notice"
-                    className="m-0 rounded-lg border border-[var(--sem-amber-border)] bg-[var(--sem-amber-bg)] px-3 py-2 text-xs leading-relaxed text-[var(--sem-amber-text)]"
+                    className="m-0 rounded-[10px] border border-[var(--sem-amber-border)] bg-[var(--sem-amber-bg)] px-3.5 py-2.5 text-xs leading-relaxed text-[var(--sem-amber-text)]"
                   >
                     {discoveryNotice}
                   </p>
                 )}
 
-                <div className="space-y-2.5 pt-1">
+                <div className="space-y-3 pt-1.5">
                   <button
                     type="submit"
                     disabled={discovering}
                     data-testid="login-platform-btn"
-                    className="wm-btn-primary h-11 w-full text-[0.9375rem] font-semibold"
+                    className="wm-btn-primary h-11 w-full rounded-[10px] text-[0.9375rem] font-semibold"
                   >
+                    {discovering && (
+                      <svg className="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="3" />
+                        <path className="opacity-90" fill="currentColor" d="M4 12a8 8 0 0 1 8-8v3a5 5 0 0 0-5 5H4Z" />
+                      </svg>
+                    )}
                     {discovering
                       ? isVi
                         ? "Đang đăng nhập..."
@@ -1033,13 +1272,23 @@ export function App() {
                               : "Continue"}
                   </button>
 
+                  <div className="auth-divider" aria-hidden="true">
+                    <span>{isVi ? "hoặc" : "or"}</span>
+                  </div>
+
                   <button
                     type="button"
                     disabled={discovering}
                     data-testid="login-passkey-btn"
                     onClick={() => void handlePasskeyShortcut()}
-                    className="wm-btn-secondary h-10 w-full text-xs font-medium"
+                    className="wm-btn-secondary h-11 w-full rounded-[10px] text-[0.8125rem] font-medium"
                   >
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <circle cx="8.5" cy="11.5" r="4" />
+                      <path d="M12.5 11.5H21" />
+                      <path d="M18 11.5v3" />
+                      <path d="M15.5 11.5v2" />
+                    </svg>
                     {isVi
                       ? "Dùng Passkey (Windows Hello / Touch ID)"
                       : "Use Passkey (Windows Hello / Touch ID)"}

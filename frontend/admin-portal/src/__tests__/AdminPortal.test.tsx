@@ -709,8 +709,9 @@ describe("Custom Admin Portal", () => {
         expect(screen.getByTestId("login-company-id-input")).toHaveValue("dv-1001");
       });
 
-      // Clicking "Quên đơn vị này" removes cached Company ID
-      await user.click(screen.getByTestId("forget-company-id-btn"));
+      // Clicking inline clear button clears input AND removes cached Company ID (no "Đang dùng đơn vị đã nhớ" clutter)
+      expect(screen.queryByText(/Đang dùng đơn vị đã nhớ/i)).not.toBeInTheDocument();
+      await user.click(screen.getByTestId("clear-company-id-btn"));
       expect(screen.getByTestId("login-company-id-input")).toHaveValue("");
       expect(window.localStorage.getItem(REMEMBERED_COMPANY_ID_KEY)).toBeNull();
     } finally {

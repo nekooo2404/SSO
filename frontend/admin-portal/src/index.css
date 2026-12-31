@@ -391,18 +391,154 @@ select {
 .auth-focal-card {
   background-color: #ffffff;
   border: 1px solid #d8e2ef;
-  border-radius: 14px;
+  border-radius: 16px;
   box-shadow:
-    0 20px 44px -16px rgba(15, 23, 42, 0.12),
-    0 4px 12px -4px rgba(15, 23, 42, 0.06);
+    0 20px 44px -16px rgba(15, 23, 42, 0.11),
+    0 4px 12px -4px rgba(15, 23, 42, 0.05);
 }
 
 [data-theme="dark"] .auth-focal-card {
   background-color: #131e31;
   border-color: rgba(148, 163, 184, 0.18);
   box-shadow:
-    0 24px 52px -12px rgba(0, 0, 0, 0.55),
-    0 6px 18px -4px rgba(0, 0, 0, 0.35);
+    0 24px 52px -12px rgba(0, 0, 0, 0.52),
+    0 6px 18px -4px rgba(0, 0, 0, 0.32);
+}
+
+/* Unified cohesive login input container (leading icon + input + inline actions) */
+.auth-field-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background-color: var(--surface-control);
+  transition:
+    border-color 150ms var(--ease-standard),
+    box-shadow 150ms var(--ease-standard),
+    background-color 150ms var(--ease-standard);
+}
+
+.auth-field-wrap:hover {
+  border-color: color-mix(in srgb, var(--accent-primary) 38%, var(--border-strong));
+}
+
+.auth-field-wrap:focus-within {
+  border-color: var(--accent-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-primary) 16%, transparent);
+}
+
+.auth-field-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  padding-left: 0.8rem;
+  color: var(--text-muted);
+  pointer-events: none;
+  transition: color 150ms var(--ease-standard);
+}
+
+.auth-field-wrap:focus-within .auth-field-icon {
+  color: var(--accent-primary);
+}
+
+.auth-field-input {
+  width: 100%;
+  min-width: 0;
+  height: 2.625rem;
+  border: 0;
+  background: transparent;
+  padding: 0 0.6rem;
+  font-family: inherit;
+  font-size: 0.9rem;
+  color: var(--text-primary);
+  outline: none;
+}
+
+.auth-field-input::placeholder {
+  color: var(--text-muted);
+  opacity: 0.82;
+}
+
+.auth-field-input:focus-visible {
+  outline: none;
+}
+
+.auth-inline-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  flex-shrink: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition:
+    background-color 120ms var(--ease-standard),
+    color 120ms var(--ease-standard);
+}
+
+.auth-inline-btn:hover {
+  background-color: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.auth-unit-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 40;
+  max-height: 14rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0.25rem;
+  border-radius: 12px;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--surface-card);
+  box-shadow:
+    0 14px 36px rgba(15, 23, 42, 0.14),
+    0 2px 8px rgba(15, 23, 42, 0.06);
+  animation: apple-select-in 140ms var(--ease-spring) backwards;
+}
+
+[data-theme="dark"] .auth-unit-popover {
+  border-color: var(--border-strong);
+  box-shadow:
+    0 18px 44px rgba(0, 0, 0, 0.55),
+    0 2px 10px rgba(0, 0, 0, 0.35);
+}
+
+.auth-unit-popover::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.auth-unit-popover::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  background-clip: content-box;
+  min-height: 28px;
+}
+
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+}
+
+.auth-divider::before,
+.auth-divider::after {
+  content: "";
+  flex: 1 1 auto;
+  height: 1px;
+  background-color: var(--border-subtle);
 }
 
 /* Authenticated Workspace Shell: Persistent QTS Midnight rail + calm flat plane */
