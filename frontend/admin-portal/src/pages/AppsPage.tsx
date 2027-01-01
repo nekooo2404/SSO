@@ -797,6 +797,33 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
                         {m.apps.finalizeOffboardButton}
                       </button>
                     )}
+                    {app.status === "DRAFT" && currentUser?.role === "GLOBAL_ADMIN" && (
+                      <button
+                        type="button"
+                        data-testid={`delete-draft-app-btn-${app.id}`}
+                        onClick={() =>
+                          setConfirmState({
+                            title: locale === "vi" ? "Xóa ứng dụng nháp" : "Delete draft application",
+                            description:
+                              locale === "vi"
+                                ? `Xóa vĩnh viễn ứng dụng nháp "${app.displayName}" (${app.clientId})? Mọi yêu cầu phê duyệt đăng ký đang chờ của ứng dụng này cũng sẽ được thu hồi.`
+                                : `Permanently delete draft application "${app.displayName}" (${app.clientId})? Any pending registration approval will also be withdrawn.`,
+                            confirmLabel: locale === "vi" ? "Xóa bản nháp" : "Delete draft",
+                            destructive: true,
+                            onConfirm: () =>
+                              runAction(
+                                () => apiClient.deleteDraftApp(app.id),
+                                locale === "vi"
+                                  ? `Đã xóa ứng dụng nháp "${app.displayName}".`
+                                  : `Deleted draft application "${app.displayName}".`
+                              )
+                          })
+                        }
+                        className="wm-btn-danger-solid py-1.5 px-3 text-xs"
+                      >
+                        {locale === "vi" ? "Xóa bản nháp" : "Delete draft"}
+                      </button>
+                    )}
                     {app.status !== "DETACHED" && app.status !== "DELETED" && app.status !== "DRAFT" && (
                       <ActionMenu
                         ariaLabel={

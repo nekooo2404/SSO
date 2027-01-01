@@ -8,6 +8,7 @@ import jakarta.validation.constraints.NotNull;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -195,6 +196,16 @@ public class AppController {
                 result.finalized(),
                 toAppResponse(appRegistryService.loadWithIpConfigs(result.app()))
         ));
+    }
+
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Void> deleteDraftApp(
+            @PathVariable("id") UUID id,
+            Authentication authentication
+    ) {
+        AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
+        appRegistryService.deleteDraftApp(principal, id);
+        return ResponseEntity.noContent().build();
     }
 
     private AppApprovalResponse toApprovalResponse(AppRegistryService.AppApprovalSubmission submission) {

@@ -484,6 +484,12 @@ class AdminApiClient {
     );
   }
 
+  deleteDraftApp(id: string): Promise<void> {
+    return this.request<void>(`/api/v1/admin/apps/${encodeURIComponent(id)}`, {
+      method: "DELETE"
+    });
+  }
+
   listUsers(tenantId?: string): Promise<UserResponse[]> {
     return this.request<UserResponse[]>(`/api/v1/admin/users${buildQuery({ tenantId })}`);
   }

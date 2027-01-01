@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { apiClient } from "../api/client";
 import type { AdminMeResponse, TenantGovernanceOverview } from "../api/types";
 import { App } from "../App";
+import { AppsPage } from "../pages/AppsPage";
 import { GovernancePage } from "../pages/GovernancePage";
 import { SecurityCenterPage } from "../pages/SecurityCenterPage";
 import { TrustStatusPage } from "../pages/TrustStatusPage";
@@ -497,6 +498,100 @@ describe("Frontend security & bug fixes", () => {
 
     await waitFor(() => {
       expect(screen.getByTestId("temp-password-line-NV-001")).toHaveTextContent("StrongTemp@2026!");
+    });
+  });
+
+  it("AppsPage lets GLOBAL_ADMIN delete DRAFT apps via confirm dialog and hides the button for non-superadmins or ACTIVE apps", async () => {
+    const superUser: AdminMeResponse = {
+      issuer: "https://sso.qtsgroup.vn/realms/platform",
+      subject: "sa-1",
+      email: "superadmin",
+      role: "GLOBAL_ADMIN",
+      tenantId: null,
+      authTime: "2026-12-27T00:00:00Z",
+      global: true
+    };
+    const ownerUser: AdminMeResponse = {
+      issuer: "https://sso.qtsgroup.vn/realms/qts",
+      subject: "owner-1",
+      email: "owner@qtsgroup.vn",
+      role: "TENANT_ADMIN",
+      tenantId: "t-1",
+      authTime: "2026-12-27T00:00:00Z",
+      global: false
+    };
+
+    const draftApp = {
+      id: "app-draft-1",
+      tenantId: "t-1",
+      appCode: "draftcrm",
+      environment: "PROD",
+      clientId: "qts-draftcrm-prod",
+      displayName: "CRM Draft",
+      ownerEmail: "it@qtsgroup.vn",
+      fqdn: "crm.qtsgroup.vn",
+      redirectUris: ["https://crm.qtsgroup.vn/cb"],
+      logoutUri: null,
+      backchannelLogoutUri: null,
+      probeExemptNa: true,
+      secretHandedOff: false,
+      status: "DRAFT",
+      vaultSecretPath: null,
+      version: 0,
+      tombstoneAt: null,
+      createdAt: "2026-12-27T00:00:00Z",
+      updatedAt: "2026-12-27T00:00:00Z",
+      activeIpConfig: null,
+      stagedIpConfig: null,
+      ipConfigs: []
+    };
+    const activeApp = {
+      ...draftApp,
+      id: "app-active-1",
+      appCode: "qsystem",
+      clientId: "qsystem",
+      displayName: "QSystem",
+      status: "ACTIVE"
+    };
+
+    let deleted = false;
+    const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/api/v1/admin/apps/app-draft-1") && init?.method === "DELETE") {
+        deleted = true;
+        return Promise.resolve(new Response(null, { status: 204 }));
+      }
+      if (url.includes("/api/v1/admin/apps")) {
+        return Promise.resolve(jsonResponse(deleted ? [activeApp] : [draftApp, activeApp]));
+      }
+      if (url.includes("/api/v1/admin/tenants")) {
+        return Promise.resolve(jsonResponse([]));
+      }
+      return Promise.resolve(jsonResponse([]));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    // 1. Non-superadmin (TENANT_ADMIN) MUST NOT see delete-draft button
+    const ownerView = render(<AppsPage locale="vi" currentUser={ownerUser} />);
+    await waitFor(() => expect(screen.getByText("CRM Draft")).toBeInTheDocument());
+    expect(screen.queryByTestId("delete-draft-app-btn-app-draft-1")).not.toBeInTheDocument();
+    ownerView.unmount();
+
+    // 2. Superadmin sees delete-draft button ONLY on DRAFT app (NOT on ACTIVE app) and can delete via ConfirmDialog
+    const user = userEvent.setup();
+    render(<AppsPage locale="vi" currentUser={superUser} />);
+    await waitFor(() => expect(screen.getByTestId("delete-draft-app-btn-app-draft-1")).toBeInTheDocument());
+    expect(screen.queryByTestId("delete-draft-app-btn-app-active-1")).not.toBeInTheDocument();
+
+    await user.click(screen.getByTestId("delete-draft-app-btn-app-draft-1"));
+    await waitFor(() => expect(screen.getByText(/Xóa ứng dụng nháp/i)).toBeInTheDocument());
+
+    const confirmButtons = screen.getAllByRole("button", { name: /^Xóa bản nháp$/i });
+    await user.click(confirmButtons[confirmButtons.length - 1]);
+
+    await waitFor(() => {
+      expect(deleted).toBe(true);
+      expect(screen.queryByText("CRM Draft")).not.toBeInTheDocument();
     });
   });
 });

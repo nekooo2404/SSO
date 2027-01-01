@@ -58,6 +58,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -1085,6 +1086,71 @@ class AppRegistryTest {
                 "Approved helper app"
         );
         return applicationRepository.findById(submission.app().getId()).orElseThrow();
+    }
+
+    @Test
+    void superadminCanDeleteDraftAppAndWithdrawPendingApprovalWhileNonSuperadminAndNonDraftAreRejected() throws Exception {
+        String draftClientId = tenantA.getSlug() + "-draft-del-" + shortId();
+        AppRegistryService.AppApprovalSubmission draftSub = appRegistryService.requestRegisterApp(
+                tenantAdminA,
+                new AppRegistryService.RegisterAppCmd(
+                        tenantA.getId(),
+                        "draftdel",
+                        "PROD",
+                        draftClientId,
+                        "Draft Deletable App",
+                        "owner@a.vn",
+                        "draftdel.a.vn",
+                        List.of("https://draftdel.a.vn/cb"),
+                        null,
+                        null,
+                        true,
+                        List.of("10.20.50.10/32"),
+                        null,
+                        443,
+                        "/health",
+                        false,
+                        "op-draft-del-" + shortId()
+                )
+        );
+        UUID draftAppId = draftSub.app().getId();
+        UUID pendingApprovalId = draftSub.approvalRequest().getId();
+        assertThat(draftSub.app().getStatus()).isEqualTo(AppStatus.DRAFT);
+
+        // 1. TENANT_ADMIN and SECURITY_APPROVER are forbidden from deleting DRAFT apps (403)
+        mockMvc.perform(delete("/api/v1/admin/apps/{id}", draftAppId)
+                        .with(freshJwt(tenantAdminA)))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(delete("/api/v1/admin/apps/{id}", draftAppId)
+                        .with(freshJwt(securityApprover)))
+                .andExpect(status().isForbidden());
+        assertThat(applicationRepository.findById(draftAppId)).isPresent();
+
+        // 2. Superadmin (GLOBAL_ADMIN) deletes DRAFT app -> 204 No Content, withdraws pending approval, removes IP configs
+        mockMvc.perform(delete("/api/v1/admin/apps/{id}", draftAppId)
+                        .with(freshJwt(globalAdmin)))
+                .andExpect(status().isNoContent());
+
+        assertThat(applicationRepository.findById(draftAppId)).isEmpty();
+        assertThat(appIpConfigRepository.findByApplicationIdOrderByConfigVersionDesc(draftAppId)).isEmpty();
+        assertThat(approvalRequestRepository.findById(pendingApprovalId))
+                .isPresent()
+                .get()
+                .satisfies(req -> assertThat(req.getStatus()).isEqualTo(ApprovalStatus.WITHDRAWN));
+        assertThat(auditLogRepository.findByTenantIdOrderByCreatedAtDesc(tenantA.getId()))
+                .anySatisfy(log -> {
+                    assertThat(log.getAction()).isEqualTo("APP_DRAFT_DELETE");
+                    assertThat(log.getOutcome()).isEqualTo("DELETED");
+                    assertThat(log.getTargetId()).isEqualTo(draftAppId.toString());
+                });
+
+        // 3. Non-DRAFT app (REGISTERED / ACTIVE) cannot be deleted directly even by Superadmin -> 409 Conflict
+        ApplicationEntity registeredApp = registerAndApproveExemptApp(tenantA, tenantAdminA, "keepactive", "PROD");
+        assertThat(registeredApp.getStatus()).isEqualTo(AppStatus.REGISTERED);
+        mockMvc.perform(delete("/api/v1/admin/apps/{id}", registeredApp.getId())
+                        .with(freshJwt(globalAdmin)))
+                .andExpect(status().isConflict());
+        assertThat(applicationRepository.findById(registeredApp.getId())).isPresent();
     }
 
     private void assertSecretNeverLeakedInDbOrAudit(String secret, String opId) {

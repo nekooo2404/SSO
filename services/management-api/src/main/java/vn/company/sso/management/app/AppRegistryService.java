@@ -14,6 +14,7 @@ import vn.company.sso.management.governance.ActionType;
 import vn.company.sso.management.governance.ApprovalRequestEntity;
 import vn.company.sso.management.governance.ApprovalRequestRepository;
 import vn.company.sso.management.governance.ApprovalService;
+import vn.company.sso.management.governance.ApprovalStatus;
 import vn.company.sso.management.keycloak.KeycloakAdminGateway;
 import vn.company.sso.management.outbox.OutboxEventEntity;
 import vn.company.sso.management.outbox.OutboxService;
@@ -851,6 +852,100 @@ public class AppRegistryService {
                 )
         );
         return new FinalizeOffboardResult(deleted, "DELETED", true);
+    }
+
+    /**
+     * Permanently deletes an unprovisioned DRAFT application and withdraws any pending
+     * APP_REGISTER approval requests referencing it. Strictly restricted to GLOBAL_ADMIN (Superadmin).
+     */
+    public void deleteDraftApp(AdminPrincipal actor, UUID appId) {
+        Objects.requireNonNull(actor, "actor must not be null");
+        Objects.requireNonNull(appId, "appId must not be null");
+
+        if (actor.role() != AdminRole.GLOBAL_ADMIN) {
+            recordAudit(
+                    CorrelationIdFilter.currentCorrelationId(),
+                    null,
+                    actor,
+                    actor.tenantId(),
+                    "APP_DRAFT_DELETE",
+                    appId.toString(),
+                    "DENIED",
+                    Map.of("reason", "superadmin_required", "role", actor.role().name())
+            );
+            throw new ForbiddenException("Only GLOBAL_ADMIN (Superadmin) can delete DRAFT applications");
+        }
+
+        ApplicationEntity app = loadAppOrThrow(appId);
+        if (app.getStatus() != AppStatus.DRAFT) {
+            recordAudit(
+                    CorrelationIdFilter.currentCorrelationId(),
+                    null,
+                    actor,
+                    app.getTenantId(),
+                    "APP_DRAFT_DELETE",
+                    app.getId().toString(),
+                    "DENIED",
+                    Map.of("reason", "app_not_draft", "status", app.getStatus().name(), "clientId", app.getClientId())
+            );
+            throw new ConflictException(
+                    "APP_NOT_DRAFT: Only DRAFT applications can be deleted directly (status=" + app.getStatus() + ")"
+            );
+        }
+
+        List<String> withdrawnApprovalIds = Objects.requireNonNull(transactionTemplate.execute(status -> {
+            ApplicationEntity managed = loadAppOrThrow(appId);
+            if (managed.getStatus() != AppStatus.DRAFT) {
+                throw new ConflictException(
+                        "APP_NOT_DRAFT: Only DRAFT applications can be deleted directly (status=" + managed.getStatus() + ")"
+                );
+            }
+
+            Instant now = Instant.now();
+            List<ApprovalRequestEntity> pendingApprovals = approvalRequestRepository
+                    .findByTenantIdOrderByCreatedAtDesc(managed.getTenantId()).stream()
+                    .filter(req -> req.getStatus() == ApprovalStatus.PENDING
+                            && req.getActionType() == ActionType.APP_REGISTER
+                            && managed.getId().toString().equals(req.getTargetId()))
+                    .toList();
+
+            List<String> withdrawnIds = new ArrayList<>();
+            for (ApprovalRequestEntity req : pendingApprovals) {
+                req.setStatus(ApprovalStatus.WITHDRAWN);
+                req.setApproverIss(actor.issuer());
+                req.setApproverSub(actor.subject());
+                req.setDecisionReason("Draft application deleted by Superadmin");
+                req.setUpdatedAt(now);
+                withdrawnIds.add(req.getId().toString());
+            }
+            if (!pendingApprovals.isEmpty()) {
+                approvalRequestRepository.saveAllAndFlush(pendingApprovals);
+            }
+
+            appIpConfigRepository.deleteByApplicationId(managed.getId());
+            appIpConfigRepository.flush();
+            applicationRepository.delete(managed);
+            applicationRepository.flush();
+            return withdrawnIds;
+        }));
+
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("appCode", app.getAppCode());
+        details.put("clientId", app.getClientId());
+        details.put("displayName", app.getDisplayName());
+        details.put("environment", app.getEnvironment());
+        details.put("withdrawnApprovalIds", withdrawnApprovalIds);
+
+        recordAudit(
+                CorrelationIdFilter.currentCorrelationId(),
+                null,
+                actor,
+                app.getTenantId(),
+                "APP_DRAFT_DELETE",
+                app.getId().toString(),
+                "DELETED",
+                details
+        );
     }
 
     private ApplicationEntity loadAppOrThrow(UUID appId) {
