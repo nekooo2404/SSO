@@ -168,6 +168,10 @@ public class ApplicationEntity {
         return probeExemptNa;
     }
 
+    public void setProbeExemptNa(boolean probeExemptNa) {
+        this.probeExemptNa = probeExemptNa;
+    }
+
     public boolean isSecretHandedOff() {
         return secretHandedOff;
     }

@@ -42,10 +42,50 @@ function splitList(raw: string): string[] {
     .filter((s) => s.length > 0);
 }
 
+function describeProbeErrorHint(rawError: string | null | undefined, locale: Locale): string | null {
+  if (!rawError) return null;
+  const lower = rawError.toLowerCase();
+  if (lower.includes("internal_error") || lower.includes("handshake") || lower.includes("ssl") || lower.includes("certificate")) {
+    return locale === "vi"
+      ? "Máy chủ đích chưa cấu hình chứng chỉ SSL/HTTPS (Reverse Proxy) cho tên miền này trên cổng 443."
+      : "The target server does not have a valid SSL/HTTPS certificate (Reverse Proxy) configured for this domain on port 443.";
+  }
+  if (lower.includes("outside approved service cidrs")) {
+    return locale === "vi"
+      ? "IP thực tế mà tên miền đang trỏ tới không nằm trong dải IP/CIDR đã khai báo."
+      : "The DNS-resolved IP of this domain is outside the declared service CIDRs.";
+  }
+  if (lower.includes("dns resolution")) {
+    return locale === "vi"
+      ? "Chưa phân giải được DNS của tên miền ứng dụng."
+      : "Unable to resolve DNS for the application domain.";
+  }
+  if (lower.includes("timed out") || lower.includes("refused")) {
+    return locale === "vi"
+      ? "Không thể kết nối tới cổng dịch vụ (kiểm tra firewall hoặc ứng dụng đã chạy chưa)."
+      : "Cannot connect to the service port (check firewall or ensure the app is running).";
+  }
+  if (lower.includes("http 404") || lower.includes("http 5")) {
+    return locale === "vi"
+      ? "Đường dẫn kiểm tra sức khỏe (health path) không trả về HTTP 200."
+      : "The health check endpoint did not return HTTP 200.";
+  }
+  if (lower.includes("redirect")) {
+    return locale === "vi"
+      ? "Đường dẫn health check đang chuyển hướng (HTTP 3xx); hãy trỏ thẳng tới endpoint trả về 200 OK."
+      : "The health endpoint returned an HTTP 3xx redirect; point directly to a 200 OK endpoint.";
+  }
+  return null;
+}
+
 export function AppsPage({ locale, currentUser }: AppsPageProps) {
   const m = messages[locale];
   const canProvisionApps =
     currentUser?.role === "GLOBAL_ADMIN" || currentUser?.role === "TENANT_ADMIN";
+  const canExemptNetworkProbe =
+    currentUser?.role === "GLOBAL_ADMIN" || currentUser?.role === "SECURITY_APPROVER";
+  const canRetryNetworkProbe =
+    canProvisionApps || currentUser?.role === "SECURITY_APPROVER";
   const secretTitleId = useId();
   const tenantFilterId = useId();
   const secretDialogRef = useRef<HTMLDialogElement>(null);
@@ -718,20 +758,35 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
-                    {canProvisionApps && app.status === "PENDING_NETWORK" && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void runAction(
-                            () => apiClient.finalizeAppRegistration(app.id),
-                            m.apps.finalizeRegistration
-                          )
-                        }
-                        className="wm-btn-primary py-1.5 px-3 text-xs"
-                      >
-                        {m.apps.finalizeRegistration}
-                      </button>
-                    )}
+                    {canProvisionApps && app.status === "PENDING_NETWORK" && (() => {
+                      const probeReady =
+                        !app.stagedIpConfig ||
+                        app.stagedIpConfig.probeStatus === "PASSED" ||
+                        app.stagedIpConfig.probeStatus === "EXEMPT_NA";
+                      return (
+                        <button
+                          type="button"
+                          data-testid={`finalize-registration-btn-${app.id}`}
+                          disabled={!probeReady}
+                          title={
+                            probeReady
+                              ? undefined
+                              : locale === "vi"
+                                ? "Cần kiểm tra kết nối mạng thành công hoặc bỏ qua kiểm tra (N/A) trước khi hoàn tất."
+                                : "Network probe must pass or be marked exempt (N/A) before finalizing."
+                          }
+                          onClick={() =>
+                            void runAction(
+                              () => apiClient.finalizeAppRegistration(app.id),
+                              m.apps.finalizeRegistration
+                            )
+                          }
+                          className="wm-btn-primary py-1.5 px-3 text-xs disabled:opacity-50 disabled:cursor-not-allowed"
+                        >
+                          {m.apps.finalizeRegistration}
+                        </button>
+                      );
+                    })()}
                     {canProvisionApps && app.status === "REGISTERED" && (
                       <button
                         type="button"
@@ -828,7 +883,7 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
                         {locale === "vi" ? "Xóa bản nháp" : "Delete draft"}
                       </button>
                     )}
-                    {canProvisionApps && app.status !== "DETACHED" && app.status !== "DELETED" && app.status !== "DRAFT" && (
+                    {canProvisionApps && canManageSecretAndIp && (
                       <ActionMenu
                         ariaLabel={
                           locale === "vi"
@@ -864,70 +919,190 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
 
                 {(app.activeIpConfig || app.stagedIpConfig) && (
                   <div className="space-y-3 border-t border-[var(--border-subtle)] pt-3.5">
-                    {app.stagedIpConfig && (
-                      <div
-                        data-testid={`staged-ip-box-${app.stagedIpConfig.id}`}
-                        className="space-y-2 text-xs"
-                      >
-                        <div className="flex items-center justify-between gap-2 font-medium text-[var(--sem-amber-text)]">
-                          <span className="tabular-nums">{m.apps.stagedIpLabel}</span>
-                          <span className={`wm-pill ${statusPillClass(app.stagedIpConfig.probeStatus)}`}>
-                            <span
-                              className={`wm-dot ${statusDotClass(app.stagedIpConfig.probeStatus)}`}
-                              aria-hidden="true"
-                            />
-                            {statusLabel(app.stagedIpConfig.probeStatus, locale)}
-                          </span>
-                        </div>
-                        <div className="wm-alert-warning px-3 py-2 font-mono tabular-nums">
-                          {app.stagedIpConfig.serviceCidrs.join(", ")} :{app.stagedIpConfig.port}
-                          {app.stagedIpConfig.healthPath ? ` (${app.stagedIpConfig.healthPath})` : ""}
-                        </div>
-                        <div className="flex flex-wrap gap-2">
-                          <button
-                            type="button"
-                            data-testid={`ip-cutover-btn-${app.stagedIpConfig.id}`}
-                            onClick={() => {
-                              const stagedId = app.stagedIpConfig!.id;
-                              setConfirmState({
-                                title: m.apps.confirmCutoverTitle,
-                                description: m.apps.confirmCutoverBody(app.displayName),
-                                confirmLabel: m.apps.cutoverButton,
-                                destructive: false,
-                                onConfirm: () =>
-                                  runAction(
-                                    () => apiClient.cutoverAppIpConfig(app.id, stagedId),
-                                    m.apps.cutoverButton
-                                  )
-                              });
-                            }}
-                            className="wm-btn-primary py-1 px-2.5 text-xs"
+                    {app.stagedIpConfig && (() => {
+                      const staged = app.stagedIpConfig;
+                      const isInitialNetworkCheck = app.status === "PENDING_NETWORK";
+                      const isDraftNetworkPreview = app.status === "DRAFT";
+                      const isIpCutoverAllowed = canManageSecretAndIp;
+                      const stagedProbeReady =
+                        staged.probeStatus === "PASSED" || staged.probeStatus === "EXEMPT_NA";
+                      const stagedProbeFailed = staged.probeStatus === "FAILED";
+                      const errorHint = stagedProbeFailed
+                        ? describeProbeErrorHint(staged.probeLastError, locale)
+                        : null;
+                      const sectionHeading = isInitialNetworkCheck
+                        ? locale === "vi"
+                          ? "Kiểm tra kết nối mạng ban đầu"
+                          : "Initial network check"
+                        : isDraftNetworkPreview
+                          ? locale === "vi"
+                            ? "Cấu hình mạng đã khai báo"
+                            : "Declared network config"
+                          : m.apps.stagedIpLabel;
+
+                      return (
+                        <div
+                          data-testid={`staged-ip-box-${staged.id}`}
+                          className="space-y-2 text-xs"
+                        >
+                          <div
+                            className={`flex items-center justify-between gap-2 font-medium ${
+                              stagedProbeFailed
+                                ? "text-[var(--sem-red-text)]"
+                                : "text-[var(--sem-amber-text)]"
+                            }`}
                           >
-                            {m.apps.cutoverButton}
-                          </button>
-                          <button
-                            type="button"
-                            data-testid={`ip-rollback-btn-${app.stagedIpConfig.id}`}
-                            onClick={() => {
-                              const stagedId = app.stagedIpConfig!.id;
-                              setConfirmState({
-                                title: m.apps.confirmRollbackTitle,
-                                description: m.apps.confirmRollbackBody(app.displayName),
-                                confirmLabel: m.apps.rollbackButton,
-                                onConfirm: () =>
-                                  runAction(
-                                    () => apiClient.rollbackAppIpConfig(app.id, stagedId),
-                                    m.apps.rollbackButton
-                                  )
-                              });
-                            }}
-                            className="wm-btn-secondary py-1 px-2.5 text-xs"
+                            <span className="tabular-nums">{sectionHeading}</span>
+                            <span className={`wm-pill ${statusPillClass(staged.probeStatus)}`}>
+                              <span
+                                className={`wm-dot ${statusDotClass(staged.probeStatus)}`}
+                                aria-hidden="true"
+                              />
+                              {statusLabel(staged.probeStatus, locale)}
+                            </span>
+                          </div>
+                          <div
+                            className={`${
+                              stagedProbeFailed ? "wm-alert-danger" : "wm-alert-warning"
+                            } px-3 py-2 space-y-1`}
                           >
-                            {m.apps.rollbackButton}
-                          </button>
+                            <div className="font-mono tabular-nums">
+                              {staged.serviceCidrs.join(", ")} :{staged.port}
+                              {staged.healthPath ? ` (${staged.healthPath})` : ""}
+                            </div>
+                            {stagedProbeFailed && (
+                              <div
+                                data-testid={`staged-ip-error-${staged.id}`}
+                                className="space-y-0.5 text-[11px] leading-relaxed"
+                              >
+                                {errorHint && <div className="font-medium">{errorHint}</div>}
+                                {staged.probeLastError && (
+                                  <div className="font-mono opacity-85 break-all">
+                                    {locale === "vi" ? "Chi tiết kỹ thuật: " : "Details: "}
+                                    {staged.probeLastError}
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                          {(isIpCutoverAllowed ||
+                            (isInitialNetworkCheck &&
+                              ((stagedProbeFailed && canRetryNetworkProbe) ||
+                                (!stagedProbeReady && canExemptNetworkProbe)))) && (
+                            <div className="flex flex-wrap gap-2">
+                              {isIpCutoverAllowed && (
+                                <>
+                                  <button
+                                    type="button"
+                                    data-testid={`ip-cutover-btn-${staged.id}`}
+                                    disabled={!stagedProbeReady}
+                                    title={
+                                      stagedProbeReady
+                                        ? undefined
+                                        : locale === "vi"
+                                          ? "Cần kiểm tra kết nối IP mới thành công trước khi áp dụng."
+                                          : "New IP probe must pass before cutover."
+                                    }
+                                    onClick={() => {
+                                      const stagedId = staged.id;
+                                      setConfirmState({
+                                        title: m.apps.confirmCutoverTitle,
+                                        description: m.apps.confirmCutoverBody(app.displayName),
+                                        confirmLabel: m.apps.cutoverButton,
+                                        destructive: false,
+                                        onConfirm: () =>
+                                          runAction(
+                                            () => apiClient.cutoverAppIpConfig(app.id, stagedId),
+                                            m.apps.cutoverButton
+                                          )
+                                      });
+                                    }}
+                                    className="wm-btn-primary py-1 px-2.5 text-xs disabled:opacity-50 disabled:cursor-not-allowed"
+                                  >
+                                    {m.apps.cutoverButton}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    data-testid={`ip-rollback-btn-${staged.id}`}
+                                    onClick={() => {
+                                      const stagedId = staged.id;
+                                      setConfirmState({
+                                        title: m.apps.confirmRollbackTitle,
+                                        description: m.apps.confirmRollbackBody(app.displayName),
+                                        confirmLabel: m.apps.rollbackButton,
+                                        onConfirm: () =>
+                                          runAction(
+                                            () => apiClient.rollbackAppIpConfig(app.id, stagedId),
+                                            m.apps.rollbackButton
+                                          )
+                                      });
+                                    }}
+                                    className="wm-btn-secondary py-1 px-2.5 text-xs"
+                                  >
+                                    {m.apps.rollbackButton}
+                                  </button>
+                                </>
+                              )}
+                              {(isInitialNetworkCheck || isIpCutoverAllowed) &&
+                                stagedProbeFailed &&
+                                canRetryNetworkProbe && (
+                                  <button
+                                    type="button"
+                                    data-testid={`ip-retry-probe-btn-${staged.id}`}
+                                    onClick={() =>
+                                      void runAction(
+                                        () => apiClient.retryAppIpProbe(app.id, staged.id, false),
+                                        locale === "vi"
+                                          ? "Đã gửi yêu cầu kiểm tra lại kết nối mạng (hệ thống sẽ thử lại trong vài giây)."
+                                          : "Network probe requeued (will retry within a few seconds)."
+                                      )
+                                    }
+                                    className="wm-btn-primary py-1 px-2.5 text-xs"
+                                  >
+                                    {locale === "vi" ? "Kiểm tra lại kết nối" : "Retry network check"}
+                                  </button>
+                                )}
+                              {(isInitialNetworkCheck || isIpCutoverAllowed) &&
+                                !stagedProbeReady &&
+                                canExemptNetworkProbe && (
+                                  <button
+                                    type="button"
+                                    data-testid={`ip-exempt-probe-btn-${staged.id}`}
+                                    onClick={() => {
+                                      const stagedId = staged.id;
+                                      setConfirmState({
+                                        title:
+                                          locale === "vi"
+                                            ? "Bỏ qua kiểm tra kết nối mạng (N/A)"
+                                            : "Skip network probe (N/A)",
+                                        description:
+                                          locale === "vi"
+                                            ? `Đánh dấu cấu hình mạng của "${app.displayName}" là miễn kiểm tra tự động (N/A) để cho phép hoàn tất kết nối ngay cả khi HTTPS/healthz chưa mở công khai?`
+                                            : `Mark "${app.displayName}" as exempt from automated network probing (N/A) so registration can be finalized before HTTPS/healthz is reachable?`,
+                                        confirmLabel:
+                                          locale === "vi" ? "Xác nhận bỏ qua (N/A)" : "Confirm skip (N/A)",
+                                        destructive: false,
+                                        onConfirm: () =>
+                                          runAction(
+                                            () => apiClient.retryAppIpProbe(app.id, stagedId, true),
+                                            locale === "vi"
+                                              ? `Đã đánh dấu miễn kiểm tra mạng (N/A) cho "${app.displayName}". Giờ bạn có thể bấm "Hoàn tất kết nối".`
+                                              : `Marked "${app.displayName}" as probe-exempt (N/A). You can now finalize registration.`
+                                          )
+                                      });
+                                    }}
+                                    className="wm-btn-secondary py-1 px-2.5 text-xs"
+                                  >
+                                    {locale === "vi"
+                                      ? "Bỏ qua kiểm tra mạng (N/A)"
+                                      : "Skip network check (N/A)"}
+                                  </button>
+                                )}
+                            </div>
+                          )}
                         </div>
-                      </div>
-                    )}
+                      );
+                    })()}
 
                     {app.activeIpConfig && (
                       <details className="qts-details">

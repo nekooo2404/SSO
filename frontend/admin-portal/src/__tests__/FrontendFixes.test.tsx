@@ -594,4 +594,109 @@ describe("Frontend security & bug fixes", () => {
       expect(screen.queryByText("CRM Draft")).not.toBeInTheDocument();
     });
   });
+
+  it("AppsPage hides cutover/rollback on PENDING_NETWORK, shows probeLastError with TLS hint, disables finalize until ready, and supports retry + exempt", async () => {
+    const superUser: AdminMeResponse = {
+      issuer: "https://sso.qtsgroup.vn/realms/platform",
+      subject: "sa-1",
+      email: "superadmin",
+      role: "GLOBAL_ADMIN",
+      tenantId: null,
+      authTime: "2026-12-27T00:00:00Z",
+      global: true
+    };
+
+    let currentProbeStatus: "FAILED" | "PENDING" | "EXEMPT_NA" = "FAILED";
+    let currentProbeError: string | null =
+      "Probe connection failed for 103.75.185.136:443 - (internal_error) Received fatal alert: internal_error";
+
+    const buildApp = () => ({
+      id: "app-pnet-1",
+      tenantId: "t-1",
+      appCode: "qhrm",
+      environment: "PROD",
+      clientId: "qts-hrm-prod",
+      displayName: "Phần mềm Quản lý nhân sự QHRM",
+      ownerEmail: "it@qtsgroup.vn",
+      fqdn: "hrm.qtsgroup.vn",
+      redirectUris: ["https://hrm.qtsgroup.vn/cb"],
+      logoutUri: null,
+      backchannelLogoutUri: null,
+      probeExemptNa: currentProbeStatus === "EXEMPT_NA",
+      secretHandedOff: false,
+      status: "PENDING_NETWORK",
+      vaultSecretPath: null,
+      version: 1,
+      tombstoneAt: null,
+      createdAt: "2026-12-27T00:00:00Z",
+      updatedAt: "2026-12-27T00:00:00Z",
+      activeIpConfig: null,
+      stagedIpConfig: {
+        id: "cfg-pnet-1",
+        applicationId: "app-pnet-1",
+        configVersion: 1,
+        status: "STAGED",
+        serviceCidrs: ["103.75.185.136/32"],
+        egressCidrs: [],
+        port: 443,
+        healthPath: "/healthz",
+        sharedVipApproved: false,
+        probeStatus: currentProbeStatus,
+        probeAttempts: currentProbeStatus === "FAILED" ? 3 : 0,
+        probeLastError: currentProbeError,
+        createdAt: "2026-12-27T00:00:00Z",
+        updatedAt: "2026-12-27T00:00:00Z"
+      },
+      ipConfigs: []
+    });
+
+    const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/ip-configs/cfg-pnet-1/retry-probe") && init?.method === "POST") {
+        const body = JSON.parse(String(init.body ?? "{}"));
+        if (body.markExemptNa) {
+          currentProbeStatus = "EXEMPT_NA";
+          currentProbeError = null;
+        } else {
+          currentProbeStatus = "PENDING";
+          currentProbeError = null;
+        }
+        return Promise.resolve(jsonResponse(buildApp()));
+      }
+      if (url.includes("/api/v1/admin/apps")) {
+        return Promise.resolve(jsonResponse([buildApp()]));
+      }
+      if (url.includes("/api/v1/admin/tenants")) {
+        return Promise.resolve(jsonResponse([]));
+      }
+      return Promise.resolve(jsonResponse([]));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const user = userEvent.setup();
+    render(<AppsPage locale="vi" currentUser={superUser} />);
+
+    await waitFor(() => expect(screen.getByText("Phần mềm Quản lý nhân sự QHRM")).toBeInTheDocument());
+
+    // Must NOT show IP cutover/rollback buttons on PENDING_NETWORK
+    expect(screen.queryByTestId("ip-cutover-btn-cfg-pnet-1")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("ip-rollback-btn-cfg-pnet-1")).not.toBeInTheDocument();
+
+    // Must disable finalize-registration while probe is FAILED
+    expect(screen.getByTestId("finalize-registration-btn-app-pnet-1")).toBeDisabled();
+
+    // Must show human-readable TLS hint + raw technical error
+    const errBox = screen.getByTestId("staged-ip-error-cfg-pnet-1");
+    expect(errBox).toHaveTextContent(/chứng chỉ SSL\/HTTPS/i);
+    expect(errBox).toHaveTextContent(/internal_error/i);
+
+    // Clicking "Bỏ qua kiểm tra mạng (N/A)" -> confirm -> marks EXEMPT_NA -> enables finalize button
+    await user.click(screen.getByTestId("ip-exempt-probe-btn-cfg-pnet-1"));
+    await waitFor(() => expect(screen.getByTestId("confirm-action-dialog")).toBeInTheDocument());
+    await user.click(screen.getByTestId("confirm-dialog-confirm"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("finalize-registration-btn-app-pnet-1")).toBeEnabled();
+    });
+  });
 });

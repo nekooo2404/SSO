@@ -306,7 +306,8 @@ public class AppRegistryService {
                 .findTopByApplicationIdOrderByConfigVersionDesc(app.getId())
                 .orElseThrow(() -> new ConflictException("IP config missing for application: " + app.getId()));
 
-        if (latestConfig.getProbeStatus() != ProbeStatus.PASSED) {
+        if (latestConfig.getProbeStatus() != ProbeStatus.PASSED
+                && latestConfig.getProbeStatus() != ProbeStatus.EXEMPT_NA) {
             throw new ConflictException(
                     "Network probe has not PASSED for application " + app.getClientId()
                             + " (probeStatus=" + latestConfig.getProbeStatus() + ")"
@@ -331,9 +332,10 @@ public class AppRegistryService {
             }
             AppIpConfigEntity managedCfg = appIpConfigRepository.findById(latestConfig.getId())
                     .orElseThrow(() -> new NotFoundException("IP config not found: " + latestConfig.getId()));
-            if (managedCfg.getProbeStatus() != ProbeStatus.PASSED) {
+            if (managedCfg.getProbeStatus() != ProbeStatus.PASSED
+                    && managedCfg.getProbeStatus() != ProbeStatus.EXEMPT_NA) {
                 throw new ConflictException(
-                        "Network probe is no longer PASSED (probeStatus=" + managedCfg.getProbeStatus() + ")"
+                        "Network probe is no longer ready (probeStatus=" + managedCfg.getProbeStatus() + ")"
                 );
             }
             managedApp.setVaultSecretPath(vaultPath);
@@ -735,6 +737,123 @@ public class AppRegistryService {
                         "clientId", app.getClientId(),
                         "rolledBackConfigId", configId.toString(),
                         "rolledBackConfigVersion", staged.getConfigVersion()
+                )
+        );
+        return loadAppOrThrow(appId);
+    }
+
+    public ApplicationEntity retryNetworkProbe(
+            AdminPrincipal actor,
+            UUID appId,
+            UUID configId,
+            boolean markExemptNa
+    ) {
+        Objects.requireNonNull(actor, "actor must not be null");
+        Objects.requireNonNull(appId, "appId must not be null");
+        Objects.requireNonNull(configId, "configId must not be null");
+
+        String auditAction = markExemptNa ? "APP_IP_PROBE_EXEMPT" : "APP_IP_PROBE_RETRY";
+        if (markExemptNa) {
+            if (actor.role() != AdminRole.GLOBAL_ADMIN && actor.role() != AdminRole.SECURITY_APPROVER) {
+                recordAudit(
+                        CorrelationIdFilter.currentCorrelationId(),
+                        null,
+                        actor,
+                        null,
+                        auditAction,
+                        appId.toString(),
+                        "DENIED",
+                        Map.of("reason", "admin_role_not_allowed", "role", actor.role().name())
+                );
+                throw new ForbiddenException("Only GLOBAL_ADMIN or SECURITY_APPROVER can exempt network probe");
+            }
+        } else {
+            requireSecurityOrAdminMutatorRole(actor, null, auditAction, null);
+        }
+
+        ApplicationEntity app = loadAppOrThrow(appId);
+        adminPrincipalResolver.assertCanAccessTenant(actor, app.getTenantId(), auditAction, null);
+
+        if (markExemptNa) {
+            stepUpMfaGuard.requireStepUp(actor, vn.company.sso.management.security.StepUpOperation.SENSITIVE_ADMIN_MUTATION);
+        }
+
+        if (app.getStatus() != AppStatus.PENDING_NETWORK
+                && app.getStatus() != AppStatus.REGISTERED
+                && app.getStatus() != AppStatus.PILOT
+                && app.getStatus() != AppStatus.ACTIVE) {
+            throw new ConflictException(
+                    "Cannot retry network probe for application " + app.getClientId()
+                            + " in status=" + app.getStatus()
+            );
+        }
+
+        AppIpConfigEntity staged = appIpConfigRepository.findById(configId)
+                .filter(cfg -> cfg.getApplicationId().equals(app.getId()))
+                .orElseThrow(() -> new NotFoundException("IP config not found for application: " + configId));
+
+        if (staged.getStatus() != IpConfigStatus.STAGED) {
+            throw new ConflictException(
+                    "IP config " + configId + " must be STAGED to update probe status (status=" + staged.getStatus() + ")"
+            );
+        }
+
+        if (!markExemptNa && staged.getProbeStatus() != ProbeStatus.FAILED) {
+            throw new ConflictException(
+                    "IP config " + configId + " can only retry probe when FAILED (probeStatus=" + staged.getProbeStatus() + ")"
+            );
+        }
+        if (markExemptNa && (staged.getProbeStatus() == ProbeStatus.PASSED || staged.getProbeStatus() == ProbeStatus.EXEMPT_NA)) {
+            throw new ConflictException(
+                    "IP config " + configId + " is already probe-ready (probeStatus=" + staged.getProbeStatus() + ")"
+            );
+        }
+
+        transactionTemplate.executeWithoutResult(status -> {
+            Instant now = Instant.now();
+            ApplicationEntity managedApp = loadAppOrThrow(appId);
+            AppIpConfigEntity managedCfg = appIpConfigRepository.findById(configId)
+                    .orElseThrow(() -> new NotFoundException("IP config not found: " + configId));
+            if (managedCfg.getStatus() != IpConfigStatus.STAGED) {
+                throw new ConflictException("IP config is no longer STAGED (status=" + managedCfg.getStatus() + ")");
+            }
+            if (markExemptNa) {
+                managedCfg.setProbeStatus(ProbeStatus.EXEMPT_NA);
+                managedCfg.setProbeLastError(null);
+                managedCfg.setUpdatedAt(now);
+                appIpConfigRepository.saveAndFlush(managedCfg);
+                if (managedApp.getStatus() == AppStatus.PENDING_NETWORK) {
+                    managedApp.setProbeExemptNa(true);
+                    managedApp.setUpdatedAt(now);
+                    applicationRepository.saveAndFlush(managedApp);
+                }
+            } else {
+                managedCfg.setProbeStatus(ProbeStatus.PENDING);
+                managedCfg.setProbeAttempts(0);
+                managedCfg.setProbeLastError(null);
+                managedCfg.setUpdatedAt(now);
+                appIpConfigRepository.saveAndFlush(managedCfg);
+                if (managedApp.isProbeExemptNa()) {
+                    managedApp.setProbeExemptNa(false);
+                    managedApp.setUpdatedAt(now);
+                    applicationRepository.saveAndFlush(managedApp);
+                }
+            }
+        });
+
+        recordAudit(
+                CorrelationIdFilter.currentCorrelationId(),
+                null,
+                actor,
+                app.getTenantId(),
+                auditAction,
+                app.getId().toString(),
+                markExemptNa ? "EXEMPT_NA" : "REQUEUED",
+                Map.of(
+                        "clientId", app.getClientId(),
+                        "configId", configId.toString(),
+                        "configVersion", staged.getConfigVersion(),
+                        "markExemptNa", markExemptNa
                 )
         );
         return loadAppOrThrow(appId);

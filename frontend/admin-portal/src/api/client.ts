@@ -467,6 +467,16 @@ class AdminApiClient {
     );
   }
 
+  retryAppIpProbe(id: string, configId: string, markExemptNa = false): Promise<AppResponse> {
+    return this.request<AppResponse>(
+      `/api/v1/admin/apps/${encodeURIComponent(id)}/ip-configs/${encodeURIComponent(configId)}/retry-probe`,
+      {
+        method: "POST",
+        body: JSON.stringify({ markExemptNa })
+      }
+    );
+  }
+
   requestAppOffboard(id: string, req: OffboardRequest): Promise<AppApprovalResponse> {
     return this.request<AppApprovalResponse>(
       `/api/v1/admin/apps/${encodeURIComponent(id)}/offboard`,

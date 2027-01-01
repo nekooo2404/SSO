@@ -1153,6 +1153,62 @@ class AppRegistryTest {
         assertThat(applicationRepository.findById(registeredApp.getId())).isPresent();
     }
 
+    @Test
+    void pendingNetworkFailedProbeCanRetryOrExemptAndFinalizeRegistration() throws Exception {
+        AppRegistryService.AppApprovalSubmission pendingSub = appRegistryService.requestRegisterApp(
+                globalAdmin,
+                new AppRegistryService.RegisterAppCmd(
+                        tenantA.getId(), "qhrm-probe", "PROD", tenantA.getSlug() + "-qhrm-probe",
+                        "QHRM Probe Test", "owner@a.vn", "qhrm.a.vn",
+                        List.of("https://qhrm.a.vn/cb"), null, null, false,
+                        List.of("103.75.185.136/32"), null, 443, "/healthz", false,
+                        "op-qhrm-probe-" + shortId()
+                )
+        );
+        approvalService.approve(
+                pendingSub.approvalRequest().getId(), securityApprover, pendingSub.approvalRequest().getVersion(), "Approve"
+        );
+        ApplicationEntity pendingApp = applicationRepository.findById(pendingSub.app().getId()).orElseThrow();
+        assertThat(pendingApp.getStatus()).isEqualTo(AppStatus.PENDING_NETWORK);
+
+        AppIpConfigEntity cfg = appIpConfigRepository
+                .findTopByApplicationIdOrderByConfigVersionDesc(pendingApp.getId()).orElseThrow();
+        cfg.setProbeStatus(ProbeStatus.FAILED);
+        cfg.setProbeAttempts(3);
+        cfg.setProbeLastError("Probe connection failed for 103.75.185.136:443 - (internal_error) Received fatal alert: internal_error");
+        appIpConfigRepository.saveAndFlush(cfg);
+
+        // 1. TENANT_ADMIN cannot exempt probe (403), but CAN retry probe (200 -> PENDING, attempts=0)
+        mockMvc.perform(post("/api/v1/admin/apps/{id}/ip-configs/{cfgId}/retry-probe", pendingApp.getId(), cfg.getId())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"markExemptNa\":true}")
+                        .with(freshJwt(tenantAdminA)))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/api/v1/admin/apps/{id}/ip-configs/{cfgId}/retry-probe", pendingApp.getId(), cfg.getId())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"markExemptNa\":false}")
+                        .with(freshJwt(tenantAdminA)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.stagedIpConfig.probeStatus").value("PENDING"))
+                .andExpect(jsonPath("$.stagedIpConfig.probeAttempts").value(0));
+
+        // 2. SECURITY_APPROVER can mark probe EXEMPT_NA, then GLOBAL_ADMIN can finalizeRegistration -> REGISTERED
+        mockMvc.perform(post("/api/v1/admin/apps/{id}/ip-configs/{cfgId}/retry-probe", pendingApp.getId(), cfg.getId())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"markExemptNa\":true}")
+                        .with(freshJwt(securityApprover)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.probeExemptNa").value(true))
+                .andExpect(jsonPath("$.stagedIpConfig.probeStatus").value("EXEMPT_NA"));
+
+        mockMvc.perform(post("/api/v1/admin/apps/{id}/finalize-registration", pendingApp.getId())
+                        .with(freshJwt(globalAdmin)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("REGISTERED"))
+                .andExpect(jsonPath("$.activeIpConfig.probeStatus").value("EXEMPT_NA"));
+    }
+
     private void assertSecretNeverLeakedInDbOrAudit(String secret, String opId) {
         assertThat(approvalRequestRepository.findByOperationId(opId))
                 .isPresent()

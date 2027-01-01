@@ -170,6 +170,19 @@ public class AppController {
         return toAppResponse(appRegistryService.loadWithIpConfigs(updated));
     }
 
+    @PostMapping("/{id}/ip-configs/{configId}/retry-probe")
+    public AppResponse retryNetworkProbe(
+            @PathVariable("id") UUID id,
+            @PathVariable("configId") UUID configId,
+            @RequestBody(required = false) RetryProbeRequest request,
+            Authentication authentication
+    ) {
+        AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
+        boolean markExemptNa = request != null && Boolean.TRUE.equals(request.markExemptNa());
+        ApplicationEntity updated = appRegistryService.retryNetworkProbe(principal, id, configId, markExemptNa);
+        return toAppResponse(appRegistryService.loadWithIpConfigs(updated));
+    }
+
     @PostMapping("/{id}/offboard")
     public ResponseEntity<AppApprovalResponse> requestOffboard(
             @PathVariable("id") UUID id,
@@ -305,6 +318,11 @@ public class AppController {
     public record OffboardRequest(
             @NotNull Long expectedVersion,
             String operationId
+    ) {
+    }
+
+    public record RetryProbeRequest(
+            Boolean markExemptNa
     ) {
     }
 
