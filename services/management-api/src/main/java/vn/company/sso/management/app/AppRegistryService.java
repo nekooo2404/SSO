@@ -556,8 +556,8 @@ public class AppRegistryService {
         Objects.requireNonNull(appId, "appId must not be null");
         Objects.requireNonNull(cmd, "cmd must not be null");
 
-        // 1. Role & tenant scope FIRST
-        requireAdminMutatorRole(requester, null, "APP_IP_CHANGE", cmd.operationId());
+        // 1. Role & tenant scope FIRST (network/CIDR security includes SECURITY_APPROVER)
+        requireSecurityOrAdminMutatorRole(requester, null, "APP_IP_CHANGE", cmd.operationId());
         ApplicationEntity app = loadAppOrThrow(appId);
         adminPrincipalResolver.assertCanAccessTenant(requester, app.getTenantId(), "APP_IP_CHANGE", cmd.operationId());
 
@@ -602,8 +602,8 @@ public class AppRegistryService {
         Objects.requireNonNull(appId, "appId must not be null");
         Objects.requireNonNull(configId, "configId must not be null");
 
-        // 1. Role & tenant scope FIRST
-        requireAdminMutatorRole(actor, null, "APP_IP_CUTOVER", null);
+        // 1. Role & tenant scope FIRST (network/CIDR security includes SECURITY_APPROVER)
+        requireSecurityOrAdminMutatorRole(actor, null, "APP_IP_CUTOVER", null);
         ApplicationEntity app = loadAppOrThrow(appId);
         adminPrincipalResolver.assertCanAccessTenant(actor, app.getTenantId(), "APP_IP_CUTOVER", null);
 
@@ -687,8 +687,8 @@ public class AppRegistryService {
         Objects.requireNonNull(appId, "appId must not be null");
         Objects.requireNonNull(configId, "configId must not be null");
 
-        // 1. Role & tenant scope FIRST
-        requireAdminMutatorRole(actor, null, "APP_IP_ROLLBACK", null);
+        // 1. Role & tenant scope FIRST (network/CIDR security includes SECURITY_APPROVER)
+        requireSecurityOrAdminMutatorRole(actor, null, "APP_IP_ROLLBACK", null);
         ApplicationEntity app = loadAppOrThrow(appId);
         adminPrincipalResolver.assertCanAccessTenant(actor, app.getTenantId(), "APP_IP_ROLLBACK", null);
 
@@ -981,6 +981,24 @@ public class AppRegistryService {
             return requestedTenantId;
         }
         return requestedTenantId != null ? requestedTenantId : actor.tenantId();
+    }
+
+    private void requireSecurityOrAdminMutatorRole(AdminPrincipal actor, UUID tenantId, String action, String operationId) {
+        if (actor.role() != AdminRole.GLOBAL_ADMIN
+                && actor.role() != AdminRole.SECURITY_APPROVER
+                && actor.role() != AdminRole.TENANT_ADMIN) {
+            recordAudit(
+                    CorrelationIdFilter.currentCorrelationId(),
+                    operationId,
+                    actor,
+                    tenantId,
+                    action,
+                    null,
+                    "DENIED",
+                    Map.of("reason", "admin_role_not_allowed", "role", actor.role().name())
+            );
+            throw new ForbiddenException("Role " + actor.role() + " is not permitted for " + action);
+        }
     }
 
     private void requireAdminMutatorRole(AdminPrincipal actor, UUID tenantId, String action, String operationId) {

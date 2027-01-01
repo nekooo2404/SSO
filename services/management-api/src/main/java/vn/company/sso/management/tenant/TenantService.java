@@ -578,9 +578,10 @@ public class TenantService {
         Objects.requireNonNull(tenantId, "tenantId must not be null");
 
         boolean allowedRole = actor.role() == AdminRole.GLOBAL_ADMIN
+                || actor.role() == AdminRole.SECURITY_APPROVER
                 || (actor.role() == AdminRole.TENANT_ADMIN && tenantId.equals(actor.tenantId()));
         if (!allowedRole) {
-            throw new ForbiddenException("Only Global Admin or the Enterprise Owner/Admin can update tenant MFA policy");
+            throw new ForbiddenException("Only Global Admin, Security Approver, or the Enterprise Owner/Admin can update tenant MFA policy");
         }
 
         // Enforce Step-Up MFA (LoA 2 + stricter 300s policy-change freshness window)

@@ -564,8 +564,8 @@ public class AuditAndOutboxController {
     ) {
         AdminPrincipal principal = adminPrincipalResolver.resolve(authentication);
 
-        // 1. Role check
-        if (principal.role() != AdminRole.GLOBAL_ADMIN && principal.role() != AdminRole.TENANT_ADMIN) {
+        // 1. Role check (Global Admins, Security Approvers, and Tenant Admins may retry failed sync events)
+        if (!principal.isGlobal() && principal.role() != AdminRole.TENANT_ADMIN) {
             auditService.record(new AuditRecordCmd(
                     CorrelationIdFilter.currentCorrelationId(),
                     null,

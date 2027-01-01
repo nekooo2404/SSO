@@ -30,6 +30,8 @@ export function PeoplePage({ locale, currentUser }: PeoplePageProps) {
   const isVi = locale === "vi";
   const m = messages[locale];
   const isGlobalAdmin = Boolean(currentUser?.global);
+  const isSuperAdmin = currentUser?.role === "GLOBAL_ADMIN";
+  const isSecurityApprover = currentUser?.role === "SECURITY_APPROVER";
 
   const [users, setUsers] = useState<UserResponse[]>([]);
   const [tenants, setTenants] = useState<TenantResponse[]>([]);
@@ -299,7 +301,7 @@ export function PeoplePage({ locale, currentUser }: PeoplePageProps) {
           )}
         </div>
         {isGlobalAdmin ? (
-          tenants.some((t) => t.status === "ACTIVE") && (
+          isSuperAdmin && tenants.some((t) => t.status === "ACTIVE") && (
             <div className="flex shrink-0 items-center gap-2">
               <button
                 type="button"
@@ -542,7 +544,7 @@ export function PeoplePage({ locale, currentUser }: PeoplePageProps) {
                             {
                               id: "temp-pwd",
                               label: isVi ? "Đặt mật khẩu tạm" : "Set temporary password",
-                              hidden: !isActive,
+                              hidden: !isActive || isSecurityApprover,
                               onSelect: () => {
                                 setTempPwdUser(u);
                                 setTempPwdValue("");
@@ -637,6 +639,7 @@ export function PeoplePage({ locale, currentUser }: PeoplePageProps) {
                               label: isVi ? "Yêu cầu xóa tài khoản" : "Request account deletion",
                               danger: true,
                               dividerBefore: true,
+                              hidden: isSecurityApprover,
                               disabled: u.legalHold || u.status === "DELETED" || u.status === "DELETING",
                               onSelect: () =>
                                 setPendingAction({

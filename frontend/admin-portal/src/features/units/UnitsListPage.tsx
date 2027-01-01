@@ -19,13 +19,14 @@ import { messages, type Locale } from "../../i18n/messages";
 
 interface UnitsListPageProps {
   locale: Locale;
+  canManageUnits?: boolean;
   onOpenUnit: (tenantId: string, tab?: UnitDetailTab) => void;
 }
 
 const SLUG_REGEX = /^[a-z0-9][a-z0-9-]{1,48}$/;
 const RESERVED_SLUGS = new Set(["master", "platform"]);
 
-export function UnitsListPage({ locale, onOpenUnit }: UnitsListPageProps) {
+export function UnitsListPage({ locale, canManageUnits = true, onOpenUnit }: UnitsListPageProps) {
   const isVi = locale === "vi";
   const m = messages[locale];
   const [tenants, setTenants] = useState<TenantResponse[]>([]);
@@ -222,14 +223,16 @@ export function UnitsListPage({ locale, onOpenUnit }: UnitsListPageProps) {
             <RefreshArrowsIcon className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
             <span className="hidden sm:inline">{m.common.refresh}</span>
           </button>
-          <button
-            type="button"
-            onClick={openCreateModal}
-            className="wm-btn-primary h-9 px-3.5 text-xs"
-          >
-            <PlusMarkIcon className="h-4 w-4" />
-            <span>{isVi ? "Tạo đơn vị" : "Create unit"}</span>
-          </button>
+          {canManageUnits && (
+            <button
+              type="button"
+              onClick={openCreateModal}
+              className="wm-btn-primary h-9 px-3.5 text-xs"
+            >
+              <PlusMarkIcon className="h-4 w-4" />
+              <span>{isVi ? "Tạo đơn vị" : "Create unit"}</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -356,11 +359,13 @@ export function UnitsListPage({ locale, onOpenUnit }: UnitsListPageProps) {
                           {
                             id: "integrations",
                             label: isVi ? "Kết nối nâng cao" : "Integrations",
+                            hidden: !canManageUnits,
                             onSelect: () => onOpenUnit(t.id, "integrations")
                           },
                           {
                             id: "edit",
                             label: isVi ? "Sửa tên & khóa chống xóa" : "Edit name & legal hold",
+                            hidden: !canManageUnits,
                             onSelect: () => {
                               setEditing(t);
                               setEditDisplayName(t.displayName);
@@ -372,6 +377,7 @@ export function UnitsListPage({ locale, onOpenUnit }: UnitsListPageProps) {
                             label: isVi ? "Ngừng hoạt động" : "Decommission unit",
                             danger: true,
                             dividerBefore: true,
+                            hidden: !canManageUnits,
                             disabled: t.legalHold || t.status === "DELETED" || t.status === "DECOMMISSIONING",
                             onSelect: () => setDecommTarget(t)
                           }

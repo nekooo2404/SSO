@@ -370,7 +370,11 @@ public class ApprovalService {
     ) {
         boolean roleAllowed = switch (actionType) {
             case TENANT_CREATE, TENANT_DELETE -> requester.role() == AdminRole.GLOBAL_ADMIN;
-            case APP_REGISTER, APP_IP_CHANGE, APP_OFFBOARD, USER_DELETE ->
+            case APP_IP_CHANGE ->
+                    requester.role() == AdminRole.TENANT_ADMIN
+                            || requester.role() == AdminRole.GLOBAL_ADMIN
+                            || requester.role() == AdminRole.SECURITY_APPROVER;
+            case APP_REGISTER, APP_OFFBOARD, USER_DELETE ->
                     requester.role() == AdminRole.TENANT_ADMIN || requester.role() == AdminRole.GLOBAL_ADMIN;
         };
 

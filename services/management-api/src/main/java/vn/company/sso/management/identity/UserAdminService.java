@@ -182,14 +182,20 @@ public class UserAdminService {
         Objects.requireNonNull(userId, "userId must not be null");
         Objects.requireNonNull(cmd, "cmd must not be null");
 
+        boolean hasProfileEdit = cmd.email() != null || cmd.firstName() != null || cmd.lastName() != null;
+
         // 1. Role check & tenant scope FIRST before any state/source/version check (no cross-tenant IDOR!)
-        requireAdminMutatorRole(actor, null, "USER_UPDATE", null);
+        // SECURITY_APPROVER may toggle legalHold (security control) but NEVER edit identity profiles.
+        if (!hasProfileEdit && cmd.legalHold() != null) {
+            requireSecurityOrAdminMutatorRole(actor, null, "USER_UPDATE", null);
+        } else {
+            requireAdminMutatorRole(actor, null, "USER_UPDATE", null);
+        }
         IdentityRecordEntity user = identityRecordRepository.findById(userId)
                 .orElseThrow(() -> new NotFoundException("Identity not found: " + userId));
         adminPrincipalResolver.assertCanAccessTenant(actor, user.getTenantId(), "USER_UPDATE", null);
         assertCanMutateTargetIdentity(actor, user, "USER_UPDATE", null);
 
-        boolean hasProfileEdit = cmd.email() != null || cmd.firstName() != null || cmd.lastName() != null;
         String correlationId = CorrelationIdFilter.currentCorrelationId();
 
         // 2. HRM Source-of-Truth read-only guard (must reject profile edits with 403 + DENIED audit without calling Keycloak)
@@ -332,7 +338,7 @@ public class UserAdminService {
         Objects.requireNonNull(actor, "actor must not be null");
         Objects.requireNonNull(userId, "userId must not be null");
 
-        requireAdminMutatorRole(actor, null, "USER_REVOKE_SESSIONS", null);
+        requireSecurityOrAdminMutatorRole(actor, null, "USER_REVOKE_SESSIONS", null);
         IdentityRecordEntity user = identityRecordRepository.findById(userId)
                 .orElseThrow(() -> new NotFoundException("Identity not found: " + userId));
         adminPrincipalResolver.assertCanAccessTenant(actor, user.getTenantId(), "USER_REVOKE_SESSIONS", null);
@@ -392,7 +398,7 @@ public class UserAdminService {
         Objects.requireNonNull(actor, "actor must not be null");
         Objects.requireNonNull(userId, "userId must not be null");
 
-        requireAdminMutatorRole(actor, null, "USER_RESET_MFA", null);
+        requireSecurityOrAdminMutatorRole(actor, null, "USER_RESET_MFA", null);
         IdentityRecordEntity user = identityRecordRepository.findById(userId)
                 .orElseThrow(() -> new NotFoundException("Identity not found: " + userId));
         adminPrincipalResolver.assertCanAccessTenant(actor, user.getTenantId(), "USER_RESET_MFA", null);
@@ -573,6 +579,17 @@ public class UserAdminService {
             return requestedTenantId;
         }
         return requestedTenantId != null ? requestedTenantId : actor.tenantId();
+    }
+
+    private void requireSecurityOrAdminMutatorRole(AdminPrincipal actor, UUID tenantId, String action, String operationId) {
+        if (actor.role() != AdminRole.GLOBAL_ADMIN
+                && actor.role() != AdminRole.SECURITY_APPROVER
+                && actor.role() != AdminRole.TENANT_ADMIN) {
+            recordAudit(CorrelationIdFilter.currentCorrelationId(), operationId, actor, tenantId,
+                    action, null, "DENIED",
+                    Map.of("reason", "admin_role_not_allowed", "role", actor.role().name()));
+            throw new ForbiddenException("Role " + actor.role() + " is not permitted for " + action);
+        }
     }
 
     private void requireAdminMutatorRole(AdminPrincipal actor, UUID tenantId, String action, String operationId) {

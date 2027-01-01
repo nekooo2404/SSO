@@ -464,13 +464,19 @@ export function App() {
     const loweredUnit = unit.toLowerCase();
     const loweredEmail = email.toLowerCase();
 
-    // Unified 3-row entry for ALL users including Superadmin:
-    // Entering "superadmin" in Row 2 (or "platform"/"superadmin" in Row 1) always routes to the platform realm,
-    // even if a tenant unit was previously remembered in Row 1.
-    if (
+    // Unified 3-row entry for ALL users including Superadmin & Platform Security Approver:
+    // Entering "superadmin" or "security_approver" in Row 2 (or "platform" in Row 1) always routes
+    // to the platform realm, even if a tenant unit was previously remembered in Row 1.
+    const isPlatformOperatorUsername =
       loweredEmail === "superadmin" ||
+      loweredEmail === "security_approver" ||
+      loweredEmail === "platform_security_approver" ||
+      loweredEmail === "secadmin";
+    if (
+      isPlatformOperatorUsername ||
       loweredUnit === "platform" ||
-      loweredUnit === "superadmin"
+      loweredUnit === "superadmin" ||
+      loweredUnit === "security_approver"
     ) {
       return "platform";
     }
@@ -1298,7 +1304,9 @@ export function App() {
                       ? isVi
                         ? "Đang đăng nhập..."
                         : "Signing in..."
-                      : loginEmail.trim().toLowerCase() === "superadmin"
+                      : ["superadmin", "security_approver", "platform_security_approver", "secadmin"].includes(
+                            loginEmail.trim().toLowerCase()
+                          )
                         ? isVi
                           ? "Đăng nhập"
                           : "Sign in"
@@ -1659,7 +1667,11 @@ export function App() {
               <ApprovalsPage locale={locale} currentUser={currentUser} />
             )}
             {route.section === "tenants" && (
-              <UnitsListPage locale={locale} onOpenUnit={openUnitDetail} />
+              <UnitsListPage
+                locale={locale}
+                canManageUnits={currentUser?.role === "GLOBAL_ADMIN"}
+                onOpenUnit={openUnitDetail}
+              />
             )}
             {route.section === "unit-detail" && route.tenantId && (
               <UnitDetailPage

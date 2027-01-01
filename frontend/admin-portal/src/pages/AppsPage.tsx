@@ -44,6 +44,8 @@ function splitList(raw: string): string[] {
 
 export function AppsPage({ locale, currentUser }: AppsPageProps) {
   const m = messages[locale];
+  const canProvisionApps =
+    currentUser?.role === "GLOBAL_ADMIN" || currentUser?.role === "TENANT_ADMIN";
   const secretTitleId = useId();
   const tenantFilterId = useId();
   const secretDialogRef = useRef<HTMLDialogElement>(null);
@@ -275,20 +277,22 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
               />
               {m.common.refresh}
             </button>
-            <button
-              type="button"
-              aria-haspopup="dialog"
-              data-testid="open-register-app-btn"
-              onClick={() => {
-                setError(null);
-                setFeedback(null);
-                setShowRegister(true);
-              }}
-              className="wm-btn-primary w-full sm:w-auto text-xs sm:text-sm"
-            >
-              <PlusMarkIcon className="h-4 w-4" />
-              {m.apps.registerButton}
-            </button>
+            {canProvisionApps && (
+              <button
+                type="button"
+                aria-haspopup="dialog"
+                data-testid="open-register-app-btn"
+                onClick={() => {
+                  setError(null);
+                  setFeedback(null);
+                  setShowRegister(true);
+                }}
+                className="wm-btn-primary w-full sm:w-auto text-xs sm:text-sm"
+              >
+                <PlusMarkIcon className="h-4 w-4" />
+                {m.apps.registerButton}
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -714,7 +718,7 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
-                    {app.status === "PENDING_NETWORK" && (
+                    {canProvisionApps && app.status === "PENDING_NETWORK" && (
                       <button
                         type="button"
                         onClick={() =>
@@ -728,7 +732,7 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
                         {m.apps.finalizeRegistration}
                       </button>
                     )}
-                    {app.status === "REGISTERED" && (
+                    {canProvisionApps && app.status === "REGISTERED" && (
                       <button
                         type="button"
                         onClick={() =>
@@ -742,7 +746,7 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
                         {m.apps.promotePilot}
                       </button>
                     )}
-                    {app.status === "PILOT" && (
+                    {canProvisionApps && app.status === "PILOT" && (
                       <button
                         type="button"
                         onClick={() =>
@@ -756,7 +760,7 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
                         {m.apps.activate}
                       </button>
                     )}
-                    {canManageSecretAndIp && !app.secretHandedOff && (
+                    {canProvisionApps && canManageSecretAndIp && !app.secretHandedOff && (
                       <button
                         type="button"
                         data-testid={`secret-handoff-btn-${app.id}`}
@@ -776,7 +780,7 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
                         {m.apps.ipChangeButton}
                       </button>
                     )}
-                    {app.status === "DETACHED" && (
+                    {canProvisionApps && app.status === "DETACHED" && (
                       <button
                         type="button"
                         onClick={() =>
@@ -824,7 +828,7 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
                         {locale === "vi" ? "Xóa bản nháp" : "Delete draft"}
                       </button>
                     )}
-                    {app.status !== "DETACHED" && app.status !== "DELETED" && app.status !== "DRAFT" && (
+                    {canProvisionApps && app.status !== "DETACHED" && app.status !== "DELETED" && app.status !== "DRAFT" && (
                       <ActionMenu
                         ariaLabel={
                           locale === "vi"

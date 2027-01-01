@@ -37,7 +37,9 @@ export function UnitDetailPage({
   onBackToList
 }: UnitDetailPageProps) {
   const isVi = locale === "vi";
+  const isGlobalScope = Boolean(currentUser?.global);
   const isGlobalAdmin = currentUser?.role === "GLOBAL_ADMIN";
+  const canEditBranding = currentUser?.role !== "SECURITY_APPROVER";
 
   const [overview, setOverview] = useState<TenantGovernanceOverview | null>(null);
   const [catalog, setCatalog] = useState<ProductCatalogResponse[]>([]);
@@ -61,11 +63,11 @@ export function UnitDetailPage({
       setOverview(gov);
       setCatalog(cat);
 
-      if (isGlobalAdmin) {
+      if (isGlobalScope) {
         const [tenants, hrmList, siloList] = await Promise.all([
           apiClient.listTenants().catch(() => []),
-          apiClient.listHrmConfigs().catch(() => []),
-          apiClient.listSilos().catch(() => [])
+          isGlobalAdmin ? apiClient.listHrmConfigs().catch(() => []) : Promise.resolve([]),
+          isGlobalAdmin ? apiClient.listSilos().catch(() => []) : Promise.resolve([])
         ]);
         setTenantMeta(tenants.find((t) => t.id === tenantId) ?? null);
         setHrmConfig(hrmList.find((c) => c.tenantId === tenantId) ?? null);
@@ -80,7 +82,7 @@ export function UnitDetailPage({
     } finally {
       setLoading(false);
     }
-  }, [tenantId, isGlobalAdmin]);
+  }, [tenantId, isGlobalAdmin, isGlobalScope]);
 
   useEffect(() => {
     void load();
@@ -212,6 +214,7 @@ export function UnitDetailPage({
               locale={locale}
               overview={overview}
               tenantMeta={tenantMeta}
+              canEditBranding={canEditBranding}
               onRefresh={load}
               onNotice={setNotice}
               onError={setError}

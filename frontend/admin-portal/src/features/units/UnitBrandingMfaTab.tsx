@@ -14,6 +14,7 @@ interface UnitBrandingMfaTabProps {
   locale: Locale;
   overview: TenantGovernanceOverview;
   tenantMeta: TenantResponse | null;
+  canEditBranding?: boolean;
   onRefresh: () => Promise<void>;
   onNotice: (msg: string | null) => void;
   onError: (msg: string | null) => void;
@@ -23,6 +24,7 @@ export function UnitBrandingMfaTab({
   locale,
   overview,
   tenantMeta,
+  canEditBranding = true,
   onRefresh,
   onNotice,
   onError
@@ -182,21 +184,23 @@ export function UnitBrandingMfaTab({
             </span>
           </div>
 
-          <div className="flex justify-end">
-            <button
-              type="submit"
-              disabled={savingBrand}
-              className="wm-btn-primary h-9 px-4 text-xs"
-            >
-              {savingBrand
-                ? isVi
-                  ? "Đang lưu..."
-                  : "Saving..."
-                : isVi
-                  ? "Lưu thương hiệu"
-                  : "Save branding"}
-            </button>
-          </div>
+          {canEditBranding && (
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                disabled={savingBrand}
+                className="wm-btn-primary h-9 px-4 text-xs"
+              >
+                {savingBrand
+                  ? isVi
+                    ? "Đang lưu..."
+                    : "Saving..."
+                  : isVi
+                    ? "Lưu thương hiệu"
+                    : "Save branding"}
+              </button>
+            </div>
+          )}
         </form>
       </section>
 
