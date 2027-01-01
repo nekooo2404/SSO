@@ -3,12 +3,31 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App, REMEMBERED_COMPANY_ID_KEY } from "../App";
 import { ApiError, apiClient } from "../api/client";
-import { extractKeycloakLoginAction, isSafeRealmSlug } from "../domain/directLogin";
+import {
+  extractKeycloakErrorSummary,
+  extractKeycloakLoginAction,
+  extractKeycloakPageId,
+  isSafeRealmSlug
+} from "../domain/directLogin";
 
 describe("Unified 1-Page 3-Row SSO Login (Đơn vị · Email · Mật khẩu)", () => {
+  let assignSpy: ReturnType<typeof vi.fn>;
+
   beforeEach(() => {
     window.localStorage.clear();
     window.history.replaceState(null, "", "/");
+    assignSpy = vi.fn();
+    Object.defineProperty(window, "location", {
+      configurable: true,
+      value: {
+        ...window.location,
+        origin: "http://localhost:3000",
+        pathname: "/",
+        search: "",
+        hash: "",
+        assign: assignSpy
+      }
+    });
   });
 
   afterEach(() => {
@@ -16,17 +35,25 @@ describe("Unified 1-Page 3-Row SSO Login (Đơn vị · Email · Mật khẩu)",
     vi.unstubAllGlobals();
   });
 
-  it("extractKeycloakLoginAction parses Keycloakify JSON and rejects cross-origin / non-realm URLs", () => {
+  it("parses Keycloakify loginAction, pageId, and error summary while rejecting cross-origin URLs", () => {
     const html = `
       <script>
       const kcContext = {
-        "loginAction": "https://sso.qtsgroup.vn/realms/qts/login-actions/authenticate?session_code=abc&execution=xyz&client_id=admin-portal"
+        "loginAction": "https://sso.qtsgroup.vn/realms/qts/login-actions/authenticate?session_code=abc&execution=xyz&client_id=admin-portal",
+        "message": {
+          "summary": "Invalid username or password.",
+          "type": "error",
+          "error": true
+        }
       };
+      kcContext.pageId = "login.ftl";
       </script>
     `;
     expect(extractKeycloakLoginAction(html, "https://sso.qtsgroup.vn")).toBe(
       "https://sso.qtsgroup.vn/realms/qts/login-actions/authenticate?session_code=abc&execution=xyz&client_id=admin-portal"
     );
+    expect(extractKeycloakPageId(html)).toBe("login.ftl");
+    expect(extractKeycloakErrorSummary(html)).toBe("Invalid username or password.");
 
     // Rejects cross-origin open redirect attempts
     const evilHtml = `const kcContext = { "loginAction": "https://evil.example/realms/qts/login-actions/authenticate" };`;
@@ -41,7 +68,7 @@ describe("Unified 1-Page 3-Row SSO Login (Đơn vị · Email · Mật khẩu)",
     expect(isSafeRealmSlug("../evil")).toBe(false);
   });
 
-  it("renders all 3 rows (Đơn vị, Email, Mật khẩu), toggles password visibility, and posts credentials directly to Keycloak loginAction", async () => {
+  it("renders all 3 rows, toggles password visibility, submits via fetch POST to Keycloak loginAction, and lands directly on /", async () => {
     vi.spyOn(apiClient, "getMe").mockRejectedValue(new ApiError(401, "UNAUTHORIZED", "Unauthorized"));
     vi.spyOn(apiClient, "listPublicTenants").mockResolvedValue([
       { id: "t-qts", unitCode: "qts", displayName: "QTS" }
@@ -50,15 +77,21 @@ describe("Unified 1-Page 3-Row SSO Login (Đơn vị · Email · Mật khẩu)",
     const origin = window.location.origin;
     const expectedAction = `${origin}/realms/qts/login-actions/authenticate?session_code=s1&execution=e1&client_id=admin-portal`;
 
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: true,
-      status: 200,
-      url: `${origin}/realms/qts/protocol/openid-connect/auth?client_id=admin-portal`,
-      text: async () => `const kcContext = { "loginAction": "${expectedAction}" };`
-    });
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        url: `${origin}/realms/qts/protocol/openid-connect/auth?client_id=admin-portal`,
+        text: async () => `const kcContext = { "loginAction": "${expectedAction}" }; kcContext.pageId = "login.ftl";`
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        url: `${origin}/`,
+        text: async () => "<!doctype html><div id='root'></div>"
+      });
     vi.stubGlobal("fetch", fetchMock);
-
-    const submitSpy = vi.spyOn(HTMLFormElement.prototype, "submit").mockImplementation(() => {});
 
     const user = userEvent.setup();
     render(<App />);
@@ -67,7 +100,6 @@ describe("Unified 1-Page 3-Row SSO Login (Đơn vị · Email · Mật khẩu)",
       expect(screen.getByTestId("login-view")).toBeInTheDocument();
     });
 
-    // All 3 rows are visible on the single login page
     const unitInput = screen.getByTestId("login-company-id-input");
     const emailInput = screen.getByTestId("login-email-input");
     const passwordInput = screen.getByTestId("login-password-input");
@@ -77,13 +109,11 @@ describe("Unified 1-Page 3-Row SSO Login (Đơn vị · Email · Mật khẩu)",
     expect(passwordInput).toBeInTheDocument();
     expect(passwordInput).toHaveAttribute("type", "password");
 
-    // Toggle password visibility
     await user.click(screen.getByTestId("toggle-password-visibility-btn"));
     expect(passwordInput).toHaveAttribute("type", "text");
     await user.click(screen.getByTestId("toggle-password-visibility-btn"));
     expect(passwordInput).toHaveAttribute("type", "password");
 
-    // Fill all 3 rows and click Đăng nhập
     await user.type(unitInput, "qts");
     await user.type(emailInput, "hoabd@qtsgroup.vn");
     await user.type(passwordInput, "SecretPass!2026");
@@ -92,21 +122,132 @@ describe("Unified 1-Page 3-Row SSO Login (Đơn vị · Email · Mật khẩu)",
     await user.click(screen.getByTestId("login-platform-btn"));
 
     await waitFor(() => {
-      expect(submitSpy).toHaveBeenCalledTimes(1);
+      expect(assignSpy).toHaveBeenCalledWith("/");
     });
 
-    expect(fetchMock).toHaveBeenCalledWith(
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      1,
       "/oauth2/authorization/qts",
       expect.objectContaining({ method: "GET", credentials: "include", redirect: "follow" })
     );
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      expectedAction,
+      expect.objectContaining({
+        method: "POST",
+        credentials: "include",
+        redirect: "follow",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" }
+      })
+    );
+    const postedBody = new URLSearchParams(fetchMock.mock.calls[1][1].body as string);
+    expect(postedBody.get("username")).toBe("hoabd@qtsgroup.vn");
+    expect(postedBody.get("password")).toBe("SecretPass!2026");
     expect(window.localStorage.getItem(REMEMBERED_COMPANY_ID_KEY)).toBe("qts");
-    // Ensure password is NEVER persisted to localStorage
     expect(JSON.stringify(window.localStorage)).not.toContain("SecretPass!2026");
+  });
 
-    const postedForm = document.body.querySelector(`form[action="${expectedAction}"]`) as HTMLFormElement | null;
-    expect(postedForm).not.toBeNull();
-    expect((postedForm?.querySelector('input[name="username"]') as HTMLInputElement)?.value).toBe("hoabd@qtsgroup.vn");
-    expect((postedForm?.querySelector('input[name="password"]') as HTMLInputElement)?.value).toBe("SecretPass!2026");
+  it("NEVER redirects to Keycloak login page when Superadmin enters wrong password — shows inline error on the single 3-row screen", async () => {
+    window.localStorage.setItem(REMEMBERED_COMPANY_ID_KEY, "qts");
+    vi.spyOn(apiClient, "getMe").mockRejectedValue(new ApiError(401, "UNAUTHORIZED", "Unauthorized"));
+    vi.spyOn(apiClient, "listPublicTenants").mockResolvedValue([
+      { id: "t-qts", unitCode: "qts", displayName: "QTS" }
+    ]);
+
+    const origin = window.location.origin;
+    const action1 = `${origin}/realms/platform/login-actions/authenticate?session_code=s1&execution=e1&client_id=admin-portal`;
+    const action2 = `${origin}/realms/platform/login-actions/authenticate?session_code=s2&execution=e1&client_id=admin-portal`;
+
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        url: `${origin}/realms/platform/protocol/openid-connect/auth`,
+        text: async () => `const kcContext = { "loginAction": "${action1}" }; kcContext.pageId = "login.ftl";`
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        url: action1,
+        text: async () =>
+          `const kcContext = { "loginAction": "${action2}", "message": { "summary": "Invalid username or password.", "type": "error", "error": true } }; kcContext.pageId = "login.ftl";`
+      });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const user = userEvent.setup();
+    render(<App />);
+    await waitFor(() => expect(screen.getByTestId("login-view")).toBeInTheDocument());
+
+    await user.type(screen.getByTestId("login-email-input"), "superadmin");
+    await user.type(screen.getByTestId("login-password-input"), "WrongPass!999");
+    await user.click(screen.getByTestId("login-platform-btn"));
+
+    await waitFor(() => {
+      const notice = screen.getByTestId("email-discovery-notice");
+      expect(notice).toHaveTextContent(/Sai tài khoản, mật khẩu hoặc tài khoản đang bị khóa/i);
+      expect(notice).toHaveAttribute("role", "alert");
+    });
+
+    // Strictly stayed on the single 3-row login screen (ZERO redirect to Keycloak!)
+    expect(assignSpy).not.toHaveBeenCalled();
+    expect(screen.getByTestId("login-view")).toBeInTheDocument();
+    expect(screen.getByTestId("login-email-input")).toHaveValue("superadmin");
+    expect(screen.getByTestId("login-password-input")).toHaveValue("");
+  });
+
+  it("advances cleanly to 2FA/OTP challenge only after password succeeds", async () => {
+    vi.spyOn(apiClient, "getMe").mockRejectedValue(new ApiError(401, "UNAUTHORIZED", "Unauthorized"));
+    vi.spyOn(apiClient, "listPublicTenants").mockResolvedValue([]);
+
+    const origin = window.location.origin;
+    const action1 = `${origin}/realms/platform/login-actions/authenticate?session_code=s1&execution=pwd&client_id=admin-portal`;
+    const otpAction = `${origin}/realms/platform/login-actions/authenticate?session_code=s2&execution=otp&client_id=admin-portal`;
+
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        url: `${origin}/realms/platform/protocol/openid-connect/auth`,
+        text: async () => `const kcContext = { "loginAction": "${action1}" }; kcContext.pageId = "login.ftl";`
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        url: action1,
+        text: async () => `const kcContext = { "loginAction": "${otpAction}" }; kcContext.pageId = "login-otp.ftl";`
+      });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const user = userEvent.setup();
+    render(<App />);
+    await waitFor(() => expect(screen.getByTestId("login-view")).toBeInTheDocument());
+
+    await user.type(screen.getByTestId("login-email-input"), "superadmin");
+    await user.type(screen.getByTestId("login-password-input"), "CorrectSuper!2026");
+    await user.click(screen.getByTestId("login-platform-btn"));
+
+    await waitFor(() => {
+      expect(assignSpy).toHaveBeenCalledWith(otpAction);
+    });
+  });
+
+  it("prompts inline when username is entered without password instead of redirecting", async () => {
+    vi.spyOn(apiClient, "getMe").mockRejectedValue(new ApiError(401, "UNAUTHORIZED", "Unauthorized"));
+    vi.spyOn(apiClient, "listPublicTenants").mockResolvedValue([]);
+
+    const user = userEvent.setup();
+    render(<App />);
+    await waitFor(() => expect(screen.getByTestId("login-view")).toBeInTheDocument());
+
+    await user.type(screen.getByTestId("login-email-input"), "superadmin");
+    await user.click(screen.getByTestId("login-platform-btn"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("email-discovery-notice")).toHaveTextContent(/Vui lòng nhập mật khẩu/i);
+    });
+    expect(assignSpy).not.toHaveBeenCalled();
   });
 
   it("shows clear inline error when unit does not exist (auth_error redirect)", async () => {
@@ -135,6 +276,7 @@ describe("Unified 1-Page 3-Row SSO Login (Đơn vị · Email · Mật khẩu)",
         /Không tìm thấy đơn vị "unknown-unit"/i
       );
     });
+    expect(assignSpy).not.toHaveBeenCalled();
   });
 
   it("auto-discovers tenant from Row 2 corporate email when Row 1 Unit is left blank", async () => {
@@ -152,14 +294,21 @@ describe("Unified 1-Page 3-Row SSO Login (Đơn vị · Email · Mật khẩu)",
     const expectedAction = `${origin}/realms/qts/login-actions/authenticate?session_code=s2&execution=e2`;
     vi.stubGlobal(
       "fetch",
-      vi.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        url: `${origin}/realms/qts/protocol/openid-connect/auth`,
-        text: async () => `const kcContext = { "loginAction": "${expectedAction}" };`
-      })
+      vi
+        .fn()
+        .mockResolvedValueOnce({
+          ok: true,
+          status: 200,
+          url: `${origin}/realms/qts/protocol/openid-connect/auth`,
+          text: async () => `const kcContext = { "loginAction": "${expectedAction}" }; kcContext.pageId = "login.ftl";`
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          status: 200,
+          url: `${origin}/`,
+          text: async () => "<!doctype html>"
+        })
     );
-    const submitSpy = vi.spyOn(HTMLFormElement.prototype, "submit").mockImplementation(() => {});
 
     const user = userEvent.setup();
     render(<App />);
@@ -171,7 +320,7 @@ describe("Unified 1-Page 3-Row SSO Login (Đơn vị · Email · Mật khẩu)",
 
     await waitFor(() => {
       expect(discoverSpy).toHaveBeenCalledWith("hoabd@qtsgroup.vn");
-      expect(submitSpy).toHaveBeenCalledTimes(1);
+      expect(assignSpy).toHaveBeenCalledWith("/");
     });
   });
 
@@ -184,22 +333,27 @@ describe("Unified 1-Page 3-Row SSO Login (Đơn vị · Email · Mật khẩu)",
 
     const origin = window.location.origin;
     const expectedAction = `${origin}/realms/platform/login-actions/authenticate?session_code=sup1&execution=e1`;
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: true,
-      status: 200,
-      url: `${origin}/realms/platform/protocol/openid-connect/auth`,
-      text: async () => `const kcContext = { "loginAction": "${expectedAction}" };`
-    });
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        url: `${origin}/realms/platform/protocol/openid-connect/auth`,
+        text: async () => `const kcContext = { "loginAction": "${expectedAction}" }; kcContext.pageId = "login.ftl";`
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        url: `${origin}/`,
+        text: async () => "<!doctype html>"
+      });
     vi.stubGlobal("fetch", fetchMock);
-    const submitSpy = vi.spyOn(HTMLFormElement.prototype, "submit").mockImplementation(() => {});
 
     const user = userEvent.setup();
     render(<App />);
     await waitFor(() => expect(screen.getByTestId("login-view")).toBeInTheDocument());
 
-    // No separate Platform Admin link exists
     expect(screen.queryByTestId("platform-admin-login-link")).not.toBeInTheDocument();
-    // Row 1 has cached "qts", Superadmin simply types "superadmin" + password in Rows 2 & 3
     expect(screen.getByTestId("login-company-id-input")).toHaveValue("qts");
     await user.type(screen.getByTestId("login-email-input"), "superadmin");
     await user.type(screen.getByTestId("login-password-input"), "SuperSecret!2026");
@@ -208,14 +362,14 @@ describe("Unified 1-Page 3-Row SSO Login (Đơn vị · Email · Mật khẩu)",
     await user.click(screen.getByTestId("login-platform-btn"));
 
     await waitFor(() => {
-      expect(submitSpy).toHaveBeenCalledTimes(1);
+      expect(assignSpy).toHaveBeenCalledWith("/");
     });
-    expect(fetchMock).toHaveBeenCalledWith(
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      1,
       "/oauth2/authorization/platform",
       expect.objectContaining({ method: "GET", credentials: "include", redirect: "follow" })
     );
-    const postedForm = document.body.querySelector(`form[action="${expectedAction}"]`) as HTMLFormElement | null;
-    expect(postedForm).not.toBeNull();
-    expect((postedForm?.querySelector('input[name="username"]') as HTMLInputElement)?.value).toBe("superadmin");
+    const postedBody = new URLSearchParams(fetchMock.mock.calls[1][1].body as string);
+    expect(postedBody.get("username")).toBe("superadmin");
   });
 });

@@ -5,15 +5,46 @@
  * - Passwords are NEVER sent to management-api or placed in URL query strings / localStorage.
  * - Direct submission fetches the same-origin OAuth2 authorization entry point to establish
  *   the Spring Security OIDC state/PKCE session + Keycloak AUTH_SESSION_ID cookie, extracts
- *   Keycloak's same-origin loginAction URL, and submits a native HTML POST form straight to
- *   Keycloak. This preserves 100% standard OIDC Authorization Code + PKCE, Keycloak SSO
- *   cookies for downstream apps (QSystem), UPDATE_PASSWORD, TOTP/MFA, and Passkeys.
+ *   Keycloak's same-origin loginAction URL, and submits credentials via same-origin fetch POST
+ *   straight to Keycloak.
+ * - When credentials are invalid or the account is locked, Keycloak returns HTTP 200 with
+ *   `login.ftl` — the browser stays on the single 3-row login page and shows an inline error
+ *   instead of redirecting to a second Keycloak login screen.
+ * - When credentials succeed, standard OIDC Authorization Code + PKCE completes (or advances
+ *   cleanly to post-password challenges such as 2FA/TOTP, Passkey, or UPDATE_PASSWORD),
+ *   preserving Keycloak SSO cookies for downstream apps (QSystem).
  */
 
 const SAFE_REALM_PATTERN = /^[a-z0-9][a-z0-9-]{0,62}$/i;
 
 export function isSafeRealmSlug(slug: string): boolean {
   return SAFE_REALM_PATTERN.test(slug.trim());
+}
+
+function validateSameOriginRealmUrl(candidate: string | null, expectedOrigin: string): string | null {
+  if (!candidate || !expectedOrigin) {
+    return null;
+  }
+  try {
+    const parsed = new URL(candidate, expectedOrigin);
+    if (parsed.origin !== expectedOrigin) {
+      return null;
+    }
+    if (!parsed.pathname.startsWith("/realms/")) {
+      return null;
+    }
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+function decodeJsonStringLiteral(raw: string): string {
+  try {
+    return JSON.parse(`"${raw}"`) as string;
+  } catch {
+    return raw.replace(/\\\//g, "/");
+  }
 }
 
 /**
@@ -30,11 +61,7 @@ export function extractKeycloakLoginAction(html: string, expectedOrigin: string)
   // 1. Keycloakify embeds `"loginAction": "https://.../realms/.../login-actions/authenticate?..."`
   const kcMatch = html.match(/"loginAction"\s*:\s*"((?:\\.|[^"\\])+)"/);
   if (kcMatch && kcMatch[1]) {
-    try {
-      candidate = JSON.parse(`"${kcMatch[1]}"`) as string;
-    } catch {
-      candidate = kcMatch[1];
-    }
+    candidate = decodeJsonStringLiteral(kcMatch[1]);
   }
 
   // 2. Fallback: standard HTML <form id="kc-form-login" ... action="...">
@@ -45,108 +72,215 @@ export function extractKeycloakLoginAction(html: string, expectedOrigin: string)
     }
   }
 
-  if (!candidate) {
-    return null;
-  }
-
-  try {
-    const parsed = new URL(candidate, expectedOrigin);
-    if (parsed.origin !== expectedOrigin) {
-      return null;
-    }
-    if (!parsed.pathname.startsWith("/realms/")) {
-      return null;
-    }
-    return parsed.toString();
-  } catch {
-    return null;
-  }
-}
-
-export interface DirectOidcLoginResult {
-  status: "submitted" | "already_authenticated" | "invalid_unit" | "fallback_redirect";
-  redirectUrl?: string;
-}
-
-export function postNativeCredentialsForm(
-  actionUrl: string,
-  username: string,
-  password: string
-): void {
-  const form = document.createElement("form");
-  form.method = "POST";
-  form.action = actionUrl;
-  form.style.display = "none";
-
-  const fields: Record<string, string> = {
-    username,
-    password,
-    credentialId: ""
-  };
-  for (const [name, value] of Object.entries(fields)) {
-    const input = document.createElement("input");
-    input.type = "hidden";
-    input.name = name;
-    input.value = value;
-    form.appendChild(input);
-  }
-
-  document.body.appendChild(form);
-  form.submit();
+  return validateSameOriginRealmUrl(candidate, expectedOrigin);
 }
 
 /**
+ * Extracts Keycloak's same-origin `loginUrl` (used to resume an active auth session at its
+ * current step, e.g. OTP/2FA, without carrying a stale session_code).
+ */
+export function extractKeycloakLoginUrl(html: string, expectedOrigin: string): string | null {
+  if (!html || !expectedOrigin) {
+    return null;
+  }
+  const match = html.match(/"loginUrl"\s*:\s*"((?:\\.|[^"\\])+)"/);
+  if (!match || !match[1]) {
+    return null;
+  }
+  return validateSameOriginRealmUrl(decodeJsonStringLiteral(match[1]), expectedOrigin);
+}
+
+/**
+ * Extracts Keycloak's rendered FreeMarker template `pageId` (e.g. `login.ftl`, `login-otp.ftl`,
+ * `login-update-password.ftl`, `login-config-totp.ftl`, `webauthn-authenticate.ftl`).
+ */
+export function extractKeycloakPageId(html: string): string | null {
+  if (!html) {
+    return null;
+  }
+  const patterns = [
+    /kcContext\.pageId\s*=\s*["']([^"']+)["']/,
+    /kcContext\.ftlTemplateFileName\s*=\s*["']([^"']+)["']/,
+    /"pageId"\s*:\s*"([^"]+)"/
+  ];
+  for (const pattern of patterns) {
+    const match = html.match(pattern);
+    if (match && match[1]) {
+      return match[1].trim().toLowerCase();
+    }
+  }
+  if (/<form[^>]*id=["']kc-form-login["']/i.test(html)) {
+    return "login.ftl";
+  }
+  return null;
+}
+
+/**
+ * Extracts Keycloak's error summary text if the response contains a Keycloak `message` error object.
+ */
+export function extractKeycloakErrorSummary(html: string): string | null {
+  if (!html) {
+    return null;
+  }
+  const msgBlock = html.match(/"message"\s*:\s*\{([\s\S]*?)\}/);
+  if (!msgBlock) {
+    return null;
+  }
+  const body = msgBlock[1];
+  const isError = /"type"\s*:\s*"error"/.test(body) || /"error"\s*:\s*true/.test(body);
+  if (!isError) {
+    return null;
+  }
+  const summaryMatch = body.match(/"summary"\s*:\s*"((?:\\.|[^"\\])+)"/);
+  if (summaryMatch && summaryMatch[1]) {
+    return decodeJsonStringLiteral(summaryMatch[1]).trim();
+  }
+  return "Invalid credentials";
+}
+
+function isPortalRootUrl(rawUrl: string, expectedOrigin: string): boolean {
+  if (!rawUrl || !expectedOrigin) {
+    return false;
+  }
+  try {
+    const parsed = new URL(rawUrl, expectedOrigin);
+    if (parsed.origin !== expectedOrigin) {
+      return false;
+    }
+    if (parsed.searchParams.has("auth_error")) {
+      return false;
+    }
+    return parsed.pathname === "/" || parsed.pathname === "";
+  } catch {
+    return false;
+  }
+}
+
+export type DirectOidcLoginResult =
+  | { status: "authenticated"; redirectUrl: string }
+  | { status: "invalid_credentials"; detail?: string }
+  | { status: "session_expired" }
+  | { status: "challenge_redirect"; redirectUrl: string }
+  | { status: "invalid_unit" }
+  | { status: "network_error" };
+
+/**
  * Starts a real same-origin OIDC Authorization Code + PKCE flow for `realmSlug` and submits
- * credentials directly to Keycloak's `loginAction` URL via native POST form.
+ * credentials directly to Keycloak's `loginAction` URL via same-origin `fetch` POST.
+ *
+ * Invalid credentials NEVER leave the single 3-row login page.
  */
 export async function executeDirectOidcPasswordLogin(params: {
   realmSlug: string;
   username: string;
   password: string;
   promptSuffix?: string;
-  submitForm?: (actionUrl: string, username: string, password: string) => void;
 }): Promise<DirectOidcLoginResult> {
+  const origin = window.location.origin;
   const authPath = `/oauth2/authorization/${encodeURIComponent(params.realmSlug)}${params.promptSuffix ?? ""}`;
-  const submitForm = params.submitForm ?? postNativeCredentialsForm;
 
   try {
-    const res = await fetch(authPath, {
+    // Step 1: Establish Spring Security OIDC state/PKCE + Keycloak AUTH_SESSION_ID cookie
+    const initRes = await fetch(authPath, {
       method: "GET",
       credentials: "include",
       redirect: "follow"
     });
 
-    const finalUrl = res.url || "";
-    if (finalUrl.includes("auth_error=")) {
+    const initUrl = initRes.url || "";
+    if (initUrl.includes("auth_error=expired")) {
+      return { status: "session_expired" };
+    }
+    if (initUrl.includes("auth_error=") || initRes.status === 404 || initRes.status === 400) {
       return { status: "invalid_unit" };
     }
-
-    if (res.status === 404 || res.status === 400) {
-      return { status: "invalid_unit" };
+    if (initRes.ok && isPortalRootUrl(initUrl, origin)) {
+      return { status: "authenticated", redirectUrl: "/" };
     }
 
-    const html = await res.text();
-    const loginAction = extractKeycloakLoginAction(html, window.location.origin);
+    const initHtml = await initRes.text();
+    const loginAction = extractKeycloakLoginAction(initHtml, origin);
+    const initPageId = extractKeycloakPageId(initHtml);
 
-    if (loginAction) {
-      submitForm(loginAction, params.username, params.password);
-      return { status: "submitted" };
+    if (!loginAction) {
+      // Keycloak already bypassed password (e.g. step-up MFA or required action)
+      const safeInitRealmUrl = validateSameOriginRealmUrl(initUrl, origin);
+      if (safeInitRealmUrl && initPageId !== "login.ftl") {
+        return { status: "challenge_redirect", redirectUrl: safeInitRealmUrl };
+      }
+      return { status: "network_error" };
     }
 
-    // If Keycloak already had a live SSO session and completed the OIDC callback back to "/"
-    if (res.ok && finalUrl) {
-      try {
-        const parsed = new URL(finalUrl, window.location.origin);
-        if (parsed.origin === window.location.origin && (parsed.pathname === "/" || parsed.pathname === "")) {
-          return { status: "already_authenticated", redirectUrl: "/" };
-        }
-      } catch {
-        // fall through to standard redirect
+    // Step 2: Submit credentials directly to Keycloak's same-origin loginAction via fetch POST
+    const formBody = new URLSearchParams({
+      username: params.username,
+      password: params.password,
+      credentialId: ""
+    });
+
+    const postRes = await fetch(loginAction, {
+      method: "POST",
+      credentials: "include",
+      redirect: "follow",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      body: formBody.toString()
+    });
+
+    const postUrl = postRes.url || "";
+    if (postUrl.includes("auth_error=expired")) {
+      return { status: "session_expired" };
+    }
+    if (postUrl.includes("auth_error=")) {
+      return { status: "invalid_credentials" };
+    }
+    if (postRes.ok && isPortalRootUrl(postUrl, origin)) {
+      return { status: "authenticated", redirectUrl: "/" };
+    }
+
+    const postHtml = await postRes.text();
+    const postPageId = extractKeycloakPageId(postHtml);
+    const errorDetail = extractKeycloakErrorSummary(postHtml);
+
+    // Invalid username / password / locked account -> Keycloak re-renders login.ftl -> STAY on 3-row page!
+    if (postPageId === "login.ftl") {
+      return {
+        status: "invalid_credentials",
+        detail: errorDetail ?? undefined
+      };
+    }
+
+    if (postPageId === "login-page-expired.ftl") {
+      return { status: "session_expired" };
+    }
+
+    // Password succeeded and Keycloak requires a follow-up step (OTP/2FA, Passkey, UPDATE_PASSWORD, CONFIGURE_TOTP...)
+    const safePostUrl = validateSameOriginRealmUrl(postUrl, origin);
+    if (safePostUrl && safePostUrl.includes("/login-actions/required-action")) {
+      return { status: "challenge_redirect", redirectUrl: safePostUrl };
+    }
+
+    if (postPageId) {
+      const nextChallengeUrl =
+        extractKeycloakLoginAction(postHtml, origin) ??
+        extractKeycloakLoginUrl(postHtml, origin) ??
+        safePostUrl;
+      if (nextChallengeUrl) {
+        return { status: "challenge_redirect", redirectUrl: nextChallengeUrl };
       }
     }
 
-    return { status: "fallback_redirect", redirectUrl: authPath };
+    if (errorDetail) {
+      return { status: "invalid_credentials", detail: errorDetail };
+    }
+
+    if (safePostUrl) {
+      return { status: "challenge_redirect", redirectUrl: safePostUrl };
+    }
+
+    return { status: "network_error" };
   } catch {
-    return { status: "fallback_redirect", redirectUrl: authPath };
+    return { status: "network_error" };
   }
 }

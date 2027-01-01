@@ -204,11 +204,13 @@ export function App() {
   const [rememberedSlug, setRememberedSlug] = useState<string>(() => readRememberedCompanyId());
   const [verifiedUnitName, setVerifiedUnitName] = useState<string | null>(null);
   const [discoveryNotice, setDiscoveryNotice] = useState<string | null>(null);
+  const [discoveryNoticeTone, setDiscoveryNoticeTone] = useState<"warning" | "error">("warning");
   const [discovering, setDiscovering] = useState(false);
 
   const unitPickerRef = useRef<HTMLDivElement | null>(null);
   const unitInputRef = useRef<HTMLInputElement | null>(null);
   const emailInputRef = useRef<HTMLInputElement | null>(null);
+  const passwordInputRef = useRef<HTMLInputElement | null>(null);
   const loginAutoFocusedRef = useRef<boolean>(false);
 
   const [publicPage, setPublicPage] = useState<PublicPageKind>(() => resolvePublicPage());
@@ -532,6 +534,7 @@ export function App() {
   async function handleUnifiedLogin(e: FormEvent) {
     e.preventDefault();
     setDiscoveryNotice(null);
+    setDiscoveryNoticeTone("warning");
     const promptSuffix = loggedOutFromUrl ? "?prompt=login" : "";
     const rawUnit = companyId.trim();
     const rawEmail = loginEmail.trim();
@@ -539,11 +542,24 @@ export function App() {
     const hasPassword = loginPassword.length > 0;
 
     if (hasPassword && !effectiveUsername) {
+      setDiscoveryNoticeTone("error");
       setDiscoveryNotice(
         isVi
           ? "Vui lòng nhập email hoặc tên đăng nhập trước khi bấm Đăng nhập."
           : "Enter your email or username before signing in."
       );
+      emailInputRef.current?.focus();
+      return;
+    }
+
+    if (rawEmail && !hasPassword) {
+      setDiscoveryNoticeTone("error");
+      setDiscoveryNotice(
+        isVi
+          ? "Vui lòng nhập mật khẩu để đăng nhập."
+          : "Enter your password to sign in."
+      );
+      passwordInputRef.current?.focus();
       return;
     }
 
@@ -561,15 +577,37 @@ export function App() {
         promptSuffix
       });
 
-      if (result.status === "submitted") {
+      if (result.status === "authenticated") {
+        navigateTo(result.redirectUrl);
         return;
       }
-      if (result.status === "already_authenticated") {
-        navigateTo("/");
+      if (result.status === "challenge_redirect") {
+        navigateTo(result.redirectUrl);
+        return;
+      }
+      setDiscovering(false);
+      if (result.status === "invalid_credentials") {
+        setLoginPassword("");
+        setDiscoveryNoticeTone("error");
+        setDiscoveryNotice(
+          isVi
+            ? "Sai tài khoản, mật khẩu hoặc tài khoản đang bị khóa. Vui lòng kiểm tra lại."
+            : "Invalid username, password, or locked account. Please try again."
+        );
+        passwordInputRef.current?.focus();
+        return;
+      }
+      if (result.status === "session_expired") {
+        setDiscoveryNoticeTone("warning");
+        setDiscoveryNotice(
+          isVi
+            ? "Phiên đăng nhập vừa hết hạn. Vui lòng bấm Đăng nhập lại."
+            : "Your sign-in session expired. Please click Sign in again."
+        );
         return;
       }
       if (result.status === "invalid_unit") {
-        setDiscovering(false);
+        setDiscoveryNoticeTone("error");
         setDiscoveryNotice(
           isVi
             ? `Không tìm thấy đơn vị "${realmSlug}" hoặc đơn vị chưa được kích hoạt.`
@@ -577,8 +615,12 @@ export function App() {
         );
         return;
       }
-      setDiscovering(false);
-      navigateTo(result.redirectUrl ?? `/oauth2/authorization/${encodeURIComponent(realmSlug)}${promptSuffix}`);
+      setDiscoveryNoticeTone("error");
+      setDiscoveryNotice(
+        isVi
+          ? "Không thể kết nối máy chủ xác thực. Vui lòng thử lại."
+          : "Could not reach the authentication server. Please try again."
+      );
       return;
     }
 
@@ -1164,6 +1206,7 @@ export function App() {
                       </svg>
                     </span>
                     <input
+                      ref={passwordInputRef}
                       id="login-password"
                       name="password"
                       type={showLoginPassword ? "text" : "password"}
@@ -1226,9 +1269,13 @@ export function App() {
 
                 {discoveryNotice && (
                   <p
-                    role="status"
+                    role={discoveryNoticeTone === "error" ? "alert" : "status"}
                     data-testid="email-discovery-notice"
-                    className="m-0 rounded-[10px] border border-[var(--sem-amber-border)] bg-[var(--sem-amber-bg)] px-3.5 py-2.5 text-xs leading-relaxed text-[var(--sem-amber-text)]"
+                    className={
+                      discoveryNoticeTone === "error"
+                        ? "wm-alert-error m-0 px-3.5 py-2.5 text-xs leading-relaxed"
+                        : "m-0 rounded-[10px] border border-[var(--sem-amber-border)] bg-[var(--sem-amber-bg)] px-3.5 py-2.5 text-xs leading-relaxed text-[var(--sem-amber-text)]"
+                    }
                   >
                     {discoveryNotice}
                   </p>
