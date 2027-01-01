@@ -1,11 +1,13 @@
-import { type FormEvent, useState } from "react";
+import { useState } from "react";
 import { apiClient } from "../../api/client";
 import type { TenantGovernanceOverview } from "../../api/types";
-import { ModalDialog } from "../../components/ModalDialog";
+import { CredentialsHandoffCard } from "../../components/ui/CredentialsHandoffCard";
 import { StatusBadge } from "../../components/ui/StatusBadge";
 import type { UnitDetailTab } from "../../domain/navigation";
+import type { IssuedCredentialsInfo } from "../../domain/onboarding";
 import { generateStrongTempPassword } from "../../domain/security";
 import type { Locale } from "../../i18n/messages";
+import { CompanyOwnerModal } from "./CompanyOwnerModal";
 
 interface UnitOverviewTabProps {
   locale: Locale;
@@ -47,44 +49,48 @@ export function UnitOverviewTab({
 
   const hasExistingOwner = overview.companyOwner !== null;
   const [ownerModalOpen, setOwnerModalOpen] = useState(false);
-  const [ownerCode, setOwnerCode] = useState(overview.companyOwner?.employeeCode ?? "OWNER-001");
-  const [ownerEmail, setOwnerEmail] = useState(overview.companyOwner?.email ?? "");
-  const [ownerLastName, setOwnerLastName] = useState("");
-  const [ownerFirstName, setOwnerFirstName] = useState("");
-  const [ownerTempMode, setOwnerTempMode] = useState<"email" | "temp">("email");
-  const [ownerTempPassword, setOwnerTempPassword] = useState("");
-  const [submitting, setSubmitting] = useState(false);
+  const [issuedCredentials, setIssuedCredentials] = useState<IssuedCredentialsInfo | null>(null);
+  const [resettingPwd, setResettingPwd] = useState(false);
 
-  async function handleSubmitOwner(e: FormEvent) {
-    e.preventDefault();
-    setSubmitting(true);
+  async function handleQuickResetOwnerPassword() {
+    const owner = overview.companyOwner;
+    if (!owner?.identityId) return;
+    setResettingPwd(true);
     onError(null);
     onNotice(null);
     try {
-      await apiClient.provisionCompanyOwner(overview.tenantId, {
-        employeeCode: ownerCode.trim(),
-        email: ownerEmail.trim(),
-        firstName: ownerFirstName.trim(),
-        lastName: ownerLastName.trim(),
-        temporaryPassword: ownerTempMode === "temp" && ownerTempPassword.trim() ? ownerTempPassword.trim() : undefined
+      const nextPwd = generateStrongTempPassword();
+      await apiClient.setEmployeeTemporaryPassword(overview.tenantId, owner.identityId, nextPwd);
+      setIssuedCredentials({
+        fullName: owner.fullName,
+        email: owner.email,
+        unitSlug: overview.tenantSlug,
+        unitName: overview.tenantDisplayName,
+        tempPassword: nextPwd
       });
-      setOwnerModalOpen(false);
-      setOwnerTempPassword("");
       onNotice(
         isVi
-          ? `Đã cập nhật tài khoản Chủ doanh nghiệp cho ${overview.tenantDisplayName}.`
-          : `Company owner updated for ${overview.tenantDisplayName}.`
+          ? `Đã tạo mật khẩu tạm mới cho Chủ doanh nghiệp ${owner.fullName}.`
+          : `New temporary password issued for ${owner.fullName}.`
       );
       await onRefresh();
     } catch (err) {
-      onError(err instanceof Error ? err.message : "Failed to update company owner");
+      onError(err instanceof Error ? err.message : "Failed to reset temporary password");
     } finally {
-      setSubmitting(false);
+      setResettingPwd(false);
     }
   }
 
   return (
     <div className="space-y-5">
+      {issuedCredentials && (
+        <CredentialsHandoffCard
+          locale={locale}
+          credentials={issuedCredentials}
+          onDismiss={() => setIssuedCredentials(null)}
+        />
+      )}
+
       {/* Seat & Plan Summary */}
       <section className="wm-card p-5 space-y-3">
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -118,11 +124,11 @@ export function UnitOverviewTab({
         </div>
       </section>
 
-      {/* Company Owner Card (Explicit Invite vs Replace clarity per A19) */}
+      {/* Company Owner Card */}
       <section className="wm-card p-5 space-y-3">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-1">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <h2 className="m-0 text-sm font-semibold text-[var(--text-primary)]">
                 {isVi ? "Tài khoản Chủ doanh nghiệp" : "Company Owner"}
               </h2>
@@ -138,6 +144,12 @@ export function UnitOverviewTab({
                       : "Unassigned"
                 }
               />
+              {overview.companyOwner?.tempPasswordPending && (
+                <StatusBadge
+                  tone="amber"
+                  label={isVi ? "Chờ đổi mật khẩu" : "Temp password pending"}
+                />
+              )}
             </div>
             {overview.companyOwner ? (
               <div className="text-xs text-[var(--text-secondary)] space-y-0.5">
@@ -145,198 +157,85 @@ export function UnitOverviewTab({
                   {overview.companyOwner.fullName}
                 </div>
                 <div>
-                  {overview.companyOwner.email} ·{" "}
-                  <span className="font-mono">{overview.companyOwner.employeeCode}</span>
+                  {overview.companyOwner.email}
+                  {overview.companyOwner.employeeCode && (
+                    <>
+                      {" "}
+                      · <span className="font-mono">{overview.companyOwner.employeeCode}</span>
+                    </>
+                  )}
                 </div>
               </div>
             ) : (
               <p className="m-0 text-xs text-[var(--text-secondary)]">
                 {isVi
-                  ? "Chưa có tài khoản Chủ doanh nghiệp để tự quản lý nhân sự và phân quyền cho đơn vị này."
+                  ? "Chưa có tài khoản Chủ doanh nghiệp để tự quản lý nhân sự cho đơn vị này."
                   : "No Company Owner assigned yet for this unit."}
               </p>
             )}
           </div>
           {isGlobalAdmin && (
-            <button
-              type="button"
-              onClick={() => {
-                setOwnerCode(overview.companyOwner?.employeeCode ?? "OWNER-001");
-                setOwnerEmail(overview.companyOwner?.email ?? "");
-                const parts = (overview.companyOwner?.fullName ?? "").trim().split(/\s+/);
-                setOwnerFirstName(parts.length > 0 ? parts[parts.length - 1] : "");
-                setOwnerLastName(parts.length > 1 ? parts.slice(0, -1).join(" ") : "");
-                setOwnerModalOpen(true);
-              }}
-              className="wm-btn-secondary h-9 px-3.5 text-xs"
-            >
-              {hasExistingOwner
-                ? isVi
-                  ? "Thay đổi / Cập nhật chủ doanh nghiệp"
-                  : "Replace / Update Company Owner"
-                : isVi
-                  ? "Mời chủ doanh nghiệp"
-                  : "Invite Company Owner"}
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              {overview.companyOwner?.identityId && (
+                <button
+                  type="button"
+                  disabled={resettingPwd}
+                  data-testid="quick-reset-owner-password-btn"
+                  onClick={() => void handleQuickResetOwnerPassword()}
+                  className="wm-btn-secondary h-9 px-3 text-xs"
+                >
+                  {resettingPwd
+                    ? isVi
+                      ? "Đang cấp..."
+                      : "Issuing..."
+                    : isVi
+                      ? "Cấp nhanh mật khẩu tạm"
+                      : "Quick temp password"}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setOwnerModalOpen(true)}
+                className={
+                  hasExistingOwner
+                    ? "wm-btn-secondary h-9 px-3.5 text-xs"
+                    : "wm-btn-primary h-9 px-3.5 text-xs"
+                }
+              >
+                {hasExistingOwner
+                  ? isVi
+                    ? "Thay đổi / Cập nhật chủ doanh nghiệp"
+                    : "Replace / Update Company Owner"
+                  : isVi
+                    ? "Mời chủ doanh nghiệp"
+                    : "Invite Company Owner"}
+              </button>
+            </div>
           )}
         </div>
       </section>
 
-      <ModalDialog
+      <CompanyOwnerModal
         open={ownerModalOpen}
-        title={
-          hasExistingOwner
-            ? isVi
-              ? "Thay đổi / Cập nhật Chủ doanh nghiệp"
-              : "Replace / Update Company Owner"
-            : isVi
-              ? "Mời Chủ doanh nghiệp"
-              : "Invite Company Owner"
-        }
+        locale={locale}
+        fixedUnit={{
+          id: overview.tenantId,
+          slug: overview.tenantSlug,
+          displayName: overview.tenantDisplayName,
+          existingOwner: overview.companyOwner
+        }}
         onClose={() => setOwnerModalOpen(false)}
-      >
-        <form onSubmit={(e) => void handleSubmitOwner(e)} className="space-y-4">
-          {hasExistingOwner && overview.companyOwner && (
-            <div className="wm-alert-warning px-3.5 py-2.5 text-xs space-y-1">
-              <div className="font-semibold">
-                {isVi
-                  ? `Chủ doanh nghiệp hiện tại: ${overview.companyOwner.fullName} (${overview.companyOwner.email})`
-                  : `Current owner: ${overview.companyOwner.fullName} (${overview.companyOwner.email})`}
-              </div>
-              <div>
-                {isVi
-                  ? "Nếu giữ nguyên email hiện tại, hệ thống sẽ cập nhật hồ sơ/mật khẩu tạm cho chủ cũ. Nếu nhập email mới, người mới sẽ được cấp quyền Chủ doanh nghiệp của đơn vị này."
-                  : "Keeping the same email updates the current owner; entering a new email grants Company Owner role to the new account."}
-              </div>
-            </div>
-          )}
-
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className="block space-y-1 text-xs">
-              <span className="font-medium text-[var(--text-secondary)]">
-                {isVi ? "Họ và tên đệm *" : "Last / Middle name *"}
-              </span>
-              <input
-                type="text"
-                required
-                value={ownerLastName}
-                onChange={(e) => setOwnerLastName(e.target.value)}
-                placeholder="Bùi Đức"
-                className="wm-input"
-              />
-            </label>
-            <label className="block space-y-1 text-xs">
-              <span className="font-medium text-[var(--text-secondary)]">
-                {isVi ? "Tên *" : "First name *"}
-              </span>
-              <input
-                type="text"
-                required
-                value={ownerFirstName}
-                onChange={(e) => setOwnerFirstName(e.target.value)}
-                placeholder="Hòa"
-                className="wm-input"
-              />
-            </label>
-          </div>
-
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className="block space-y-1 text-xs">
-              <span className="font-medium text-[var(--text-secondary)]">
-                {isVi ? "Mã nhân sự *" : "Employee code *"}
-              </span>
-              <input
-                type="text"
-                required
-                value={ownerCode}
-                onChange={(e) => setOwnerCode(e.target.value)}
-                className="wm-input font-mono"
-              />
-            </label>
-            <label className="block space-y-1 text-xs">
-              <span className="font-medium text-[var(--text-secondary)]">Email *</span>
-              <input
-                type="email"
-                required
-                value={ownerEmail}
-                onChange={(e) => setOwnerEmail(e.target.value)}
-                className="wm-input"
-              />
-            </label>
-          </div>
-
-          <fieldset className="space-y-2 rounded-lg border border-[var(--border-subtle)] p-3 text-xs">
-            <legend className="px-1 font-medium text-[var(--text-secondary)]">
-              {isVi ? "Cách kích hoạt đăng nhập" : "Activation method"}
-            </legend>
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input
-                type="radio"
-                name="owner-activation"
-                checked={ownerTempMode === "email"}
-                onChange={() => setOwnerTempMode("email")}
-              />
-              <span>{isVi ? "Gửi email kích hoạt cho người dùng tự đặt mật khẩu" : "Send activation email"}</span>
-            </label>
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input
-                type="radio"
-                name="owner-activation"
-                checked={ownerTempMode === "temp"}
-                onChange={() => setOwnerTempMode("temp")}
-              />
-              <span>{isVi ? "Đặt mật khẩu tạm ngay (bắt buộc đổi ở lần đăng nhập đầu)" : "Set temporary password now"}</span>
-            </label>
-            {ownerTempMode === "temp" && (
-              <div className="mt-2 flex items-center gap-2">
-                <input
-                  type="text"
-                  required
-                  minLength={12}
-                  value={ownerTempPassword}
-                  onChange={(e) => setOwnerTempPassword(e.target.value)}
-                  placeholder={isVi ? "Tối thiểu 12 ký tự (chữ hoa, thường, số, ký tự đặc biệt)" : "Min 12 chars with upper, lower, digit, symbol"}
-                  className="wm-input flex-1 font-mono"
-                />
-                <button
-                  type="button"
-                  onClick={() => setOwnerTempPassword(generateStrongTempPassword())}
-                  className="wm-btn-secondary h-9 shrink-0 px-3 text-xs"
-                >
-                  {isVi ? "Tạo ngẫu nhiên" : "Generate"}
-                </button>
-              </div>
-            )}
-          </fieldset>
-
-          <div className="flex justify-end gap-2 pt-2">
-            <button
-              type="button"
-              onClick={() => setOwnerModalOpen(false)}
-              className="wm-btn-secondary h-9 px-4 text-xs"
-            >
-              {isVi ? "Hủy" : "Cancel"}
-            </button>
-            <button
-              type="submit"
-              disabled={submitting}
-              className="wm-btn-primary h-9 px-4 text-xs"
-            >
-              {submitting
-                ? isVi
-                  ? "Đang lưu..."
-                  : "Saving..."
-                : hasExistingOwner
-                  ? isVi
-                    ? "Xem lại & Lưu thay đổi chủ"
-                    : "Save owner changes"
-                  : isVi
-                    ? "Mời chủ doanh nghiệp"
-                    : "Invite owner"}
-            </button>
-          </div>
-        </form>
-      </ModalDialog>
+        onError={(msg) => onError(msg)}
+        onSuccess={async (res) => {
+          setIssuedCredentials(res.credentials);
+          onNotice(
+            isVi
+              ? `Đã cập nhật tài khoản Chủ doanh nghiệp (${res.fullName}) cho ${res.unitName}.`
+              : `Company owner (${res.fullName}) updated for ${res.unitName}.`
+          );
+          await onRefresh();
+        }}
+      />
     </div>
   );
 }

@@ -12,11 +12,14 @@ import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { PlusMarkIcon, RefreshArrowsIcon } from "../../components/Icons";
 import { ModalDialog } from "../../components/ModalDialog";
 import { ActionMenu } from "../../components/ui/ActionMenu";
+import { CredentialsHandoffCard } from "../../components/ui/CredentialsHandoffCard";
 import { SelectMenu } from "../../components/ui/SelectMenu";
 import { StatusBadge } from "../../components/ui/StatusBadge";
 import { statusDotClass, statusLabel, statusPillClass } from "../../components/statusStyles";
+import type { IssuedCredentialsInfo } from "../../domain/onboarding";
 import { generateStrongTempPassword } from "../../domain/security";
 import { messages, type Locale } from "../../i18n/messages";
+import { CompanyOwnerModal } from "../units/CompanyOwnerModal";
 
 interface PeoplePageProps {
   locale: Locale;
@@ -60,14 +63,11 @@ export function PeoplePage({ locale, currentUser }: PeoplePageProps) {
   const [tempPwdValue, setTempPwdValue] = useState("");
   const [settingTempPwd, setSettingTempPwd] = useState(false);
 
+  // Company Owner quick provision modal (Global Admin only)
+  const [showOwnerModal, setShowOwnerModal] = useState(false);
+
   // One-time copyable temporary credentials banner (cleared on dismiss or reload)
-  const [issuedCredentials, setIssuedCredentials] = useState<{
-    fullName: string;
-    email: string;
-    unitSlug: string;
-    tempPassword: string;
-  } | null>(null);
-  const [copiedIssued, setCopiedIssued] = useState(false);
+  const [issuedCredentials, setIssuedCredentials] = useState<IssuedCredentialsInfo | null>(null);
 
   // Confirm dangerous action (lock/unlock/revoke/delete-request)
   const [pendingAction, setPendingAction] = useState<{
@@ -221,9 +221,9 @@ export function PeoplePage({ locale, currentUser }: PeoplePageProps) {
           fullName: createdFullName,
           email: createdEmail,
           unitSlug,
+          unitName: tenantNameMap.get(targetTenantId),
           tempPassword: chosenTempPwd
         });
-        setCopiedIssued(false);
       }
       setFeedback(
         isVi
@@ -259,9 +259,9 @@ export function PeoplePage({ locale, currentUser }: PeoplePageProps) {
         fullName: tempPwdUser.fullName,
         email: tempPwdUser.email,
         unitSlug,
+        unitName: tenantNameMap.get(tempPwdUser.tenantId),
         tempPassword: cleanPwd
       });
-      setCopiedIssued(false);
       setFeedback(
         isVi
           ? `Đã đặt mật khẩu tạm cho ${tempPwdUser.fullName}. Người dùng sẽ bắt buộc đổi mật khẩu ở lần đăng nhập kế tiếp.`
@@ -298,7 +298,21 @@ export function PeoplePage({ locale, currentUser }: PeoplePageProps) {
             </p>
           )}
         </div>
-        {!isGlobalAdmin && (
+        {isGlobalAdmin ? (
+          tenants.some((t) => t.status === "ACTIVE") && (
+            <div className="flex shrink-0 items-center gap-2">
+              <button
+                type="button"
+                data-testid="provision-company-owner-btn"
+                onClick={() => setShowOwnerModal(true)}
+                className="wm-btn-primary h-9 px-3.5 text-xs"
+              >
+                <PlusMarkIcon className="h-4 w-4" />
+                <span>{isVi ? "Cấp / Thay đổi chủ doanh nghiệp" : "Assign Company Owner"}</span>
+              </button>
+            </div>
+          )
+        ) : (
           <div className="flex shrink-0 flex-wrap items-center gap-2">
             {hrmStatus?.qsystemEnabled && (
               <button
@@ -325,74 +339,11 @@ export function PeoplePage({ locale, currentUser }: PeoplePageProps) {
 
       {/* One-time copyable credentials handoff card */}
       {issuedCredentials && (
-        <div
-          role="status"
-          data-testid="issued-temp-credentials-card"
-          className="wm-card border-[var(--accent-soft-border)] bg-[var(--accent-soft-bg)] p-4 space-y-2.5"
-        >
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <div>
-              <div className="text-sm font-semibold text-[var(--text-primary)]">
-                {isVi
-                  ? `Thông tin đăng nhập tạm cho ${issuedCredentials.fullName}`
-                  : `Temporary credentials for ${issuedCredentials.fullName}`}
-              </div>
-              <p className="m-0 text-xs text-[var(--text-secondary)]">
-                {isVi
-                  ? "Chỉ hiển thị một lần tại đây. Tài khoản đã được bật sẵn, xác minh email và mở khóa đăng nhập."
-                  : "Shown once here. Account is enabled, email-verified, and ready for immediate first sign-in."}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setIssuedCredentials(null)}
-              className="wm-btn-secondary h-7 px-2.5 text-xs"
-            >
-              {isVi ? "Đóng" : "Dismiss"}
-            </button>
-          </div>
-          <div className="grid gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-card)] p-3 text-xs sm:grid-cols-3">
-            <div>
-              <div className="text-[var(--text-muted)]">{isVi ? "ID đơn vị" : "Unit ID"}</div>
-              <div className="mt-0.5 font-mono font-semibold text-[var(--text-primary)]">
-                {issuedCredentials.unitSlug}
-              </div>
-            </div>
-            <div>
-              <div className="text-[var(--text-muted)]">{isVi ? "Email đăng nhập" : "Sign-in email"}</div>
-              <div className="mt-0.5 font-mono font-semibold text-[var(--text-primary)] break-all">
-                {issuedCredentials.email}
-              </div>
-            </div>
-            <div>
-              <div className="text-[var(--text-muted)]">{isVi ? "Mật khẩu tạm" : "Temporary password"}</div>
-              <div className="mt-0.5 font-mono font-semibold text-[var(--text-primary)] select-all">
-                {issuedCredentials.tempPassword}
-              </div>
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                const text = isVi
-                  ? `ID đơn vị: ${issuedCredentials.unitSlug}\nEmail: ${issuedCredentials.email}\nMật khẩu tạm: ${issuedCredentials.tempPassword}`
-                  : `Unit ID: ${issuedCredentials.unitSlug}\nEmail: ${issuedCredentials.email}\nTemporary password: ${issuedCredentials.tempPassword}`;
-                void navigator.clipboard?.writeText(text);
-                setCopiedIssued(true);
-              }}
-              className="wm-btn-primary h-8 px-3 text-xs"
-            >
-              {copiedIssued
-                ? isVi
-                  ? "Đã sao chép thông tin đăng nhập"
-                  : "Copied credentials"
-                : isVi
-                  ? "Sao chép thông tin đăng nhập"
-                  : "Copy credentials"}
-            </button>
-          </div>
-        </div>
+        <CredentialsHandoffCard
+          locale={locale}
+          credentials={issuedCredentials}
+          onDismiss={() => setIssuedCredentials(null)}
+        />
       )}
 
       {/* Filter Bar */}
@@ -925,6 +876,24 @@ export function PeoplePage({ locale, currentUser }: PeoplePageProps) {
           </div>
         </form>
       </ModalDialog>
+
+      <CompanyOwnerModal
+        open={showOwnerModal}
+        locale={locale}
+        selectableUnits={tenants}
+        defaultUnitId={unitFilter || undefined}
+        onClose={() => setShowOwnerModal(false)}
+        onError={(msg) => setError(msg)}
+        onSuccess={async (res) => {
+          setIssuedCredentials(res.credentials);
+          setFeedback(
+            isVi
+              ? `Đã cấp tài khoản Chủ doanh nghiệp (${res.fullName}) cho ${res.unitName}.`
+              : `Provisioned Company Owner (${res.fullName}) for ${res.unitName}.`
+          );
+          await load();
+        }}
+      />
 
       <ConfirmDialog
         open={pendingAction !== null}

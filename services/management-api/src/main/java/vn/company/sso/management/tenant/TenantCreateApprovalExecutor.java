@@ -81,17 +81,19 @@ public class TenantCreateApprovalExecutor implements ApprovalActionExecutor {
 
         String initialAdminUsername = "";
         String initialAdminEmail = "";
+        String initialAdminFullName = "";
         try {
             JsonNode payload = objectMapper.readTree(request.getPayloadJson());
             initialAdminUsername = payload.path("initialAdminUsername").asText("");
             initialAdminEmail = payload.path("initialAdminEmail").asText("");
+            initialAdminFullName = payload.path("initialAdminFullName").asText("");
         } catch (Exception e) {
             throw new IllegalArgumentException("Invalid TENANT_CREATE approval payload", e);
         }
 
         String correlationId = CorrelationIdFilter.currentCorrelationId();
         try {
-            provisioner.provision(tenant, initialAdminUsername, initialAdminEmail, request.getOperationId());
+            provisioner.provision(tenant, initialAdminUsername, initialAdminEmail, initialAdminFullName, request.getOperationId());
 
             transactionTemplate.executeWithoutResult(status -> {
                 Instant now = Instant.now();

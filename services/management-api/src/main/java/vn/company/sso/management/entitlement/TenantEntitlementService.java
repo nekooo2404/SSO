@@ -210,15 +210,37 @@ public class TenantEntitlementService {
         requireGlobalAdmin(actor, tenantId, "COMPANY_OWNER_PROVISION");
         TenantEntity tenant = loadActiveTenant(tenantId);
 
-        String employeeCode = req.employeeCode().trim();
         String normalizedEmail = req.email().trim().toLowerCase(Locale.ROOT);
-        Optional<IdentityRecordEntity> existingIdentity =
-                identityRecordRepository.findByTenantIdAndEmployeeCode(tenantId, employeeCode)
-                        .or(() -> identityRecordRepository.findByTenantIdAndEmailIgnoreCase(tenantId, normalizedEmail));
+        Optional<IdentityRecordEntity> existingByEmail =
+                identityRecordRepository.findByTenantIdAndEmailIgnoreCase(tenantId, normalizedEmail);
+        String employeeCode = resolveOwnerEmployeeCode(tenantId, req.employeeCode(), existingByEmail.orElse(null));
+        Optional<IdentityRecordEntity> existingIdentity = existingByEmail.isPresent()
+                ? existingByEmail
+                : (StringUtils.hasText(req.employeeCode())
+                        ? identityRecordRepository.findByTenantIdAndEmployeeCode(tenantId, employeeCode)
+                                .filter(id -> id.getEmail() != null && id.getEmail().equalsIgnoreCase(normalizedEmail))
+                        : Optional.empty());
 
         IdentityRecordEntity ownerIdentity;
         if (existingIdentity.isPresent()) {
             IdentityRecordEntity existing = existingIdentity.get();
+            String desiredFullName = (req.lastName().trim() + " " + req.firstName().trim()).trim();
+            boolean profileChanged = existing.getIdentitySource() == IdentitySource.LOCAL
+                    && (!normalizedEmail.equalsIgnoreCase(existing.getEmail())
+                    || !desiredFullName.equals(existing.getFullName()));
+            if (profileChanged) {
+                existing = identityLifecycle.updateProfile(new IdentityLifecycle.UpdateProfileCmd(
+                        actor,
+                        tenant,
+                        existing.getId(),
+                        normalizedEmail,
+                        req.firstName().trim(),
+                        req.lastName().trim(),
+                        null,
+                        "COMPANY_OWNER_PROVISION",
+                        "company_owner_updated"
+                ));
+            }
             ownerIdentity = StringUtils.hasText(req.temporaryPassword())
                     ? identityLifecycle.assignTemporaryPassword(actor, tenant, existing, req.temporaryPassword())
                     : existing;
@@ -277,6 +299,29 @@ public class TenantEntitlementService {
         }
 
         return getTenantOverview(actor, tenantId);
+    }
+
+    private String resolveOwnerEmployeeCode(
+            UUID tenantId,
+            String requestedCode,
+            IdentityRecordEntity existingByEmail
+    ) {
+        if (existingByEmail != null && StringUtils.hasText(existingByEmail.getEmployeeCode())) {
+            return existingByEmail.getEmployeeCode();
+        }
+        if (StringUtils.hasText(requestedCode)) {
+            String trimmed = requestedCode.trim();
+            if (identityRecordRepository.findByTenantIdAndEmployeeCode(tenantId, trimmed).isEmpty()) {
+                return trimmed;
+            }
+        }
+        for (int i = 1; i <= 99; i++) {
+            String candidate = String.format("OWNER-%03d", i);
+            if (identityRecordRepository.findByTenantIdAndEmployeeCode(tenantId, candidate).isEmpty()) {
+                return candidate;
+            }
+        }
+        return "OWNER-" + UUID.randomUUID().toString().substring(0, 6).toUpperCase(Locale.ROOT);
     }
 
     // -------------------------------------------------------------------------

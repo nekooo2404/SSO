@@ -231,7 +231,7 @@ public final class EntitlementDtos {
     }
 
     public record ProvisionCompanyOwnerRequest(
-            @NotBlank String employeeCode,
+            String employeeCode,
             @NotBlank @Email String email,
             @NotBlank String firstName,
             @NotBlank String lastName,

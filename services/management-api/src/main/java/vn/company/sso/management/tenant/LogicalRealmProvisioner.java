@@ -8,6 +8,10 @@ import org.springframework.util.StringUtils;
 import vn.company.sso.management.app.AppClientProvisioningHelper;
 import vn.company.sso.management.app.ApplicationEntity;
 import vn.company.sso.management.app.ApplicationRepository;
+import vn.company.sso.management.identity.IdentityRecordEntity;
+import vn.company.sso.management.identity.IdentityRecordRepository;
+import vn.company.sso.management.identity.IdentitySource;
+import vn.company.sso.management.identity.IdentityStatus;
 import vn.company.sso.management.keycloak.KeycloakAdminGateway;
 import vn.company.sso.management.keycloak.KeycloakUserRequest;
 import vn.company.sso.management.secret.SecretStore;
@@ -45,6 +49,7 @@ public class LogicalRealmProvisioner implements TenantProvisioner {
     private final TenantRealmProfileProperties realmProfile;
     private final AdminBindingRepository adminBindingRepository;
     private final ApplicationRepository applicationRepository;
+    private final IdentityRecordRepository identityRecordRepository;
     private final ObjectMapper objectMapper;
     private final String realmTemplate;
 
@@ -56,6 +61,7 @@ public class LogicalRealmProvisioner implements TenantProvisioner {
             TenantRealmProfileProperties realmProfile,
             AdminBindingRepository adminBindingRepository,
             ApplicationRepository applicationRepository,
+            IdentityRecordRepository identityRecordRepository,
             ObjectMapper objectMapper
     ) {
         this.keycloakAdminGateway = Objects.requireNonNull(keycloakAdminGateway);
@@ -64,6 +70,7 @@ public class LogicalRealmProvisioner implements TenantProvisioner {
         this.realmProfile = Objects.requireNonNull(realmProfile);
         this.adminBindingRepository = Objects.requireNonNull(adminBindingRepository);
         this.applicationRepository = Objects.requireNonNull(applicationRepository);
+        this.identityRecordRepository = identityRecordRepository;
         this.objectMapper = Objects.requireNonNull(objectMapper);
         this.realmTemplate = loadTemplate();
     }
@@ -82,6 +89,7 @@ public class LogicalRealmProvisioner implements TenantProvisioner {
                 new TenantRealmProfileProperties(),
                 adminBindingRepository,
                 applicationRepository,
+                null,
                 objectMapper
         );
     }
@@ -96,6 +104,17 @@ public class LogicalRealmProvisioner implements TenantProvisioner {
             TenantEntity tenant,
             String initialAdminUsername,
             String initialAdminEmail,
+            String operationId
+    ) {
+        provision(tenant, initialAdminUsername, initialAdminEmail, null, operationId);
+    }
+
+    @Override
+    public void provision(
+            TenantEntity tenant,
+            String initialAdminUsername,
+            String initialAdminEmail,
+            String initialAdminFullName,
             String operationId
     ) {
         Objects.requireNonNull(tenant, "tenant must not be null");
@@ -116,29 +135,78 @@ public class LogicalRealmProvisioner implements TenantProvisioner {
         if (StringUtils.hasText(initialAdminUsername)
                 && StringUtils.hasText(initialAdminEmail)
                 && adminBindingRepository.countByTenantIdAndRoleAndActiveTrue(tenant.getId(), AdminRole.TENANT_ADMIN) == 0) {
+            String trimmedUsername = initialAdminUsername.trim();
+            String trimmedEmail = initialAdminEmail.trim().toLowerCase(java.util.Locale.ROOT);
+            String[] nameParts = splitVietnameseFullName(initialAdminFullName, trimmedUsername);
+            String firstName = nameParts[0];
+            String lastName = nameParts[1];
+            String fullName = StringUtils.hasText(initialAdminFullName)
+                    ? initialAdminFullName.trim()
+                    : (lastName + " " + firstName).trim();
+
             String userId = keycloakAdminGateway.createUser(
                     slug,
                     new KeycloakUserRequest(
-                            initialAdminUsername.trim(),
-                            initialAdminEmail.trim(),
-                            initialAdminUsername.trim(),
-                            "Admin",
+                            trimmedUsername,
+                            trimmedEmail,
+                            firstName,
+                            lastName,
                             true,
                             List.of("UPDATE_PASSWORD", "CONFIGURE_TOTP")
                     )
             );
+            Instant now = Instant.now();
             AdminBindingEntity binding = new AdminBindingEntity(
                     UUID.randomUUID(),
                     tenant.getIssuerUrl(),
                     userId,
-                    initialAdminEmail.trim(),
+                    trimmedEmail,
                     AdminRole.TENANT_ADMIN,
                     tenant.getId(),
                     true,
-                    Instant.now()
+                    now
             );
+            binding.setCompanyOwner(true);
             adminBindingRepository.saveAndFlush(binding);
+
+            if (identityRecordRepository != null
+                    && identityRecordRepository.findByIssuerAndSubject(tenant.getIssuerUrl(), userId).isEmpty()) {
+                identityRecordRepository.saveAndFlush(new IdentityRecordEntity(
+                        UUID.randomUUID(),
+                        tenant.getId(),
+                        "OWNER-001",
+                        tenant.getIssuerUrl(),
+                        userId,
+                        trimmedEmail,
+                        fullName,
+                        IdentitySource.LOCAL,
+                        1L,
+                        IdentityStatus.ACTIVE,
+                        false,
+                        now,
+                        now
+                ));
+            }
         }
+    }
+
+    private static String[] splitVietnameseFullName(String rawFullName, String fallbackUsername) {
+        if (!StringUtils.hasText(rawFullName)) {
+            return new String[]{fallbackUsername, "Admin"};
+        }
+        String[] tokens = rawFullName.trim().split("\\s+");
+        if (tokens.length == 1) {
+            return new String[]{tokens[0], tokens[0]};
+        }
+        String firstName = tokens[tokens.length - 1];
+        StringBuilder lastBuilder = new StringBuilder();
+        for (int i = 0; i < tokens.length - 1; i++) {
+            if (i > 0) {
+                lastBuilder.append(' ');
+            }
+            lastBuilder.append(tokens[i]);
+        }
+        return new String[]{firstName, lastBuilder.toString()};
     }
 
     @Override

@@ -225,8 +225,9 @@ export interface CreateTenantRequest {
   slug?: string;
   displayName: string;
   isolationMode?: IsolationMode;
-  initialAdminUsername: string;
+  initialAdminUsername?: string;
   initialAdminEmail: string;
+  initialAdminFullName?: string;
   operationId?: string;
 }
 

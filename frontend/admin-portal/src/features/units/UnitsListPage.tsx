@@ -1,4 +1,4 @@
-import { type FormEvent, useCallback, useEffect, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { apiClient } from "../../api/client";
 import type { IsolationMode, TenantResponse } from "../../api/types";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
@@ -14,6 +14,7 @@ import {
   statusPillClass
 } from "../../components/statusStyles";
 import type { UnitDetailTab } from "../../domain/navigation";
+import { deriveUsernameFromEmail, suggestUnitSlug } from "../../domain/onboarding";
 import { messages, type Locale } from "../../i18n/messages";
 
 interface UnitsListPageProps {
@@ -28,16 +29,24 @@ export function UnitsListPage({ locale, onOpenUnit }: UnitsListPageProps) {
   const isVi = locale === "vi";
   const m = messages[locale];
   const [tenants, setTenants] = useState<TenantResponse[]>([]);
+  const [searchQuery, setSearchQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [recentCreated, setRecentCreated] = useState<{
+    tenantId: string;
+    displayName: string;
+    slug: string;
+    pendingApproval: boolean;
+  } | null>(null);
 
   const [showCreate, setShowCreate] = useState(false);
-  const [slug, setSlug] = useState("");
   const [displayName, setDisplayName] = useState("");
+  const [slug, setSlug] = useState("");
+  const [slugTouched, setSlugTouched] = useState(false);
   const [isolationMode, setIsolationMode] = useState<IsolationMode>("LOGICAL_REALM");
-  const [initialAdminUsername, setInitialAdminUsername] = useState("");
-  const [initialAdminEmail, setInitialAdminEmail] = useState("");
+  const [ownerFullName, setOwnerFullName] = useState("");
+  const [ownerEmail, setOwnerEmail] = useState("");
   const [creating, setCreating] = useState(false);
 
   const [editing, setEditing] = useState<TenantResponse | null>(null);
@@ -65,10 +74,39 @@ export function UnitsListPage({ locale, onOpenUnit }: UnitsListPageProps) {
     void load();
   }, [load]);
 
+  const filteredTenants = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return tenants;
+    return tenants.filter(
+      (t) =>
+        t.displayName.toLowerCase().includes(q) ||
+        t.slug.toLowerCase().includes(q)
+    );
+  }, [tenants, searchQuery]);
+
+  function openCreateModal() {
+    setError(null);
+    setDisplayName("");
+    setSlug("");
+    setSlugTouched(false);
+    setIsolationMode("LOGICAL_REALM");
+    setOwnerFullName("");
+    setOwnerEmail("");
+    setShowCreate(true);
+  }
+
+  function handleDisplayNameChange(nextName: string) {
+    setDisplayName(nextName);
+    if (!slugTouched) {
+      setSlug(suggestUnitSlug(nextName));
+    }
+  }
+
   async function handleCreate(e: FormEvent) {
     e.preventDefault();
     setError(null);
     setFeedback(null);
+    setRecentCreated(null);
     const trimmedSlug = slug.trim().toLowerCase();
     if (trimmedSlug && (!SLUG_REGEX.test(trimmedSlug) || RESERVED_SLUGS.has(trimmedSlug))) {
       setError(
@@ -78,24 +116,40 @@ export function UnitsListPage({ locale, onOpenUnit }: UnitsListPageProps) {
       );
       return;
     }
+    const cleanEmail = ownerEmail.trim().toLowerCase();
+    const cleanOwnerName = ownerFullName.trim();
     setCreating(true);
     try {
       const res = await apiClient.createTenant({
         slug: trimmedSlug || undefined,
         displayName: displayName.trim(),
         isolationMode,
-        initialAdminUsername: initialAdminUsername.trim(),
-        initialAdminEmail: initialAdminEmail.trim()
+        initialAdminUsername: deriveUsernameFromEmail(cleanEmail),
+        initialAdminEmail: cleanEmail,
+        initialAdminFullName: cleanOwnerName || undefined
       });
       setShowCreate(false);
-      setSlug("");
       setDisplayName("");
-      setInitialAdminUsername("");
-      setInitialAdminEmail("");
+      setSlug("");
+      setSlugTouched(false);
+      setOwnerFullName("");
+      setOwnerEmail("");
+
+      const isPending = res.approvalStatus === "PENDING";
+      setRecentCreated({
+        tenantId: res.tenant.id,
+        displayName: res.tenant.displayName,
+        slug: res.tenant.slug,
+        pendingApproval: isPending
+      });
       setFeedback(
-        isVi
-          ? `Đã gửi yêu cầu khởi tạo đơn vị ${res.tenant.displayName} (trạng thái: ${res.approvalStatus}).`
-          : `Submitted provisioning request for ${res.tenant.displayName} (${res.approvalStatus}).`
+        isPending
+          ? isVi
+            ? `Đã gửi yêu cầu khởi tạo doanh nghiệp ${res.tenant.displayName} (${res.tenant.slug}) sang hàng đợi Phê duyệt.`
+            : `Submitted provisioning request for ${res.tenant.displayName} (${res.tenant.slug}) for approval.`
+          : isVi
+            ? `Đã khởi tạo doanh nghiệp ${res.tenant.displayName} (${res.tenant.slug}) và tài khoản Chủ doanh nghiệp thành công.`
+            : `Created ${res.tenant.displayName} (${res.tenant.slug}) and its Company Owner account.`
       );
       await load();
     } catch (err) {
@@ -148,8 +202,11 @@ export function UnitsListPage({ locale, onOpenUnit }: UnitsListPageProps) {
     }
   }
 
+  const loginHost =
+    typeof window !== "undefined" ? window.location.host : "sso.qtsgroup.vn";
+
   return (
-    <div className="wm-enter space-y-6">
+    <div className="wm-enter space-y-5">
       <div className="flex items-start justify-between gap-3 border-b border-[var(--border-subtle)] pb-4 sm:items-end sm:pb-5">
         <div className="min-w-0">
           <h1 className="font-editorial m-0 text-xl font-semibold text-[var(--text-primary)] sm:text-3xl">
@@ -167,7 +224,7 @@ export function UnitsListPage({ locale, onOpenUnit }: UnitsListPageProps) {
           </button>
           <button
             type="button"
-            onClick={() => setShowCreate(true)}
+            onClick={openCreateModal}
             className="wm-btn-primary h-9 px-3.5 text-xs"
           >
             <PlusMarkIcon className="h-4 w-4" />
@@ -182,8 +239,45 @@ export function UnitsListPage({ locale, onOpenUnit }: UnitsListPageProps) {
         </div>
       )}
       {feedback && (
-        <div role="status" className="wm-alert-success px-4 py-3 text-sm">
-          {feedback}
+        <div
+          role="status"
+          className="wm-alert-success flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm"
+        >
+          <span>{feedback}</span>
+          {recentCreated && (
+            <div className="flex items-center gap-2">
+              {recentCreated.pendingApproval ? (
+                <a
+                  href="#/approvals"
+                  className="wm-btn-secondary h-8 px-3 text-xs no-underline"
+                >
+                  {isVi ? "Mở Phê duyệt →" : "Open Approvals →"}
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onOpenUnit(recentCreated.tenantId, "overview")}
+                  className="wm-btn-primary h-8 px-3 text-xs"
+                >
+                  {isVi ? "Quản lý đơn vị ngay →" : "Manage unit →"}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {tenants.length > 1 && (
+        <div className="wm-card p-3">
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder={
+              isVi ? "Tìm nhanh theo tên doanh nghiệp hoặc mã đơn vị..." : "Search by company name or unit ID..."
+            }
+            className="wm-input h-9 text-xs"
+          />
         </div>
       )}
 
@@ -198,14 +292,14 @@ export function UnitsListPage({ locale, onOpenUnit }: UnitsListPageProps) {
             </tr>
           </thead>
           <tbody>
-            {tenants.length === 0 ? (
+            {filteredTenants.length === 0 ? (
               <tr>
                 <td colSpan={4} className="py-10 text-center text-sm text-[var(--text-secondary)]">
                   {loading ? m.common.loading : m.common.noData}
                 </td>
               </tr>
             ) : (
-              tenants.map((t) => (
+              filteredTenants.map((t) => (
                 <tr key={t.id}>
                   <td>
                     <button
@@ -292,10 +386,10 @@ export function UnitsListPage({ locale, onOpenUnit }: UnitsListPageProps) {
         </table>
       </div>
 
-      {/* Create Tenant Modal (Honest 4-eyes explanation per A11) */}
+      {/* Fast, streamlined Create Company + Initial Company Owner modal */}
       <ModalDialog
         open={showCreate}
-        title={isVi ? "Tạo đơn vị mới" : "Request New Unit"}
+        title={isVi ? "Tạo doanh nghiệp mới" : "Create New Company"}
         subtitle={
           isVi
             ? "Đơn vị chỉ được tạo sau khi quản trị viên khác phê duyệt."
@@ -304,80 +398,121 @@ export function UnitsListPage({ locale, onOpenUnit }: UnitsListPageProps) {
         onClose={() => setShowCreate(false)}
       >
         <form onSubmit={(e) => void handleCreate(e)} className="space-y-4">
-          <label className="block space-y-1 text-xs">
-            <span className="font-medium text-[var(--text-secondary)]">
-              {isVi ? "Tên đơn vị *" : "Unit name *"}
-            </span>
-            <input
-              type="text"
-              required
-              value={displayName}
-              onChange={(e) => setDisplayName(e.target.value)}
-              placeholder="Công ty Cổ phần QTS"
-              className="wm-input"
-            />
-          </label>
-          <details className="qts-details">
-            <summary>{isVi ? "Tùy chọn nâng cao (mã đơn vị & hạ tầng)" : "Advanced options (unit ID & isolation)"}</summary>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="block space-y-1 text-xs">
+          {/* Section 1: Company identity */}
+          <div className="space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-3.5">
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+              {isVi ? "1. Thông tin doanh nghiệp" : "1. Company information"}
+            </div>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <label className="block space-y-1 text-xs sm:col-span-2">
                 <span className="font-medium text-[var(--text-secondary)]">
-                  {isVi ? "Mã đơn vị (tự sinh nếu để trống)" : "Unit ID (auto if blank)"}
+                  {isVi ? "Tên doanh nghiệp *" : "Company name *"}
                 </span>
                 <input
                   type="text"
+                  required
+                  autoFocus
+                  data-testid="create-unit-name-input"
+                  value={displayName}
+                  onChange={(e) => handleDisplayNameChange(e.target.value)}
+                  placeholder={isVi ? "Công ty TNHH Minh Anh" : "Minh Anh Co., Ltd"}
+                  className="wm-input"
+                />
+              </label>
+              <label className="block space-y-1 text-xs">
+                <span className="font-medium text-[var(--text-secondary)]">
+                  {isVi ? "Mã đơn vị" : "Unit ID"}
+                </span>
+                <input
+                  type="text"
+                  data-testid="create-unit-slug-input"
                   value={slug}
-                  onChange={(e) => setSlug(e.target.value)}
-                  placeholder="qts"
+                  onChange={(e) => {
+                    setSlugTouched(true);
+                    setSlug(e.target.value.toLowerCase());
+                  }}
+                  placeholder="minh-anh"
                   className="wm-input font-mono"
                 />
               </label>
-              <div className="space-y-1 text-xs">
-                <span className="block font-medium text-[var(--text-secondary)]">
-                  {isVi ? "Hạ tầng triển khai" : "Isolation mode"}
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--text-secondary)]">
+              <span>{isVi ? "Đăng nhập tại:" : "Sign-in:"}</span>
+              <span className="rounded bg-[var(--surface-card)] px-1.5 py-0.5 font-mono text-[var(--text-primary)] border border-[var(--border-subtle)]">
+                {loginHost}
+              </span>
+              <span>·</span>
+              <span>{isVi ? "Mã đơn vị:" : "Unit ID:"}</span>
+              <span className="rounded bg-[var(--surface-card)] px-1.5 py-0.5 font-mono font-semibold text-[var(--accent-primary)] border border-[var(--border-subtle)]">
+                {slug.trim() || (isVi ? "tự sinh" : "auto")}
+              </span>
+            </div>
+          </div>
+
+          {/* Section 2: Initial Company Owner (just 2 natural fields!) */}
+          <div className="space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-3.5">
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+              {isVi ? "2. Chủ doanh nghiệp ban đầu" : "2. Initial Company Owner"}
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="block space-y-1 text-xs">
+                <span className="font-medium text-[var(--text-secondary)]">
+                  {isVi ? "Họ và tên Chủ doanh nghiệp *" : "Company Owner full name *"}
                 </span>
-                <SelectMenu
-                  ariaLabel={isVi ? "Hạ tầng triển khai" : "Isolation mode"}
-                  value={isolationMode}
-                  onChange={(val) => setIsolationMode(val as IsolationMode)}
-                  options={[
-                    { value: "LOGICAL_REALM", label: isolationModeLabel("LOGICAL_REALM", locale) },
-                    { value: "PHYSICAL_INSTANCE", label: isolationModeLabel("PHYSICAL_INSTANCE", locale) }
-                  ]}
-                  className="h-9 text-xs"
+                <input
+                  type="text"
+                  required
+                  data-testid="create-unit-owner-name-input"
+                  value={ownerFullName}
+                  onChange={(e) => setOwnerFullName(e.target.value)}
+                  placeholder={isVi ? "Nguyễn Văn An" : "Nguyen Van An"}
+                  className="wm-input"
                 />
-              </div>
+              </label>
+              <label className="block space-y-1 text-xs">
+                <span className="font-medium text-[var(--text-secondary)]">
+                  {isVi ? "Email Chủ doanh nghiệp *" : "Company Owner email *"}
+                </span>
+                <input
+                  type="email"
+                  required
+                  data-testid="create-unit-owner-email-input"
+                  value={ownerEmail}
+                  onChange={(e) => setOwnerEmail(e.target.value)}
+                  placeholder="an.nv@minhanh.vn"
+                  className="wm-input"
+                />
+              </label>
+            </div>
+            <p className="m-0 text-[11px] text-[var(--text-muted)]">
+              {isVi
+                ? "Tài khoản Chủ doanh nghiệp sẽ được khởi tạo tự động cùng doanh nghiệp. Sau khi duyệt, bạn có thể cấp mật khẩu tạm chỉ với 1 bấm."
+                : "The Company Owner account is created automatically with the company. You can issue a temporary password in 1 click once approved."}
+            </p>
+          </div>
+
+          <details className="qts-details">
+            <summary>
+              {isVi ? "Tùy chọn kỹ thuật (hạ tầng triển khai)" : "Technical options (isolation mode)"}
+            </summary>
+            <div className="space-y-1 text-xs">
+              <span className="block font-medium text-[var(--text-secondary)]">
+                {isVi ? "Hạ tầng triển khai" : "Isolation mode"}
+              </span>
+              <SelectMenu
+                ariaLabel={isVi ? "Hạ tầng triển khai" : "Isolation mode"}
+                value={isolationMode}
+                onChange={(val) => setIsolationMode(val as IsolationMode)}
+                options={[
+                  { value: "LOGICAL_REALM", label: isolationModeLabel("LOGICAL_REALM", locale) },
+                  { value: "PHYSICAL_INSTANCE", label: isolationModeLabel("PHYSICAL_INSTANCE", locale) }
+                ]}
+                className="h-9 text-xs"
+              />
             </div>
           </details>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className="block space-y-1 text-xs">
-              <span className="font-medium text-[var(--text-secondary)]">
-                {isVi ? "Tên đăng nhập quản trị ban đầu *" : "Initial admin username *"}
-              </span>
-              <input
-                type="text"
-                required
-                value={initialAdminUsername}
-                onChange={(e) => setInitialAdminUsername(e.target.value)}
-                placeholder="admin.qts"
-                className="wm-input"
-              />
-            </label>
-            <label className="block space-y-1 text-xs">
-              <span className="font-medium text-[var(--text-secondary)]">
-                {isVi ? "Email quản trị ban đầu *" : "Initial admin email *"}
-              </span>
-              <input
-                type="email"
-                required
-                value={initialAdminEmail}
-                onChange={(e) => setInitialAdminEmail(e.target.value)}
-                placeholder="admin@qtsgroup.vn"
-                className="wm-input"
-              />
-            </label>
-          </div>
-          <div className="flex justify-end gap-2 pt-2">
+
+          <div className="flex justify-end gap-2 pt-1">
             <button
               type="button"
               onClick={() => setShowCreate(false)}
@@ -388,6 +523,7 @@ export function UnitsListPage({ locale, onOpenUnit }: UnitsListPageProps) {
             <button
               type="submit"
               disabled={creating}
+              data-testid="create-unit-submit-btn"
               className="wm-btn-primary h-9 px-4 text-xs"
             >
               {creating
@@ -395,14 +531,14 @@ export function UnitsListPage({ locale, onOpenUnit }: UnitsListPageProps) {
                   ? "Đang gửi..."
                   : "Submitting..."
                 : isVi
-                  ? "Gửi yêu cầu tạo đơn vị"
-                  : "Submit creation request"}
+                  ? "Gửi yêu cầu tạo doanh nghiệp"
+                  : "Submit company request"}
             </button>
           </div>
         </form>
       </ModalDialog>
 
-      {/* Edit Tenant Modal (Clear slug guidance & Ngăn xóa đơn vị per A12) */}
+      {/* Edit Tenant Modal */}
       <ModalDialog
         open={editing !== null}
         title={isVi ? "Cập nhật thông tin đơn vị" : "Edit Unit Details"}

@@ -113,9 +113,14 @@ public class TenantService {
         if (!StringUtils.hasText(cmd.displayName())) {
             throw new IllegalArgumentException("displayName must not be blank");
         }
-        if (!StringUtils.hasText(cmd.initialAdminUsername()) || !StringUtils.hasText(cmd.initialAdminEmail())) {
-            throw new IllegalArgumentException("initialAdminUsername and initialAdminEmail must not be blank");
+        if (!StringUtils.hasText(cmd.initialAdminEmail())) {
+            throw new IllegalArgumentException("initialAdminEmail must not be blank");
         }
+        String normalizedAdminEmail = cmd.initialAdminEmail().trim().toLowerCase(java.util.Locale.ROOT);
+        String resolvedAdminUsername = resolveInitialAdminUsername(cmd.initialAdminUsername(), normalizedAdminEmail);
+        String resolvedAdminFullName = StringUtils.hasText(cmd.initialAdminFullName())
+                ? cmd.initialAdminFullName().trim()
+                : "";
         if (tenantRepository.existsBySlug(slug)) {
             throw new ConflictException("Tenant slug already exists: " + slug);
         }
@@ -151,8 +156,11 @@ public class TenantService {
         payload.put("slug", tenant.getSlug());
         payload.put("displayName", tenant.getDisplayName());
         payload.put("isolationMode", mode.name());
-        payload.put("initialAdminUsername", cmd.initialAdminUsername().trim());
-        payload.put("initialAdminEmail", cmd.initialAdminEmail().trim());
+        payload.put("initialAdminUsername", resolvedAdminUsername);
+        payload.put("initialAdminEmail", normalizedAdminEmail);
+        if (!resolvedAdminFullName.isEmpty()) {
+            payload.put("initialAdminFullName", resolvedAdminFullName);
+        }
 
         ApprovalRequestEntity approval;
         try {
@@ -636,14 +644,39 @@ public class TenantService {
     ) {
     }
 
+    private static String resolveInitialAdminUsername(String rawUsername, String normalizedEmail) {
+        if (StringUtils.hasText(rawUsername)) {
+            return rawUsername.trim();
+        }
+        int atIdx = normalizedEmail.indexOf('@');
+        if (atIdx > 0) {
+            String localPart = normalizedEmail.substring(0, atIdx).replaceAll("[^a-z0-9._-]", "");
+            if (!localPart.isEmpty()) {
+                return localPart;
+            }
+        }
+        return "owner";
+    }
+
     public record CreateTenantCmd(
             String slug,
             String displayName,
             IsolationMode isolationMode,
             String initialAdminUsername,
             String initialAdminEmail,
+            String initialAdminFullName,
             String operationId
     ) {
+        public CreateTenantCmd(
+                String slug,
+                String displayName,
+                IsolationMode isolationMode,
+                String initialAdminUsername,
+                String initialAdminEmail,
+                String operationId
+        ) {
+            this(slug, displayName, isolationMode, initialAdminUsername, initialAdminEmail, null, operationId);
+        }
     }
 
     public record UpdateTenantCmd(

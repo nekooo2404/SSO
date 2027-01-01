@@ -161,11 +161,13 @@ public class KeycloakReconciliationScheduler {
 
         String initialAdminUsername = "";
         String initialAdminEmail = "";
+        String initialAdminFullName = "";
         try {
             if (op.getPayloadJson() != null && !op.getPayloadJson().isBlank()) {
                 JsonNode payload = objectMapper.readTree(op.getPayloadJson());
                 initialAdminUsername = payload.path("initialAdminUsername").asText("");
                 initialAdminEmail = payload.path("initialAdminEmail").asText("");
+                initialAdminFullName = payload.path("initialAdminFullName").asText("");
             }
         } catch (Exception ex) {
             markFailed(op, tenant, "Invalid payload JSON: " + ex.getMessage());
@@ -175,7 +177,7 @@ public class KeycloakReconciliationScheduler {
         try {
             // LogicalRealmProvisioner checks realmExists(slug) before createRealmFromJson,
             // preventing duplicate realm creation when a previous attempt timed out after Keycloak succeeded.
-            provisioner.provision(tenant, initialAdminUsername, initialAdminEmail, op.getOperationId());
+            provisioner.provision(tenant, initialAdminUsername, initialAdminEmail, initialAdminFullName, op.getOperationId());
 
             transactionTemplate.executeWithoutResult(status -> {
                 Instant now = Instant.now();

@@ -246,6 +246,12 @@ describe("Wave 2 Units — UnitsListPage & 4-tab UnitDetailPage", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Tạo đơn vị/i }));
     expect(screen.getByText(/chỉ được tạo sau khi/i)).toBeInTheDocument();
+
+    // Auto-generates clean unit slug from Vietnamese company name
+    fireEvent.change(screen.getByTestId("create-unit-name-input"), {
+      target: { value: "Công ty TNHH Minh Anh" }
+    });
+    expect(screen.getByTestId("create-unit-slug-input")).toHaveValue("minh-anh");
   });
 
   it("UnitDetailPage renders 4 tabs for Global Admin, active apps first, split Branding vs MFA, and isolated HMAC rotation", async () => {

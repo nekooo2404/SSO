@@ -69,6 +69,7 @@ public class TenantController {
                         request.isolationMode(),
                         request.initialAdminUsername(),
                         request.initialAdminEmail(),
+                        request.initialAdminFullName(),
                         request.operationId()
                 )
         );
@@ -173,8 +174,9 @@ public class TenantController {
             String slug,
             @NotBlank String displayName,
             IsolationMode isolationMode,
-            @NotBlank String initialAdminUsername,
+            String initialAdminUsername,
             @NotBlank @Email String initialAdminEmail,
+            String initialAdminFullName,
             String operationId
     ) {
     }
