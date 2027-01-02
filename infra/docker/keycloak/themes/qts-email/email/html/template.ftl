@@ -4,7 +4,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${title?html}</title>
+  <title>${title}</title>
 </head>
 <body style="margin:0;padding:0;background-color:#eef2f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;color:#0f172a;-webkit-font-smoothing:antialiased;">
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#eef2f7;padding:32px 16px;">
@@ -23,7 +23,7 @@
                   </td>
                   <td valign="middle">
                     <div style="font-size:17px;font-weight:700;letter-spacing:-0.01em;color:#ffffff;line-height:1.25;">QTS Enterprise SSO</div>
-                    <div style="font-size:12px;color:#cbd5e1;margin-top:3px;">Hệ thống Đăng nhập Một lần Tập trung · ${(realmName!'QTS Group')?html}</div>
+                    <div style="font-size:12px;color:#cbd5e1;margin-top:3px;">Hệ thống Đăng nhập Một lần Tập trung · ${realmName!'QTS Group'}</div>
                   </td>
                 </tr>
               </table>
@@ -35,12 +35,12 @@
                 <tr>
                   <td style="background-color:#eff6ff;border:1px solid #bfdbfe;border-radius:999px;padding:5px 12px;font-size:11px;font-weight:700;letter-spacing:0.04em;color:#1d4ed8;">
                     <span style="display:inline-block;width:7px;height:7px;border-radius:50%;background-color:#2563eb;vertical-align:middle;margin-right:6px;"></span>
-                    ${badge?html}
+                    ${badge}
                   </td>
                 </tr>
               </table>
               <h1 style="margin:0 0 12px 0;font-size:21px;font-weight:700;line-height:1.35;letter-spacing:-0.02em;color:#0f172a;">
-                ${title?html}
+                ${title}
               </h1>
               <#nested>
             </td>

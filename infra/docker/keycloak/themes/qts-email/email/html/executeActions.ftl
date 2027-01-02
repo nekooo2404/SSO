@@ -1,10 +1,10 @@
 <#import "template.ftl" as layout>
 <@layout.emailLayout badge="KÍCH HOẠT & BẢO MẬT TÀI KHOẢN" title="Hoàn tất thiết lập tài khoản doanh nghiệp">
   <p style="margin:0 0 16px 0;font-size:14px;line-height:1.65;color:#334155;">
-    Xin chào<#if user?? && user.firstName??> <strong>${user.firstName?html}</strong></#if>,
+    Xin chào<#if user?? && user.firstName??> <strong>${user.firstName}</strong></#if>,
   </p>
   <p style="margin:0 0 16px 0;font-size:14px;line-height:1.65;color:#334155;">
-    Quản trị viên của đơn vị <strong>${(realmName!'QTS')?html}</strong> đã gửi yêu cầu kích hoạt và cập nhật bảo mật cho tài khoản của bạn trên hệ thống <strong>QTS Enterprise SSO</strong>.
+    Quản trị viên của đơn vị <strong>${realmName!'QTS'}</strong> đã gửi yêu cầu kích hoạt và cập nhật bảo mật cho tài khoản của bạn trên hệ thống <strong>QTS Enterprise SSO</strong>.
   </p>
   <#if requiredActions?? && (requiredActions?size > 0)>
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;margin-bottom:20px;">

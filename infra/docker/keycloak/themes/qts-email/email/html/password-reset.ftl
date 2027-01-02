@@ -1,10 +1,10 @@
 <#import "template.ftl" as layout>
 <@layout.emailLayout badge="KHÔI PHỤC MẬT KHẨU" title="Yêu cầu đặt lại mật khẩu tài khoản">
   <p style="margin:0 0 16px 0;font-size:14px;line-height:1.65;color:#334155;">
-    Xin chào<#if user?? && user.firstName??> <strong>${user.firstName?html}</strong></#if>,
+    Xin chào<#if user?? && user.firstName??> <strong>${user.firstName}</strong></#if>,
   </p>
   <p style="margin:0 0 20px 0;font-size:14px;line-height:1.65;color:#334155;">
-    Hệ thống <strong>QTS Enterprise SSO</strong> vừa nhận được yêu cầu đặt lại mật khẩu cho tài khoản thuộc đơn vị <strong>${(realmName!'QTS')?html}</strong>. Vui lòng nhấn nút bên dưới để tạo mật khẩu mới an toàn:
+    Hệ thống <strong>QTS Enterprise SSO</strong> vừa nhận được yêu cầu đặt lại mật khẩu cho tài khoản thuộc đơn vị <strong>${realmName!'QTS'}</strong>. Vui lòng nhấn nút bên dưới để tạo mật khẩu mới an toàn:
   </p>
   <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin:0 0 20px 0;">
     <tr>

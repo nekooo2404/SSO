@@ -1,10 +1,10 @@
 <#import "template.ftl" as layout>
 <@layout.emailLayout badge="XÁC MINH EMAIL" title="Xác minh địa chỉ email công việc">
   <p style="margin:0 0 16px 0;font-size:14px;line-height:1.65;color:#334155;">
-    Xin chào<#if user?? && user.firstName??> <strong>${user.firstName?html}</strong></#if>,
+    Xin chào<#if user?? && user.firstName??> <strong>${user.firstName}</strong></#if>,
   </p>
   <p style="margin:0 0 20px 0;font-size:14px;line-height:1.65;color:#334155;">
-    Vui lòng xác nhận đây là địa chỉ email công việc của bạn trên hệ thống <strong>QTS Enterprise SSO</strong> thuộc đơn vị <strong>${(realmName!'QTS')?html}</strong>.
+    Vui lòng xác nhận đây là địa chỉ email công việc của bạn trên hệ thống <strong>QTS Enterprise SSO</strong> thuộc đơn vị <strong>${realmName!'QTS'}</strong>.
   </p>
   <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin:0 0 20px 0;">
     <tr>
