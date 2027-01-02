@@ -76,7 +76,12 @@ export function Login({ kcContext }: { kcContext: any }) {
     messageCategory === "session_expired" &&
     !kcContext.messagesPerField?.existsError?.("username", "password");
 
-  const portalRedirectHref = isSessionRefreshed ? "/?auth_error=expired" : "/";
+  const isPasswordResetSuccess = kcContext.message?.type === "success";
+  const portalRedirectHref = isPasswordResetSuccess
+    ? "/?reset_sent=1"
+    : isSessionRefreshed
+      ? "/?auth_error=expired"
+      : "/";
 
   // Single-login-screen enforcement: admin-portal NEVER displays a second login screen on Keycloak.
   // Same-origin fetch() flows in admin-portal only parse the raw HTML (never run JS), whereas any

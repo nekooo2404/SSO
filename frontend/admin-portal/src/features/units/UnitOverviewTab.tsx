@@ -114,13 +114,17 @@ export function UnitOverviewTab({
           </div>
         </div>
         <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] px-3.5 py-2 text-xs text-[var(--text-secondary)]">
-          {overview.governanceMode === "SINGLE_APP_OWNER"
+          {overview.governanceMode === "NO_APPS"
             ? isVi
-              ? "Chế độ 1 phần mềm — Chủ doanh nghiệp quản trị trực tiếp."
-              : "Single-app mode: Company Owner directly administers the product."
-            : isVi
-              ? "Chế độ đa phần mềm — Có thể ủy quyền Admin riêng cho từng phần mềm."
-              : "Multi-app mode: per-product administrators supported."}
+              ? "Chưa kích hoạt phần mềm nào cho đơn vị này."
+              : "No software packages enabled for this unit yet."
+            : overview.governanceMode === "SINGLE_APP_OWNER"
+              ? isVi
+                ? "Chế độ 1 phần mềm — Chủ doanh nghiệp quản trị trực tiếp."
+                : "Single-app mode: Company Owner directly administers the product."
+              : isVi
+                ? "Chế độ đa phần mềm — Có thể ủy quyền Admin riêng cho từng phần mềm."
+                : "Multi-app mode: per-product administrators supported."}
         </div>
       </section>
 

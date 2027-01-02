@@ -149,6 +149,20 @@ export function LoginConfigTotp({ kcContext }: { kcContext: any }) {
             {t.totpSubmitButton}
           </button>
         </form>
+
+        {kcContext.isAppInitiatedAction && (
+          <form action={kcContext.url.loginAction} method="post">
+            <button
+              id="cancelTOTPBtn"
+              type="submit"
+              name="cancel-aia"
+              value="true"
+              className="sso-btn-secondary w-full"
+            >
+              {t.cancelAction}
+            </button>
+          </form>
+        )}
       </div>
     </Template>
   );

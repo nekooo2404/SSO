@@ -494,17 +494,29 @@ public class ApprovalService {
         ));
     }
 
+    private static final com.fasterxml.jackson.databind.ObjectMapper AUDIT_JSON_MAPPER =
+            new com.fasterxml.jackson.databind.ObjectMapper();
+
     private String buildDecisionDetails(String reason) {
         if (reason == null) {
             return "{}";
         }
-        return "{\"reason\":\"" + escapeJson(reason) + "\"}";
+        try {
+            return AUDIT_JSON_MAPPER.writeValueAsString(Map.of("reason", reason));
+        } catch (com.fasterxml.jackson.core.JsonProcessingException ex) {
+            return "{}";
+        }
     }
 
     private String escapeJson(String value) {
         if (value == null) {
             return "";
         }
-        return value.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r");
+        try {
+            String quoted = AUDIT_JSON_MAPPER.writeValueAsString(value);
+            return quoted.length() >= 2 ? quoted.substring(1, quoted.length() - 1) : "";
+        } catch (com.fasterxml.jackson.core.JsonProcessingException ex) {
+            return "";
+        }
     }
 }

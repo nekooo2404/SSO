@@ -40,7 +40,7 @@ public class LogicalRealmProvisioner implements TenantProvisioner {
 
     private static final String TEMPLATE_PATH = "keycloak/tenant-realm-template.json";
     private static final Pattern PLACEHOLDER_PATTERN =
-            Pattern.compile("\\{\\{(TENANT_SLUG|TENANT_DISPLAY_NAME|ADMIN_PORTAL_SECRET|PORTAL_BASE_URL|ADMIN_API_AUDIENCE|ADMIN_API_SCOPE|WEBAUTHN_RP_ID|WEBAUTHN_RP_ENTITY_NAME|SMTP_HOST|SMTP_PORT|SMTP_FROM|SMTP_SSL|SMTP_STARTTLS|SMTP_AUTH)\\}\\}");
+            Pattern.compile("\\{\\{(TENANT_SLUG|TENANT_DISPLAY_NAME|ADMIN_PORTAL_SECRET|PORTAL_BASE_URL|ADMIN_API_AUDIENCE|ADMIN_API_SCOPE|WEBAUTHN_RP_ID|WEBAUTHN_RP_ENTITY_NAME|SMTP_HOST|SMTP_PORT|SMTP_FROM|SMTP_SSL|SMTP_STARTTLS|SMTP_AUTH|SMTP_USER|SMTP_PASSWORD)\\}\\}");
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
     private final KeycloakAdminGateway keycloakAdminGateway;
@@ -280,6 +280,14 @@ public class LogicalRealmProvisioner implements TenantProvisioner {
         values.put("SMTP_AUTH", escapeJsonValue(String.valueOf(realmProfile.isSmtpAuth())));
         values.put("SMTP_USER", escapeJsonValue(realmProfile.getSmtpUser() != null ? realmProfile.getSmtpUser() : ""));
         values.put("SMTP_PASSWORD", escapeJsonValue(realmProfile.getSmtpPassword() != null ? realmProfile.getSmtpPassword() : ""));
+
+        Matcher templateTokens = Pattern.compile("\\{\\{([A-Z0-9_]+)\\}\\}").matcher(realmTemplate);
+        while (templateTokens.find()) {
+            String token = templateTokens.group(1);
+            if (!values.containsKey(token)) {
+                throw new IllegalStateException("Tenant realm template contains unmapped placeholder: {{" + token + "}}");
+            }
+        }
 
         Matcher matcher = PLACEHOLDER_PATTERN.matcher(realmTemplate);
         StringBuilder renderedBuilder = new StringBuilder(realmTemplate.length() + 128);

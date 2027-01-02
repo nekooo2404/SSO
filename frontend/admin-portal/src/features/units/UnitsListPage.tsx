@@ -366,7 +366,9 @@ export function UnitsListPage({ locale, canManageUnits = true, onOpenUnit }: Uni
                             id: "edit",
                             label: isVi ? "Sửa tên & khóa chống xóa" : "Edit name & legal hold",
                             hidden: !canManageUnits,
+                            disabled: t.status === "DELETED",
                             onSelect: () => {
+                              setError(null);
                               setEditing(t);
                               setEditDisplayName(t.displayName);
                               setEditLegalHold(t.legalHold);
@@ -378,7 +380,7 @@ export function UnitsListPage({ locale, canManageUnits = true, onOpenUnit }: Uni
                             danger: true,
                             dividerBefore: true,
                             hidden: !canManageUnits,
-                            disabled: t.legalHold || t.status === "DELETED" || t.status === "DECOMMISSIONING",
+                            disabled: t.legalHold || t.status !== "ACTIVE",
                             onSelect: () => setDecommTarget(t)
                           }
                         ]}
@@ -404,6 +406,11 @@ export function UnitsListPage({ locale, canManageUnits = true, onOpenUnit }: Uni
         onClose={() => setShowCreate(false)}
       >
         <form onSubmit={(e) => void handleCreate(e)} className="space-y-4">
+          {error && (
+            <div role="alert" className="wm-alert-error px-3.5 py-2.5 text-xs">
+              {error}
+            </div>
+          )}
           {/* Section 1: Company identity */}
           <div className="space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-3.5">
             <div className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
@@ -552,6 +559,11 @@ export function UnitsListPage({ locale, canManageUnits = true, onOpenUnit }: Uni
       >
         {editing && (
           <form onSubmit={(e) => void handleSaveEdit(e)} className="space-y-4">
+            {error && (
+              <div role="alert" className="wm-alert-error px-3.5 py-2.5 text-xs">
+                {error}
+              </div>
+            )}
             <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-3 text-xs">
               <div className="font-medium text-[var(--text-secondary)]">
                 {isVi ? "Mã đơn vị cố định (dùng trong đường dẫn đăng nhập)" : "Fixed unit ID"}

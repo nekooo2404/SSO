@@ -537,8 +537,11 @@ public class TenantService {
             );
         }
 
-        tenantRepository.findById(tenantId)
+        TenantEntity existingBrandingTenant = tenantRepository.findById(tenantId)
                 .orElseThrow(() -> new NotFoundException("Tenant not found: " + tenantId));
+        if (existingBrandingTenant.getStatus() != TenantStatus.ACTIVE) {
+            throw new ConflictException("Cannot update branding for non-ACTIVE tenant (status=" + existingBrandingTenant.getStatus() + ")");
+        }
 
         String normalizedLogo = normalizeLogoUrl(cmd.logoUrl());
         String normalizedColor = normalizePrimaryColor(cmd.primaryColor());
@@ -597,6 +600,9 @@ public class TenantService {
 
         TenantEntity existing = tenantRepository.findById(tenantId)
                 .orElseThrow(() -> new NotFoundException("Tenant not found: " + tenantId));
+        if (existing.getStatus() != TenantStatus.ACTIVE) {
+            throw new ConflictException("Cannot update MFA policy for non-ACTIVE tenant (status=" + existing.getStatus() + ")");
+        }
         if ("platform".equalsIgnoreCase(existing.getSlug()) && !"REQUIRED_ALL".equals(candidate)) {
             throw new ForbiddenException("Platform realm minimum MFA policy (REQUIRED_ALL) cannot be downgraded");
         }

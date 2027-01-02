@@ -55,28 +55,19 @@ export function UnitDetailPage({
     setLoading(true);
     setError(null);
     try {
-      // Strictly avoid calling global-only APIs (listTenants, listSilos, listHrmConfigs) for non-global Company Owners
-      const [gov, cat] = await Promise.all([
+      // Fetch all unit resources in parallel before committing state so child tabs never initialize blank/stale
+      const [gov, cat, tenants, hrmList, siloList] = await Promise.all([
         apiClient.getTenantGovernance(tenantId),
-        apiClient.listProductCatalog()
+        apiClient.listProductCatalog(),
+        isGlobalScope ? apiClient.listTenants().catch(() => []) : Promise.resolve([]),
+        isGlobalAdmin ? apiClient.listHrmConfigs().catch(() => []) : Promise.resolve([]),
+        isGlobalAdmin ? apiClient.listSilos().catch(() => []) : Promise.resolve([])
       ]);
       setOverview(gov);
       setCatalog(cat);
-
-      if (isGlobalScope) {
-        const [tenants, hrmList, siloList] = await Promise.all([
-          apiClient.listTenants().catch(() => []),
-          isGlobalAdmin ? apiClient.listHrmConfigs().catch(() => []) : Promise.resolve([]),
-          isGlobalAdmin ? apiClient.listSilos().catch(() => []) : Promise.resolve([])
-        ]);
-        setTenantMeta(tenants.find((t) => t.id === tenantId) ?? null);
-        setHrmConfig(hrmList.find((c) => c.tenantId === tenantId) ?? null);
-        setSilo(siloList.find((s) => s.tenantId === tenantId) ?? null);
-      } else {
-        setTenantMeta(null);
-        setHrmConfig(null);
-        setSilo(null);
-      }
+      setTenantMeta(isGlobalScope ? tenants.find((t) => t.id === tenantId) ?? null : null);
+      setHrmConfig(isGlobalAdmin ? hrmList.find((c) => c.tenantId === tenantId) ?? null : null);
+      setSilo(isGlobalAdmin ? siloList.find((s) => s.tenantId === tenantId) ?? null : null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load unit details");
     } finally {
@@ -108,7 +99,7 @@ export function UnitDetailPage({
     <div className="wm-enter space-y-5">
       {/* Sticky Apple Vibrancy Scope Banner so admin ALWAYS knows which unit they are editing */}
       <ScopeBanner
-        eyebrow={isGlobalAdmin ? (isVi ? "Đang quản lý đơn vị" : "Managing unit") : isVi ? "Đơn vị của tôi" : "My unit"}
+        eyebrow={isGlobalScope ? (isVi ? "Đang quản lý đơn vị" : "Managing unit") : isVi ? "Đơn vị của tôi" : "My unit"}
         title={overview?.tenantDisplayName ?? tenantMeta?.displayName ?? tenantId}
         subtitle={
           overview
@@ -120,7 +111,13 @@ export function UnitDetailPage({
         badges={
           overview ? (
             <StatusBadge
-              tone="green"
+              tone={
+                overview.commercial?.commercialStatus === "READ_ONLY"
+                  ? "red"
+                  : overview.commercial?.commercialStatus === "GRACE_PERIOD"
+                    ? "amber"
+                    : "green"
+              }
               dot
               label={
                 overview.commercial?.commercialStatus === "GRACE_PERIOD"
@@ -140,7 +137,7 @@ export function UnitDetailPage({
         }
         actions={
           <>
-            {isGlobalAdmin && onBackToList && (
+            {isGlobalScope && onBackToList && (
               <button
                 type="button"
                 onClick={onBackToList}

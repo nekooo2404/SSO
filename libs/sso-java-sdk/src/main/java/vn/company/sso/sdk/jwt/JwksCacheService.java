@@ -154,7 +154,19 @@ public class JwksCacheService {
             executeSingleFlightFetch(issuer, state, futureToAwait, forcedByUnknownKid);
         }
 
-        FetchOutcome outcome = futureToAwait.join();
+        FetchOutcome outcome;
+        try {
+            long awaitMs = Math.max(2000L, properties.getJwksHttpTimeout().toMillis() + 1500L);
+            outcome = futureToAwait.get(awaitMs, java.util.concurrent.TimeUnit.MILLISECONDS);
+        } catch (java.util.concurrent.TimeoutException ex) {
+            return resolveFromStaleOrFail503(state.snapshot, kid, clock.instant(), "JWKS single-flight wait timed out");
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            return resolveFromStaleOrFail503(state.snapshot, kid, clock.instant(), "JWKS wait interrupted");
+        } catch (java.util.concurrent.ExecutionException ex) {
+            return resolveFromStaleOrFail503(state.snapshot, kid, clock.instant(),
+                    ex.getCause() != null ? ex.getCause().getMessage() : "JWKS fetch execution error");
+        }
         Instant afterFetch = clock.instant();
 
         if (outcome.success) {

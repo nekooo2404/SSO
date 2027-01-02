@@ -492,7 +492,7 @@ public class SecurityConfig {
             return true;
         }
         Integer count = jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM tenants WHERE issuer_url = ? AND status <> 'DELETED'",
+                "SELECT COUNT(*) FROM tenants WHERE issuer_url = ? AND status = 'ACTIVE'",
                 Integer.class,
                 issuer
         );

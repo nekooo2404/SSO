@@ -95,6 +95,14 @@ fi
 chmod 700 "$SECRETS_DIR"
 chmod 644 "$SECRETS_DIR"/*
 
+if [ -z "${SSO_RABBITMQ_URL:-}" ] && [ -f /home/dev/SSO/infra/docker/.env ]; then
+  _RB_USER="$(grep -E '^RABBITMQ_DEFAULT_USER=' /home/dev/SSO/infra/docker/.env | head -n1 | cut -d= -f2- || true)"
+  _RB_PASS="$(grep -E '^RABBITMQ_DEFAULT_PASS=' /home/dev/SSO/infra/docker/.env | head -n1 | cut -d= -f2- || true)"
+  if [ -n "$_RB_USER" ] && [ -n "$_RB_PASS" ]; then
+    SSO_RABBITMQ_URL="amqp://${_RB_USER}:${_RB_PASS}@sso-rabbitmq:5672/"
+  fi
+fi
+
 cat <<EOF > "$SILO_DIR/.env"
 TENANT_SLUG=${TENANT_SLUG}
 SILO_DOMAIN=${SILO_DOMAIN}
@@ -102,6 +110,7 @@ SSO_PUBLIC_DOMAIN=${SSO_PUBLIC_DOMAIN}
 OIDC_CLIENT_ID=${TENANT_SLUG}-qsystem-prod
 SSO_APP_ID=${SSO_APP_ID}
 SILO_SECRETS_DIR=${SECRETS_DIR}
+SSO_RABBITMQ_URL=${SSO_RABBITMQ_URL:-}
 BREAK_GLASS_EMAILS=${ADMIN_EMAIL:-superadmin@qtsgroup.vn}
 EOF
 

@@ -963,7 +963,7 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
                           </div>
                           <div
                             className={`${
-                              stagedProbeFailed ? "wm-alert-danger" : "wm-alert-warning"
+                              stagedProbeFailed ? "wm-alert-error" : "wm-alert-warning"
                             } px-3 py-2 space-y-1`}
                           >
                             <div className="font-mono tabular-nums">
@@ -1151,9 +1151,9 @@ export function AppsPage({ locale, currentUser }: AppsPageProps) {
           className="wm-dialog wm-dialog-md"
         >
           <div className="p-6 space-y-4">
-            <h1 id={secretTitleId} className="m-0 text-base font-semibold text-[var(--text-primary)]">
+            <h2 id={secretTitleId} className="m-0 text-base font-semibold text-[var(--text-primary)]">
               {m.apps.secretModalTitle}
-            </h1>
+            </h2>
             <div role="alert" className="wm-alert-warning flex items-start gap-2.5 px-4 py-3 text-xs">
               <AlertMarkIcon className="mt-0.5 h-4 w-4 shrink-0" />
               <span>{m.apps.secretModalWarning}</span>

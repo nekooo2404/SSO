@@ -276,6 +276,11 @@ export function App() {
     return new URLSearchParams(window.location.search).get("logged_out") === "1";
   });
 
+  const [resetSentFromUrl] = useState(() => {
+    if (typeof window === "undefined") return false;
+    return new URLSearchParams(window.location.search).get("reset_sent") === "1";
+  });
+
   const m = messages[locale];
   const isVi = locale === "vi";
 
@@ -409,9 +414,9 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (stepUpModalOpen) {
-      window.setTimeout(() => stepUpPasswordInputRef.current?.focus(), 0);
-    }
+    if (!stepUpModalOpen) return;
+    const timer = window.setTimeout(() => stepUpPasswordInputRef.current?.focus(), 0);
+    return () => window.clearTimeout(timer);
   }, [stepUpModalOpen]);
 
   // Load active public tenants once while unauthenticated for unit suggestions & verified CTA naming
@@ -956,6 +961,51 @@ export function App() {
     );
   }
 
+  if (sessionStatus === "error") {
+    return (
+      <div className="flex min-h-dvh items-center justify-center bg-[var(--surface-canvas)] p-6">
+        <section
+          role="alert"
+          data-testid="session-error-view"
+          className="wm-card w-full max-w-md space-y-4 p-6 text-center"
+        >
+          <div className="mx-auto flex justify-center">
+            <QtsBrandMark size={36} />
+          </div>
+          <h1 className="m-0 text-lg font-semibold text-[var(--text-primary)]">
+            {isVi ? "Không thể kết nối máy chủ xác thực" : "Unable to reach authentication server"}
+          </h1>
+          <p className="m-0 text-sm text-[var(--text-secondary)]">
+            {sessionError && sessionError !== "SESSION_ERROR"
+              ? sessionError
+              : isVi
+                ? "Phiên làm việc hiện chưa kiểm tra được do lỗi kết nối tạm thời. Vui lòng thử tải lại."
+                : "Your session could not be verified due to a temporary network error. Please try again."}
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="wm-btn-primary h-9 px-4 text-xs"
+            >
+              {isVi ? "Thử lại" : "Retry"}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSessionError(null);
+                setSessionStatus("unauthenticated");
+              }}
+              className="wm-btn-secondary h-9 px-4 text-xs"
+            >
+              {isVi ? "Về trang đăng nhập" : "Go to sign in"}
+            </button>
+          </div>
+        </section>
+      </div>
+    );
+  }
+
   if (sessionStatus === "unauthenticated") {
     const hasUnitValue = companyId.trim() !== "" || rememberedSlug !== "";
     const unitQuery = unitPickerShowAll ? "" : companyId.trim().toLowerCase();
@@ -1161,6 +1211,21 @@ export function App() {
                 </div>
               )}
 
+              {resetSentFromUrl && !authErrorFromUrl && (
+                <div
+                  role="status"
+                  data-testid="login-reset-sent-notice"
+                  className="wm-alert-success mt-5 flex items-start gap-2.5 px-3.5 py-2.5 text-xs leading-relaxed"
+                >
+                  <CheckMarkIcon className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>
+                    {isVi
+                      ? "Nếu tài khoản hợp lệ, hướng dẫn đặt lại mật khẩu đã được gửi tới email của bạn. Hãy kiểm tra cả hộp thư rác (Spam)."
+                      : "If the account is valid, password reset instructions have been sent to your email. Please check your spam folder as well."}
+                  </span>
+                </div>
+              )}
+
               {authErrorFromUrl && (
                 <div
                   role="alert"
@@ -1265,14 +1330,12 @@ export function App() {
                           aria-label={isVi ? "Chọn đơn vị" : "Choose unit"}
                           aria-expanded={unitPickerOpen}
                           onClick={() => {
-                            setUnitPickerOpen((prev) => {
-                              const next = !prev;
-                              if (next) {
-                                setUnitPickerShowAll(true);
-                                setUnitPickerHighlight(-1);
-                              }
-                              return next;
-                            });
+                            const next = !unitPickerOpen;
+                            setUnitPickerOpen(next);
+                            if (next) {
+                              setUnitPickerShowAll(true);
+                              setUnitPickerHighlight(-1);
+                            }
                           }}
                           className="auth-inline-btn"
                         >
@@ -2059,6 +2122,7 @@ export function App() {
         size="md"
         closeLabel={m.common.close}
         testId="step-up-modal"
+        preventDismiss={stepUpSubmitting}
         onClose={() => {
           if (stepUpSubmitting) return;
           setStepUpModalOpen(false);

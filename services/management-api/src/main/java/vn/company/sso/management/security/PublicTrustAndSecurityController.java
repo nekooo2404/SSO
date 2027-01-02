@@ -27,6 +27,7 @@ import vn.company.sso.management.exception.NotFoundException;
 import vn.company.sso.management.keycloak.KeycloakAdminGateway;
 import vn.company.sso.management.keycloak.KeycloakProperties;
 import vn.company.sso.management.outbox.EventDeliveryRepository;
+import vn.company.sso.management.outbox.OutboxEventRepository;
 import vn.company.sso.management.secret.SecretStore;
 import vn.company.sso.management.tenant.TenantEntity;
 import vn.company.sso.management.tenant.TenantRepository;
@@ -52,10 +53,13 @@ public class PublicTrustAndSecurityController {
             "GLOBAL_ADMIN", "SECURITY_APPROVER", "COMPANY_OWNER", "TENANT_ADMIN", "APP_ADMIN"
     );
 
+    private static final int MAX_PUSH_SUBSCRIPTIONS_PER_USER = 10;
+
     private final JdbcTemplate jdbcTemplate;
     private final TenantRepository tenantRepository;
     private final ApplicationRepository applicationRepository;
     private final EventDeliveryRepository eventDeliveryRepository;
+    private final OutboxEventRepository outboxEventRepository;
     private final KeycloakAdminGateway keycloakAdminGateway;
     private final KeycloakProperties keycloakProperties;
     private final SecretStore secretStore;
@@ -65,12 +69,26 @@ public class PublicTrustAndSecurityController {
     private final AuditService auditService;
     private final ObjectMapper objectMapper;
     private final TrustStatusPresenter trustStatusPresenter;
+    private final StepUpMfaGuard stepUpMfaGuard;
+    private final long trustCacheTtlSeconds;
+
+    private volatile CachedTrustProbe cachedTrustProbe;
+
+    private record CachedTrustProbe(
+            Instant computedAt,
+            boolean allOperational,
+            long activeTenants,
+            long activeApps,
+            TrustStatusPresenter.ProbeSnapshot snapshot
+    ) {
+    }
 
     public PublicTrustAndSecurityController(
             JdbcTemplate jdbcTemplate,
             TenantRepository tenantRepository,
             ApplicationRepository applicationRepository,
             EventDeliveryRepository eventDeliveryRepository,
+            OutboxEventRepository outboxEventRepository,
             KeycloakAdminGateway keycloakAdminGateway,
             KeycloakProperties keycloakProperties,
             SecretStore secretStore,
@@ -79,12 +97,15 @@ public class PublicTrustAndSecurityController {
             WebPushDispatchService webPushDispatchService,
             AuditService auditService,
             ObjectMapper objectMapper,
-            TrustStatusPresenter trustStatusPresenter
+            TrustStatusPresenter trustStatusPresenter,
+            StepUpMfaGuard stepUpMfaGuard,
+            @Value("${sso.public-trust.cache-ttl-seconds:10}") long trustCacheTtlSeconds
     ) {
         this.jdbcTemplate = Objects.requireNonNull(jdbcTemplate);
         this.tenantRepository = Objects.requireNonNull(tenantRepository);
         this.applicationRepository = Objects.requireNonNull(applicationRepository);
         this.eventDeliveryRepository = Objects.requireNonNull(eventDeliveryRepository);
+        this.outboxEventRepository = Objects.requireNonNull(outboxEventRepository);
         this.keycloakAdminGateway = Objects.requireNonNull(keycloakAdminGateway);
         this.keycloakProperties = Objects.requireNonNull(keycloakProperties);
         this.secretStore = Objects.requireNonNull(secretStore);
@@ -94,12 +115,55 @@ public class PublicTrustAndSecurityController {
         this.auditService = Objects.requireNonNull(auditService);
         this.objectMapper = Objects.requireNonNull(objectMapper);
         this.trustStatusPresenter = Objects.requireNonNull(trustStatusPresenter);
+        this.stepUpMfaGuard = Objects.requireNonNull(stepUpMfaGuard);
+        this.trustCacheTtlSeconds = Math.max(0L, trustCacheTtlSeconds);
     }
 
     @GetMapping("/api/v1/public/trust-status")
     public TrustStatusResponse publicTrustStatus(
             @RequestParam(value = "lang", required = false, defaultValue = "vi") String lang
     ) {
+        CachedTrustProbe probe = resolveTrustProbe();
+        List<ServiceHealthItem> services = trustStatusPresenter.buildServices(probe.snapshot(), lang);
+        List<SecurityControlItem> controls = trustStatusPresenter.buildControls(lang);
+
+        return new TrustStatusResponse(
+                probe.allOperational() ? "OPERATIONAL" : "DEGRADED",
+                probe.computedAt(),
+                "99.9%",
+                "QTS Identity Enterprise v2.4",
+                probe.activeTenants(),
+                probe.activeApps(),
+                services,
+                controls
+        );
+    }
+
+    private CachedTrustProbe resolveTrustProbe() {
+        Instant now = Instant.now();
+        CachedTrustProbe existing = cachedTrustProbe;
+        if (trustCacheTtlSeconds > 0
+                && existing != null
+                && now.isBefore(existing.computedAt().plusSeconds(trustCacheTtlSeconds))) {
+            return existing;
+        }
+        synchronized (this) {
+            existing = cachedTrustProbe;
+            now = Instant.now();
+            if (trustCacheTtlSeconds > 0
+                    && existing != null
+                    && now.isBefore(existing.computedAt().plusSeconds(trustCacheTtlSeconds))) {
+                return existing;
+            }
+            CachedTrustProbe fresh = computeTrustProbe();
+            if (trustCacheTtlSeconds > 0) {
+                cachedTrustProbe = fresh;
+            }
+            return fresh;
+        }
+    }
+
+    private CachedTrustProbe computeTrustProbe() {
         boolean allOperational = true;
 
         // 1. PostgreSQL live probe
@@ -116,7 +180,8 @@ public class PublicTrustAndSecurityController {
                 postgresOk = true;
                 activeTenants = tenantRepository.countByStatus(TenantStatus.ACTIVE);
                 activeApps = applicationRepository.countByStatus(AppStatus.ACTIVE);
-                dlqCount = eventDeliveryRepository.countByStatusIn(List.of("FAILED", "DLQ"));
+                dlqCount = eventDeliveryRepository.countByStatusIn(List.of("FAILED", "DLQ"))
+                        + outboxEventRepository.countByStatus("FAILED");
             } else {
                 allOperational = false;
             }
@@ -155,21 +220,12 @@ public class PublicTrustAndSecurityController {
             allOperational = false;
         }
 
-        List<ServiceHealthItem> services = trustStatusPresenter.buildServices(
-                new TrustStatusPresenter.ProbeSnapshot(postgresOk, dbMs, keycloakOk, kcMs, vaultHealthy, vaultMs, dlqCount),
-                lang
-        );
-        List<SecurityControlItem> controls = trustStatusPresenter.buildControls(lang);
-
-        return new TrustStatusResponse(
-                allOperational ? "OPERATIONAL" : "DEGRADED",
+        return new CachedTrustProbe(
                 Instant.now(),
-                "99.9%",
-                "QTS Identity Enterprise v2.4",
+                allOperational,
                 activeTenants,
                 activeApps,
-                services,
-                controls
+                new TrustStatusPresenter.ProbeSnapshot(postgresOk, dbMs, keycloakOk, kcMs, vaultHealthy, vaultMs, dlqCount)
         );
     }
 
@@ -425,6 +481,7 @@ public class PublicTrustAndSecurityController {
     @PostMapping("/api/v1/auth/security/mfa/disable-totp")
     public ResponseEntity<Map<String, Object>> disableOwnTotp(Authentication authentication) {
         SessionContextService.SessionContextResponse session = sessionContextService.resolveSession(authentication);
+        requireSelfServiceStepUp(authentication);
         String realmSlug = extractRealmSlug(session.issuer());
         if (!StringUtils.hasText(realmSlug)) {
             throw new ForbiddenException("Unable to determine user realm");
@@ -474,6 +531,7 @@ public class PublicTrustAndSecurityController {
             throw new IllegalArgumentException("Invalid credentialId");
         }
         SessionContextService.SessionContextResponse session = sessionContextService.resolveSession(authentication);
+        requireSelfServiceStepUp(authentication);
         String realmSlug = extractRealmSlug(session.issuer());
         if (!StringUtils.hasText(realmSlug)) {
             throw new ForbiddenException("Unable to determine user realm");
@@ -582,20 +640,61 @@ public class PublicTrustAndSecurityController {
                     existing.setLastUsedAt(now);
                     return existing;
                 })
-                .orElseGet(() -> new WebPushSubscriptionEntity(
-                        java.util.UUID.randomUUID(),
-                        session.issuer(),
-                        session.subject(),
-                        session.tenantId(),
-                        endpoint,
-                        body.p256dh().trim(),
-                        body.auth().trim(),
-                        safeUa,
-                        now,
-                        now
-                ));
+                .orElseGet(() -> {
+                    int existingCount = webPushSubscriptionRepository
+                            .findByUserIssuerAndUserSubject(session.issuer(), session.subject())
+                            .size();
+                    if (existingCount >= MAX_PUSH_SUBSCRIPTIONS_PER_USER) {
+                        throw new ConflictException(
+                                "Maximum of " + MAX_PUSH_SUBSCRIPTIONS_PER_USER
+                                        + " push notification devices reached; remove an old device first."
+                        );
+                    }
+                    return new WebPushSubscriptionEntity(
+                            java.util.UUID.randomUUID(),
+                            session.issuer(),
+                            session.subject(),
+                            session.tenantId(),
+                            endpoint,
+                            body.p256dh().trim(),
+                            body.auth().trim(),
+                            safeUa,
+                            now,
+                            now
+                    );
+                });
         webPushSubscriptionRepository.saveAndFlush(entity);
         return ResponseEntity.ok(Map.of("subscribed", true, "id", entity.getId().toString()));
+    }
+
+    private void requireSelfServiceStepUp(Authentication authentication) {
+        Instant authTime = null;
+        String acr = null;
+        if (authentication instanceof org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken oauth2
+                && oauth2.getPrincipal() instanceof org.springframework.security.oauth2.core.oidc.user.OidcUser oidc) {
+            authTime = extractInstantClaim(oidc.getClaim("auth_time"));
+            if (authTime == null && oidc.getIdToken() != null) {
+                authTime = oidc.getIdToken().getIssuedAt();
+            }
+            Object acrClaim = oidc.getClaim("acr");
+            acr = acrClaim != null ? String.valueOf(acrClaim).trim() : null;
+        } else if (authentication instanceof org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken jwtAuth) {
+            authTime = extractInstantClaim(jwtAuth.getToken().getClaim("auth_time"));
+            Object acrClaim = jwtAuth.getToken().getClaim("acr");
+            acr = acrClaim != null ? String.valueOf(acrClaim).trim() : null;
+        }
+        stepUpMfaGuard.requireStepUp(authTime, acr, StepUpOperation.POLICY_CHANGE);
+    }
+
+    private static Instant extractInstantClaim(Object claim) {
+        if (claim == null) return null;
+        if (claim instanceof Instant instant) return instant;
+        if (claim instanceof Number num) return Instant.ofEpochSecond(num.longValue());
+        try {
+            return Instant.ofEpochSecond(Long.parseLong(String.valueOf(claim).trim()));
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
     }
 
     @DeleteMapping("/api/v1/auth/security/push/subscribe")

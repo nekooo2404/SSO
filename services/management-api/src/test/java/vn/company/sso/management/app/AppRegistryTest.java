@@ -755,6 +755,10 @@ class AppRegistryTest {
                 .andExpect(jsonPath("$.attempts").value(0))
                 .andExpect(jsonPath("$.nextRetryAt").isNotEmpty());
 
+        // Clean up synthetic FAILED event B so shared-DB trust-status tests start from a clean outbox queue
+        outboxEventRepository.deleteById(evtB.getId());
+        outboxEventRepository.flush();
+
         OutboxEventEntity retried = outboxEventRepository.findByEventId(evtA.getEventId()).orElseThrow();
         assertThat(retried.getStatus()).isEqualTo("PENDING");
         assertThat(retried.getAttempts()).isZero();

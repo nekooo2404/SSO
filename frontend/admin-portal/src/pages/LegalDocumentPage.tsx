@@ -352,7 +352,7 @@ export function LegalDocumentPage({
             onClick={() => onSelectDoc("terms")}
             className={`cursor-pointer rounded-lg border-0 px-3.5 py-2 text-xs font-semibold transition-colors ${
               isTerms
-                ? "bg-[var(--surface-elevated)] text-[var(--text-primary)] shadow-xs"
+                ? "bg-[var(--surface-card)] text-[var(--text-primary)] shadow-xs"
                 : "bg-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             }`}
           >
@@ -365,7 +365,7 @@ export function LegalDocumentPage({
             onClick={() => onSelectDoc("privacy")}
             className={`cursor-pointer rounded-lg border-0 px-3.5 py-2 text-xs font-semibold transition-colors ${
               !isTerms
-                ? "bg-[var(--surface-elevated)] text-[var(--text-primary)] shadow-xs"
+                ? "bg-[var(--surface-card)] text-[var(--text-primary)] shadow-xs"
                 : "bg-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             }`}
           >

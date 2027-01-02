@@ -94,7 +94,7 @@ docker exec sso-keycloak sh -c "/opt/keycloak/bin/kcadm.sh config credentials \
 if ! docker exec sso-keycloak /opt/keycloak/bin/kcadm.sh get "realms/${SLUG}" --config "$KCADM_CFG" >/dev/null 2>&1; then
   docker exec sso-keycloak /opt/keycloak/bin/kcadm.sh create realms --config "$KCADM_CFG" \
     -s "realm=${SLUG}" -s "enabled=true" -s "displayName=${DISPLAY_NAME}" \
-    -s "loginTheme=company-sso" >/dev/null
+    -s "loginTheme=enterprise-sso" >/dev/null
 fi
 
 QSYSTEM_CLIENT_SECRET="qs_$(openssl rand -hex 24)"

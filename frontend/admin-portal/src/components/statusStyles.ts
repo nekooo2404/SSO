@@ -83,7 +83,8 @@ const STATUS_LABELS_VI: Record<string, string> = {
   SUCCESS: "Thành công",
   DENIED: "Bị từ chối",
   RETRIED: "Đã gửi lại",
-  PROCESSED: "Đã xử lý"
+  PROCESSED: "Đã xử lý",
+  WITHDRAWN: "Đã thu hồi"
 };
 
 const STATUS_LABELS_EN: Record<string, string> = {
@@ -115,7 +116,8 @@ const STATUS_LABELS_EN: Record<string, string> = {
   SUCCESS: "Success",
   DENIED: "Denied",
   RETRIED: "Retried",
-  PROCESSED: "Processed"
+  PROCESSED: "Processed",
+  WITHDRAWN: "Withdrawn"
 };
 
 export function statusLabel(status: string, locale: Locale): string {

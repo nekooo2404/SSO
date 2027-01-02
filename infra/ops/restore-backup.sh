@@ -24,7 +24,7 @@ if [ ! -f "$SHA_FILE" ]; then
   exit 1
 fi
 echo "[restore] Verifying SHA-256 checksum..."
-sha256sum -c "$SHA_FILE"
+(cd "$(dirname "$ARCHIVE_ENC")" && sha256sum -c "$(basename "$SHA_FILE")")
 
 WORKDIR="$(mktemp -d "/tmp/qts-restore.XXXXXX")"
 trap 'rm -rf "$WORKDIR"' EXIT

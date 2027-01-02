@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { apiClient } from "../../api/client";
 import type { OutboxEventResponse } from "../../api/types";
 import { RefreshArrowsIcon } from "../../components/Icons";
@@ -38,21 +38,27 @@ export function SyncPage({ locale }: SyncPageProps) {
   const [retryingId, setRetryingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const loadSeqRef = useRef(0);
 
-  const load = useCallback(async (nextStatus = statusFilter, nextOffset = offset) => {
+  const load = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
     setLoading(true);
     setError(null);
     try {
       const list = await apiClient.listOutbox({
-        status: nextStatus || undefined,
+        status: statusFilter || undefined,
         limit: PAGE_SIZE,
-        offset: nextOffset
+        offset
       });
+      if (seq !== loadSeqRef.current) return;
       setEvents(list);
     } catch (err) {
+      if (seq !== loadSeqRef.current) return;
       setError(err instanceof Error ? err.message : "Failed to load sync queue");
     } finally {
-      setLoading(false);
+      if (seq === loadSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, [statusFilter, offset]);
 
@@ -98,7 +104,6 @@ export function SyncPage({ locale }: SyncPageProps) {
             onChange={(val) => {
               setStatusFilter(val);
               setOffset(0);
-              void load(val, 0);
             }}
             options={[
               { value: "", label: isVi ? "Tất cả trạng thái" : "All statuses" },
@@ -250,9 +255,7 @@ export function SyncPage({ locale }: SyncPageProps) {
             type="button"
             disabled={offset === 0 || loading}
             onClick={() => {
-              const next = Math.max(0, offset - PAGE_SIZE);
-              setOffset(next);
-              void load(statusFilter, next);
+              setOffset((prev) => Math.max(0, prev - PAGE_SIZE));
             }}
             className="wm-btn-secondary h-8 px-3 text-xs"
           >
@@ -262,9 +265,7 @@ export function SyncPage({ locale }: SyncPageProps) {
             type="button"
             disabled={events.length < PAGE_SIZE || loading}
             onClick={() => {
-              const next = offset + PAGE_SIZE;
-              setOffset(next);
-              void load(statusFilter, next);
+              setOffset((prev) => prev + PAGE_SIZE);
             }}
             className="wm-btn-secondary h-8 px-3 text-xs"
           >

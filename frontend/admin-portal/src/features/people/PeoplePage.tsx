@@ -95,8 +95,8 @@ export function PeoplePage({ locale, currentUser }: PeoplePageProps) {
       setTenants(tenantList);
       setHrmStatus(hrmSnap);
 
-      if (isGlobalAdmin && !addTenantId && tenantList.length > 0) {
-        setAddTenantId(tenantList[0].id);
+      if (isGlobalAdmin && tenantList.length > 0) {
+        setAddTenantId((prev) => prev || tenantList[0].id);
       }
 
       // Load governance overviews for represented tenants so grant summaries & owner/app-admin badges are live
@@ -128,7 +128,7 @@ export function PeoplePage({ locale, currentUser }: PeoplePageProps) {
     } finally {
       setLoading(false);
     }
-  }, [isGlobalAdmin, unitFilter, currentUser?.tenantId, addTenantId]);
+  }, [isGlobalAdmin, unitFilter, currentUser?.tenantId]);
 
   useEffect(() => {
     void load();
@@ -375,7 +375,7 @@ export function PeoplePage({ locale, currentUser }: PeoplePageProps) {
       </div>
 
       {hrmManagedUnit && (
-        <div className="wm-card border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-4 py-3 text-xs text-[var(--text-secondary)]">
+        <div className="wm-card border-[var(--border-subtle)] bg-[var(--surface-inset)] px-4 py-3 text-xs text-[var(--text-secondary)]">
           {isVi
             ? "Đơn vị đang sử dụng QHRM làm nguồn quản lý vòng đời nhân sự duy nhất (thêm mới, cập nhật, nghỉ việc tự đồng bộ sang SSO). Tại SSO, bạn quản lý bảo mật tài khoản (khóa/mở khẩn cấp, đặt mật khẩu tạm, thu hồi phiên, MFA) và chỉ định Quản trị ứng dụng."
             : "This unit uses QHRM as the sole Source of Truth for employee lifecycle. Use SSO for account security (emergency lock, temporary password, session revocation, MFA) and App Admin governance."}
@@ -637,6 +637,7 @@ export function PeoplePage({ locale, currentUser }: PeoplePageProps) {
                                   ? "Bật khóa chống xóa"
                                   : "Enable delete lock",
                               dividerBefore: true,
+                              disabled: u.status === "DELETED",
                               onSelect: () =>
                                 setPendingAction({
                                   title: u.legalHold
@@ -730,6 +731,11 @@ export function PeoplePage({ locale, currentUser }: PeoplePageProps) {
         onClose={() => setShowAddModal(false)}
       >
         <form onSubmit={(e) => void handleAddInternalAccount(e)} className="space-y-4">
+          {error && (
+            <div role="alert" className="wm-alert-error px-3.5 py-2.5 text-xs">
+              {error}
+            </div>
+          )}
           {isGlobalAdmin && (
             <div className="space-y-1 text-xs">
               <span className="block font-medium text-[var(--text-secondary)]">
@@ -870,6 +876,11 @@ export function PeoplePage({ locale, currentUser }: PeoplePageProps) {
         onClose={() => setTempPwdUser(null)}
       >
         <form onSubmit={(e) => void handleSaveTempPassword(e)} className="space-y-4">
+          {error && (
+            <div role="alert" className="wm-alert-error px-3.5 py-2.5 text-xs">
+              {error}
+            </div>
+          )}
           <label className="block space-y-1 text-xs">
             <span className="font-medium text-[var(--text-secondary)]">
               {isVi ? "Mật khẩu tạm mới *" : "New temporary password *"}

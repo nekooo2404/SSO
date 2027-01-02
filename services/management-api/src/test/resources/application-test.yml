@@ -13,6 +13,8 @@ spring:
     locations: classpath:db/migration
 
 sso:
+  public-trust:
+    cache-ttl-seconds: 0
   governance:
     auto-approve-enabled: false
     step-up-enforce-acr: true

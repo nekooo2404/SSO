@@ -207,6 +207,11 @@ export function WorkspaceLauncherPage({ locale, currentUser, onNavigate }: Works
         onClose={() => setReqModalOpen(false)}
       >
         <form onSubmit={(e) => void handleSubmitAccessRequest(e)} className="space-y-4">
+          {error && (
+            <div role="alert" className="wm-alert-error px-3.5 py-2.5 text-xs">
+              {error}
+            </div>
+          )}
           <div>
             <label htmlFor="req-product" className="mb-1 block text-xs font-medium text-[var(--text-primary)]">
               {isVi ? "Mã phần mềm" : "Software code"}

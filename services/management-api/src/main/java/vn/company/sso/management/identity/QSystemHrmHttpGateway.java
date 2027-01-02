@@ -61,9 +61,13 @@ public class QSystemHrmHttpGateway implements QSystemHrmGateway {
         this.objectMapper = Objects.requireNonNull(objectMapper);
     }
 
-    private static SimpleClientHttpRequestFactory createRequestFactory() {
-        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(CONNECT_TIMEOUT);
+    private static org.springframework.http.client.JdkClientHttpRequestFactory createRequestFactory() {
+        java.net.http.HttpClient httpClient = java.net.http.HttpClient.newBuilder()
+                .connectTimeout(CONNECT_TIMEOUT)
+                .followRedirects(java.net.http.HttpClient.Redirect.NEVER)
+                .build();
+        org.springframework.http.client.JdkClientHttpRequestFactory factory =
+                new org.springframework.http.client.JdkClientHttpRequestFactory(httpClient);
         factory.setReadTimeout(READ_TIMEOUT);
         return factory;
     }

@@ -1,4 +1,4 @@
-import { Fragment, type FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiClient } from "../../api/client";
 import type { AuditLogResponse } from "../../api/types";
 import { RefreshArrowsIcon, SearchGlassIcon } from "../../components/Icons";
@@ -26,41 +26,39 @@ export function AuditLogPage({ locale }: AuditLogPageProps) {
   const [source, setSource] = useState<"ALL" | "MANUAL" | "AUTOMATED">("ALL");
   const [outcome, setOutcome] = useState("");
   const [query, setQuery] = useState("");
+  const [appliedQuery, setAppliedQuery] = useState("");
   const [pageSize, setPageSize] = useState<25 | 50>(50);
   const [offset, setOffset] = useState(0);
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
   const [detailEntry, setDetailEntry] = useState<AuditLogResponse | null>(null);
+  const loadSeqRef = useRef(0);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(
-    async (
-      nextSource = source,
-      nextOutcome = outcome,
-      nextQuery = query,
-      nextLimit = pageSize,
-      nextOffset = offset
-    ) => {
-      setLoading(true);
-      setError(null);
-      try {
-        const res = await apiClient.listAuditLogs({
-          source: nextSource,
-          outcome: nextOutcome || undefined,
-          q: nextQuery.trim() || undefined,
-          limit: nextLimit,
-          offset: nextOffset
-        });
-        setLogs(res);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to load activity log");
-      } finally {
+  const load = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await apiClient.listAuditLogs({
+        source,
+        outcome: outcome || undefined,
+        q: appliedQuery.trim() || undefined,
+        limit: pageSize,
+        offset
+      });
+      if (seq !== loadSeqRef.current) return;
+      setLogs(res);
+    } catch (err) {
+      if (seq !== loadSeqRef.current) return;
+      setError(err instanceof Error ? err.message : "Failed to load activity log");
+    } finally {
+      if (seq === loadSeqRef.current) {
         setLoading(false);
       }
-    },
-    [source, outcome, query, pageSize, offset]
-  );
+    }
+  }, [source, outcome, appliedQuery, pageSize, offset]);
 
   useEffect(() => {
     void load();
@@ -72,19 +70,24 @@ export function AuditLogPage({ locale }: AuditLogPageProps) {
     format: "csv",
     source,
     outcome: outcome || undefined,
-    q: query.trim() || undefined
+    q: appliedQuery.trim() || undefined
   });
   const exportJsonUrl = apiClient.buildAuditExportUrl({
     format: "json",
     source,
     outcome: outcome || undefined,
-    q: query.trim() || undefined
+    q: appliedQuery.trim() || undefined
   });
 
   function handleSearchSubmit(e: FormEvent) {
     e.preventDefault();
+    const trimmed = query.trim();
+    if (trimmed === appliedQuery && offset === 0) {
+      void load();
+      return;
+    }
     setOffset(0);
-    void load(source, outcome, query, pageSize, 0);
+    setAppliedQuery(trimmed);
   }
 
   return (
@@ -141,7 +144,6 @@ export function AuditLogPage({ locale }: AuditLogPageProps) {
             const next = val as "ALL" | "MANUAL" | "AUTOMATED";
             setSource(next);
             setOffset(0);
-            void load(next, outcome, query, pageSize, 0);
           }}
           options={[
             { value: "ALL", label: isVi ? "Tất cả" : "All" },
@@ -156,7 +158,6 @@ export function AuditLogPage({ locale }: AuditLogPageProps) {
           onChange={(val) => {
             setOutcome(val);
             setOffset(0);
-            void load(source, val, query, pageSize, 0);
           }}
           options={[
             { value: "", label: isVi ? "Mọi kết quả" : "All outcomes" },
@@ -320,7 +321,6 @@ export function AuditLogPage({ locale }: AuditLogPageProps) {
               const nextSize = Number(val) === 25 ? 25 : 50;
               setPageSize(nextSize);
               setOffset(0);
-              void load(source, outcome, query, nextSize, 0);
             }}
             options={[
               { value: "25", label: "25" },
@@ -334,9 +334,7 @@ export function AuditLogPage({ locale }: AuditLogPageProps) {
             type="button"
             disabled={offset === 0 || loading}
             onClick={() => {
-              const next = Math.max(0, offset - pageSize);
-              setOffset(next);
-              void load(source, outcome, query, pageSize, next);
+              setOffset((prev) => Math.max(0, prev - pageSize));
             }}
             className="wm-btn-secondary h-8 px-3 text-xs"
           >
@@ -346,9 +344,7 @@ export function AuditLogPage({ locale }: AuditLogPageProps) {
             type="button"
             disabled={logs.length < pageSize || loading}
             onClick={() => {
-              const next = offset + pageSize;
-              setOffset(next);
-              void load(source, outcome, query, pageSize, next);
+              setOffset((prev) => prev + pageSize);
             }}
             className="wm-btn-secondary h-8 px-3 text-xs"
           >

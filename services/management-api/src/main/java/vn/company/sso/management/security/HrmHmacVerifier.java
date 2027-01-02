@@ -104,9 +104,11 @@ public class HrmHmacVerifier {
                 }
             }
             // 2. Check convention path sso/tenants/{slug}/hrm-hmac (strictly isolated if present)
-            Optional<String> conventionKey = readKey(tenantHmacSecretPath(trimmedSlug));
-            if (conventionKey.isPresent()) {
-                return conventionKey.get();
+            if (trimmedSlug.matches("^[a-z0-9][a-z0-9-]{1,62}$")) {
+                Optional<String> conventionKey = readKey(tenantHmacSecretPath(trimmedSlug));
+                if (conventionKey.isPresent()) {
+                    return conventionKey.get();
+                }
             }
         }
         // 3. Fallback to legacy global HRM HMAC key

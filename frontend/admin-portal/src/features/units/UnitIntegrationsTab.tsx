@@ -1,4 +1,4 @@
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { apiClient } from "../../api/client";
 import type { SiloDeploymentView, TenantHrmConfigView } from "../../api/types";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
@@ -59,6 +59,19 @@ export function UnitIntegrationsTab({
   const [newSecretValue, setNewSecretValue] = useState<string | null>(null);
   const [secretCopied, setSecretCopied] = useState(false);
 
+  // Sync form inputs whenever unit/hrmConfig/silo props refresh
+  useEffect(() => {
+    setHrmUrl(hrmConfig?.baseUrl ?? "");
+    setHrmInterval(String(hrmConfig?.reconcileIntervalSeconds ?? 300));
+    setHrmEnabled(hrmConfig?.enabled ?? true);
+  }, [tenantId, hrmConfig?.baseUrl, hrmConfig?.reconcileIntervalSeconds, hrmConfig?.enabled]);
+
+  useEffect(() => {
+    setSiloDomain(silo?.publicDomain ?? `${unitSlug}.qsystem.vn`);
+    setSiloApiUrl(silo?.apiBaseUrl ?? hrmConfig?.baseUrl ?? "");
+  }, [tenantId, unitSlug, silo?.publicDomain, silo?.apiBaseUrl, hrmConfig?.baseUrl]);
+
+  const hasSavedSiloOrHrm = Boolean(silo || hrmConfig);
   const siloDirty =
     siloDomain.trim() !== (silo?.publicDomain ?? `${unitSlug}.qsystem.vn`) ||
     siloApiUrl.trim() !== (silo?.apiBaseUrl ?? hrmConfig?.baseUrl ?? "");
@@ -111,15 +124,19 @@ export function UnitIntegrationsTab({
     onNotice(null);
     try {
       const res = await apiClient.probeSilo(tenantId);
-      onNotice(
-        res.healthStatus === "HEALTHY"
-          ? isVi
+      if (res.healthStatus === "HEALTHY") {
+        onNotice(
+          isVi
             ? `Kiểm tra kết nối thành công (${res.lastProbeLatencyMs ?? 1}ms).`
             : `Connection test passed (${res.lastProbeLatencyMs ?? 1}ms).`
-          : isVi
+        );
+      } else {
+        onError(
+          isVi
             ? `Không thể kết nối tới Silo (${res.lastProbeSummary ?? res.healthStatus}).`
             : `Silo unreachable (${res.lastProbeSummary ?? res.healthStatus}).`
-      );
+        );
+      }
       await onRefresh();
     } catch (err) {
       onError(err instanceof Error ? err.message : "Probe failed");
@@ -133,8 +150,17 @@ export function UnitIntegrationsTab({
     onError(null);
     onNotice(null);
     try {
-      await apiClient.pushSiloEntitlements(tenantId);
-      onNotice(isVi ? "Đã đẩy bản quyền phân hệ sang Silo thành công." : "Entitlements pushed to Silo.");
+      const res = await apiClient.pushSiloEntitlements(tenantId);
+      if (res.pushed) {
+        onNotice(isVi ? "Đã đẩy bản quyền phân hệ sang Silo thành công." : "Entitlements pushed to Silo.");
+      } else {
+        onError(
+          res.detail ||
+            (isVi
+              ? "Chưa thể đẩy bản quyền sang Silo. Vui lòng kiểm tra kết nối máy chủ đích."
+              : "Could not push entitlements to Silo. Please check target server connectivity.")
+        );
+      }
       await onRefresh();
     } catch (err) {
       onError(err instanceof Error ? err.message : "Push failed");
@@ -309,9 +335,9 @@ export function UnitIntegrationsTab({
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
-                  disabled={probing}
+                  disabled={probing || !hasSavedSiloOrHrm}
                   onClick={() => void handleProbe()}
-                  className="wm-btn-secondary h-9 px-3 text-xs"
+                  className="wm-btn-secondary h-9 px-3 text-xs disabled:opacity-50"
                 >
                   {probing
                     ? isVi
@@ -323,9 +349,9 @@ export function UnitIntegrationsTab({
                 </button>
                 <button
                   type="button"
-                  disabled={pushing || siloDirty}
+                  disabled={pushing || siloDirty || !hasSavedSiloOrHrm}
                   onClick={() => void handlePushEntitlements()}
-                  className="wm-btn-secondary h-9 px-3 text-xs"
+                  className="wm-btn-secondary h-9 px-3 text-xs disabled:opacity-50"
                 >
                   {pushing
                     ? isVi
@@ -369,8 +395,9 @@ export function UnitIntegrationsTab({
           </div>
           <button
             type="button"
+            disabled={!hasSavedSiloOrHrm}
             onClick={() => setConfirmRotateOpen(true)}
-            className="wm-btn-danger h-9 px-3.5 text-xs shrink-0"
+            className="wm-btn-danger h-9 px-3.5 text-xs shrink-0 disabled:opacity-50"
           >
             {isVi ? "Xoay khóa HMAC" : "Rotate HMAC key"}
           </button>

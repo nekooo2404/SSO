@@ -21,6 +21,7 @@
   --nav-text: #334155;
   --accent-primary: #1d4ed8;
   --accent-primary-hover: #1e40af;
+  --accent-text: #1d4ed8;
   --accent-soft-bg: rgba(29, 78, 216, 0.09);
   --accent-soft-border: rgba(29, 78, 216, 0.24);
   --accent-soft-text: #1e40af;
@@ -88,6 +89,7 @@
   --nav-text: #cbd5e1;
   --accent-primary: #2563eb;
   --accent-primary-hover: #1d4ed8;
+  --accent-text: #93c5fd;
   --accent-soft-bg: rgba(59, 130, 246, 0.18);
   --accent-soft-border: rgba(96, 165, 250, 0.38);
   --accent-soft-text: #bfdbfe;
@@ -772,14 +774,14 @@ select {
 
 .ws-mobile-tab[aria-current="page"],
 .ws-mobile-tab[aria-expanded="true"] {
-  color: var(--accent-primary);
+  color: var(--accent-text);
   font-weight: 600;
 }
 
 .ws-mobile-tab[aria-current="page"] .ws-mobile-tab-pill,
 .ws-mobile-tab[aria-expanded="true"] .ws-mobile-tab-pill {
   background-color: var(--accent-soft-bg);
-  color: var(--accent-primary);
+  color: var(--accent-text);
 }
 
 .ws-mobile-tab-label {
@@ -962,8 +964,8 @@ select {
 }
 
 .ws-tab[aria-selected="true"] {
-  color: var(--accent-primary);
-  border-bottom-color: var(--accent-primary);
+  color: var(--accent-text);
+  border-bottom-color: var(--accent-text);
 }
 
 .tabular-nums {
@@ -1433,7 +1435,7 @@ input[type="checkbox"] {
 
 .apple-select-option-selected {
   background-color: var(--accent-soft-bg);
-  color: var(--accent-primary);
+  color: var(--accent-text);
   font-weight: 600;
 }
 
@@ -1790,7 +1792,7 @@ dialog.wm-dialog[open] {
   flex-direction: column;
   opacity: 1;
   visibility: visible;
-  animation: wm-dialog-in 200ms var(--ease-standard) both;
+  animation: wm-dialog-in 200ms var(--ease-standard) backwards;
 }
 
 /* On phones (< 640px), elevate modal dialogs into native iOS/Android Bottom Sheets */
@@ -1829,7 +1831,7 @@ dialog.wm-dialog[open] {
   }
 
   dialog.wm-dialog[open] {
-    animation: wm-sheet-up 240ms var(--ease-standard) both;
+    animation: wm-sheet-up 240ms var(--ease-standard) backwards;
   }
 }
 
@@ -1840,7 +1842,7 @@ dialog.wm-dialog[open] {
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: none;
   }
 }
 
@@ -1851,7 +1853,7 @@ dialog.wm-dialog[open] {
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: none;
   }
 }
 

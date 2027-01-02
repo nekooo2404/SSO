@@ -167,6 +167,7 @@ public class WorkerJdbcRepository {
                     next_retry_at = NULL,
                     updated_at = ?
                 WHERE id = ?
+                  AND status = 'PUBLISHING'
                 """,
                 Timestamp.from(now),
                 id
@@ -182,6 +183,7 @@ public class WorkerJdbcRepository {
                     next_retry_at = ?,
                     updated_at = ?
                 WHERE id = ?
+                  AND status = 'PUBLISHING'
                 """,
                 nextAttempts,
                 Timestamp.from(nextRetryAt),
@@ -191,7 +193,7 @@ public class WorkerJdbcRepository {
     }
 
     public void markOutboxFailed(UUID id, int nextAttempts, Instant now) {
-        jdbcTemplate.update(
+        int updated = jdbcTemplate.update(
                 """
                 UPDATE outbox_events
                 SET status = 'FAILED',
@@ -199,11 +201,25 @@ public class WorkerJdbcRepository {
                     next_retry_at = NULL,
                     updated_at = ?
                 WHERE id = ?
+                  AND status = 'PUBLISHING'
                 """,
                 nextAttempts,
                 Timestamp.from(now),
                 id
         );
+        if (updated > 0) {
+            jdbcTemplate.update(
+                    """
+                    UPDATE event_deliveries
+                    SET status = 'FAILED',
+                        updated_at = ?
+                    WHERE event_id = (SELECT event_id FROM outbox_events WHERE id = ?)
+                      AND status = 'PENDING'
+                    """,
+                    Timestamp.from(now),
+                    id
+            );
+        }
     }
 
     /**

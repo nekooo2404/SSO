@@ -46,6 +46,11 @@ export function UnitBrandingMfaTab({
   const [savingMfa, setSavingMfa] = useState(false);
 
   useEffect(() => {
+    setLogoUrl(initialLogo);
+    setPrimaryColor(initialColor);
+  }, [overview.tenantId, initialLogo, initialColor]);
+
+  useEffect(() => {
     setMfaPolicy(initialMfa);
     if (initialMfa !== "DISABLED") {
       setLastActiveMfaPolicy(initialMfa);
@@ -115,7 +120,7 @@ export function UnitBrandingMfaTab({
               {isVi ? "Link ảnh logo" : "Logo URL"}
             </span>
             <input
-              type="url"
+              type="text"
               value={logoUrl}
               onChange={(e) => setLogoUrl(e.target.value)}
               placeholder="https://company.vn/logo.png"
@@ -130,12 +135,14 @@ export function UnitBrandingMfaTab({
             <div className="flex flex-wrap items-center gap-2">
               <input
                 type="color"
+                aria-label={isVi ? "Chọn màu chủ đạo" : "Pick primary color"}
                 value={/^#[0-9a-fA-F]{6}$/.test(primaryColor) ? primaryColor : "#1d4ed8"}
                 onChange={(e) => setPrimaryColor(e.target.value)}
                 className="h-9 w-12 rounded-lg border border-[var(--border-strong)] bg-transparent p-0.5 cursor-pointer"
               />
               <input
                 type="text"
+                aria-label={isVi ? "Mã màu chủ đạo (Hex)" : "Primary color hex code"}
                 value={primaryColor}
                 onChange={(e) => setPrimaryColor(e.target.value)}
                 className="wm-input h-9 w-32 font-mono text-xs"

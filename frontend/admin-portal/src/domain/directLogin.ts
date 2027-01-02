@@ -263,11 +263,16 @@ export async function executeDirectOidcPasswordLogin(params: {
     }
 
     // Step 2: Submit credentials directly to Keycloak's same-origin loginAction via fetch POST
-    const resolvedUsername = params.username.trim() || extractKeycloakLoginUsername(initHtml) || "";
     const usernameHidden = extractKeycloakUsernameHidden(initHtml);
+    const keycloakSessionUsername = extractKeycloakLoginUsername(initHtml);
+    const resolvedUsername = usernameHidden
+      ? (keycloakSessionUsername ?? params.username.trim())
+      : (params.username.trim() || keycloakSessionUsername || "");
     const formBody = new URLSearchParams();
-    if (!usernameHidden || resolvedUsername) {
+    if (!usernameHidden && resolvedUsername) {
       formBody.set("username", resolvedUsername);
+    } else if (usernameHidden && keycloakSessionUsername) {
+      formBody.set("username", keycloakSessionUsername);
     }
     formBody.set("password", params.password);
     formBody.set("credentialId", "");

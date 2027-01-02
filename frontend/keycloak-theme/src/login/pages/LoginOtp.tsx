@@ -30,7 +30,9 @@ export function LoginOtp({ kcContext }: { kcContext: any }) {
                   name="selectedCredentialId"
                   value={cred.id}
                   defaultChecked={
-                    cred.id === kcContext.otpLogin?.selectedCredentialId || idx === 0
+                    kcContext.otpLogin?.selectedCredentialId
+                      ? cred.id === kcContext.otpLogin.selectedCredentialId
+                      : idx === 0
                   }
                 />
                 <span>{cred.userLabel || `Authenticator #${idx + 1}`}</span>

@@ -10,6 +10,7 @@ export interface ModalDialogProps {
   size?: ModalDialogSize;
   closeLabel?: string;
   testId?: string;
+  preventDismiss?: boolean;
   onClose: () => void;
   children: ReactNode;
 }
@@ -27,6 +28,7 @@ export function ModalDialog({
   size = "md",
   closeLabel = "Close",
   testId,
+  preventDismiss = false,
   onClose,
   children
 }: ModalDialogProps) {
@@ -37,6 +39,7 @@ export function ModalDialog({
   const titleId = useId();
 
   function handleExplicitClose() {
+    if (preventDismiss) return;
     closingExplicitlyRef.current = true;
     onClose();
   }
@@ -72,7 +75,7 @@ export function ModalDialog({
   return (
     <dialog
       ref={dialogRef}
-      {...({ closedby: "any" } as Record<string, string>)}
+      {...({ closedby: preventDismiss ? "none" : "any" } as Record<string, string>)}
       aria-labelledby={titleId}
       data-testid={testId}
       onCancel={(e) => {
@@ -81,6 +84,17 @@ export function ModalDialog({
       }}
       onClose={() => {
         if (closingExplicitlyRef.current) {
+          return;
+        }
+        if (open && preventDismiss) {
+          const el = dialogRef.current;
+          if (el && !el.open) {
+            try {
+              el.showModal();
+            } catch {
+              el.setAttribute("open", "");
+            }
+          }
           return;
         }
         const now = typeof performance !== "undefined" ? performance.now() : Date.now();
@@ -100,6 +114,7 @@ export function ModalDialog({
         onClose();
       }}
       onClick={(e) => {
+        if (preventDismiss) return;
         const dialog = dialogRef.current;
         if (!dialog || e.target !== dialog) return;
         const now = typeof performance !== "undefined" ? performance.now() : Date.now();

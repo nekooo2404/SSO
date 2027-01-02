@@ -626,16 +626,19 @@ def main() -> int:
         return 0
 
     realms = [r["realm"] for r in kc.get("/admin/realms") if r.get("realm") != "master"]
-    backup = {"realms": [], "clients": []}
+    backup: dict[str, list[dict[str, Any]]] = {"realms": [], "clients": []}
     report: dict[str, Any] = {"mode": "APPLY" if args.apply else "DRY_RUN", "realms": []}
+    snapshots: list[tuple[str, dict[str, Any], dict[str, Any] | None, str | None]] = []
 
+    # Snapshot all realms and clients BEFORE mutating anything so rollback data is preserved even on partial failure.
     for realm in realms:
         rep = kc.get(f"/admin/realms/{realm}")
         attrs = dict(rep.get("attributes") or {})
+        prev_flow = rep.get("browserFlow")
         backup["realms"].append(
             {
                 "realm": realm,
-                "browserFlow": rep.get("browserFlow"),
+                "browserFlow": prev_flow,
                 "acrLoaMap": attrs.get("acr.loa.map"),
                 "webauthnPolicy": {k: rep.get(k) for k in WEBAUTHN_POLICY_KEYS if k in rep},
             }
@@ -647,7 +650,15 @@ def main() -> int:
             backup["clients"].append(
                 {"realm": realm, "clientId": "admin-portal", "id": ap_client["id"], "snapshot": ap_client}
             )
+        snapshots.append((realm, rep, ap_client, prev_flow))
 
+    if args.backup_file:
+        args.backup_file.parent.mkdir(parents=True, exist_ok=True)
+        args.backup_file.write_text(json.dumps(backup, indent=2), encoding="utf-8")
+        report["backupFile"] = str(args.backup_file)
+
+    for realm, rep, ap_client, prev_flow in snapshots:
+        attrs = dict(rep.get("attributes") or {})
         if args.apply:
             ensure_loa_browser_flow(
                 kc,
@@ -689,7 +700,7 @@ def main() -> int:
         report["realms"].append(
             {
                 "realm": realm,
-                "previousBrowserFlow": backup["realms"][-1]["browserFlow"],
+                "previousBrowserFlow": prev_flow,
                 "targetBrowserFlow": LOA_FLOW_ALIAS,
                 "acrLoaMap": ACR_LOA_MAP_JSON,
                 "webAuthnRpId": args.rp_id or rep.get("webAuthnPolicyRpId"),
@@ -697,11 +708,6 @@ def main() -> int:
                 "platformDefaultAcrEnforced": realm == "platform",
             }
         )
-
-    if args.backup_file:
-        args.backup_file.parent.mkdir(parents=True, exist_ok=True)
-        args.backup_file.write_text(json.dumps(backup, indent=2), encoding="utf-8")
-        report["backupFile"] = str(args.backup_file)
 
     print(json.dumps(report, indent=2))
     return 0

@@ -56,73 +56,99 @@ public class VaultSecretStore implements SecretStore {
     public void putSecret(String path, Map<String, String> data) {
         Objects.requireNonNull(data, "data must not be null");
         String uriPath = kvDataPath(path);
-        restClient.post()
-                .uri(uriPath)
-                .header(VAULT_TOKEN_HEADER, resolveToken())
-                .contentType(MediaType.APPLICATION_JSON)
-                .body(Map.of("data", data))
-                .retrieve()
-                .toBodilessEntity();
+        executeWithTokenRetry(() -> {
+            restClient.post()
+                    .uri(uriPath)
+                    .header(VAULT_TOKEN_HEADER, resolveToken())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(Map.of("data", data))
+                    .retrieve()
+                    .toBodilessEntity();
+            return null;
+        });
     }
 
     @Override
     public Optional<Map<String, String>> getSecret(String path) {
         String uriPath = kvDataPath(path);
-        try {
-            JsonNode response = restClient.get()
-                    .uri(uriPath)
-                    .header(VAULT_TOKEN_HEADER, resolveToken())
-                    .retrieve()
-                    .body(JsonNode.class);
+        return executeWithTokenRetry(() -> {
+            try {
+                JsonNode response = restClient.get()
+                        .uri(uriPath)
+                        .header(VAULT_TOKEN_HEADER, resolveToken())
+                        .retrieve()
+                        .body(JsonNode.class);
 
-            if (response == null) {
-                return Optional.empty();
-            }
-            JsonNode innerData = response.path("data").path("data");
-            if (!innerData.isObject()) {
-                return Optional.empty();
-            }
-
-            Map<String, String> result = new LinkedHashMap<>();
-            Iterator<Map.Entry<String, JsonNode>> fields = innerData.fields();
-            while (fields.hasNext()) {
-                Map.Entry<String, JsonNode> entry = fields.next();
-                JsonNode val = entry.getValue();
-                if (val != null && !val.isNull()) {
-                    result.put(entry.getKey(), val.asText());
+                if (response == null) {
+                    return Optional.empty();
                 }
+                JsonNode innerData = response.path("data").path("data");
+                if (!innerData.isObject()) {
+                    return Optional.empty();
+                }
+
+                Map<String, String> result = new LinkedHashMap<>();
+                Iterator<Map.Entry<String, JsonNode>> fields = innerData.fields();
+                while (fields.hasNext()) {
+                    Map.Entry<String, JsonNode> entry = fields.next();
+                    JsonNode val = entry.getValue();
+                    if (val != null && !val.isNull()) {
+                        result.put(entry.getKey(), val.asText());
+                    }
+                }
+                return Optional.of(Collections.unmodifiableMap(result));
+            } catch (HttpClientErrorException.NotFound ignored) {
+                return Optional.empty();
             }
-            return Optional.of(Collections.unmodifiableMap(result));
-        } catch (HttpClientErrorException.NotFound ignored) {
-            return Optional.empty();
-        }
+        });
     }
 
     @Override
     public void deleteSecret(String path) {
         String uriPath = kvDataPath(path);
-        try {
-            restClient.delete()
-                    .uri(uriPath)
-                    .header(VAULT_TOKEN_HEADER, resolveToken())
-                    .retrieve()
-                    .toBodilessEntity();
-        } catch (HttpClientErrorException.NotFound ignored) {
-            // Idempotent delete
-        }
+        executeWithTokenRetry(() -> {
+            try {
+                restClient.delete()
+                        .uri(uriPath)
+                        .header(VAULT_TOKEN_HEADER, resolveToken())
+                        .retrieve()
+                        .toBodilessEntity();
+            } catch (HttpClientErrorException.NotFound ignored) {
+                // Idempotent delete
+            }
+            return null;
+        });
     }
 
     @Override
     public void destroySecret(String path) {
         String uriPath = kvMetadataPath(path);
+        executeWithTokenRetry(() -> {
+            try {
+                restClient.delete()
+                        .uri(uriPath)
+                        .header(VAULT_TOKEN_HEADER, resolveToken())
+                        .retrieve()
+                        .toBodilessEntity();
+            } catch (HttpClientErrorException.NotFound ignored) {
+                // Idempotent destroy
+            }
+            return null;
+        });
+    }
+
+    private <T> T executeWithTokenRetry(java.util.function.Supplier<T> call) {
         try {
-            restClient.delete()
-                    .uri(uriPath)
-                    .header(VAULT_TOKEN_HEADER, resolveToken())
-                    .retrieve()
-                    .toBodilessEntity();
-        } catch (HttpClientErrorException.NotFound ignored) {
-            // Idempotent destroy
+            return call.get();
+        } catch (HttpClientErrorException.Forbidden ex) {
+            if (StringUtils.hasText(properties.getToken())) {
+                throw ex;
+            }
+            synchronized (tokenLock) {
+                cachedAppRoleToken = null;
+                tokenExpiresAt = Instant.EPOCH;
+            }
+            return call.get();
         }
     }
 
@@ -216,6 +242,14 @@ public class VaultSecretStore implements SecretStore {
         }
         if (!StringUtils.hasText(cleanPath)) {
             throw new IllegalArgumentException("Vault secret path must not resolve to empty path");
+        }
+        if (cleanPath.contains("..")
+                || cleanPath.contains("\\")
+                || cleanPath.contains("?")
+                || cleanPath.contains("#")
+                || cleanPath.contains("%")
+                || cleanPath.chars().anyMatch(ch -> ch <= 0x20 || ch == 0x7F)) {
+            throw new IllegalArgumentException("Vault secret path contains forbidden traversal or control characters");
         }
         return "/v1/" + mount + "/" + segment + "/" + cleanPath;
     }

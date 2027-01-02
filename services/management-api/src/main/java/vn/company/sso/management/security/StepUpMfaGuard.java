@@ -37,10 +37,17 @@ public class StepUpMfaGuard {
     }
 
     public void requireStepUp(AdminPrincipal principal, StepUpOperation operation) {
+        requireStepUp(
+                principal != null ? principal.authTime() : null,
+                principal != null ? principal.acr() : null,
+                operation
+        );
+    }
+
+    public void requireStepUp(Instant authTime, String currentAcr, StepUpOperation operation) {
         StepUpOperation effectiveOp = operation != null ? operation : StepUpOperation.SENSITIVE_ADMIN_MUTATION;
         int maxAge = resolveMaxAgeSeconds(effectiveOp);
         String requiredAcr = governanceProperties.getStepUpRequiredAcr();
-        String currentAcr = principal != null ? principal.acr() : null;
 
         if (governanceProperties.isStepUpEnforceAcr()) {
             int requiredLoa = Math.max(2, governanceProperties.resolveLoa(requiredAcr));
@@ -68,7 +75,6 @@ public class StepUpMfaGuard {
             }
         }
 
-        Instant authTime = principal != null ? principal.authTime() : null;
         if (authTime == null) {
             throw new StepUpRequiredException(
                     maxAge,

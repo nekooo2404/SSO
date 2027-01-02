@@ -88,6 +88,7 @@ class SecuritySessionsAndAuditFilterTest {
                 mock(TenantRepository.class),
                 mock(ApplicationRepository.class),
                 mock(EventDeliveryRepository.class),
+                mock(OutboxEventRepository.class),
                 kcGateway,
                 kcProps,
                 mock(SecretStore.class),
@@ -96,7 +97,9 @@ class SecuritySessionsAndAuditFilterTest {
                 mock(WebPushDispatchService.class),
                 auditService,
                 new ObjectMapper(),
-                new TrustStatusPresenter()
+                new TrustStatusPresenter(),
+                mock(StepUpMfaGuard.class),
+                0L
         );
 
         // 1. With matching sid -> marks ONLY sid-current

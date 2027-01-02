@@ -210,7 +210,11 @@ public class BackchannelLogoutVerifier {
             throw new JwtValidationException(400, ex.getErrorCode(), ex.getMessage(), ex);
         }
 
-        // 10. Verify cryptographic signature BEFORE consuming jti so forged tokens cannot pollute ReplayGuard
+        // 10. Verify JWK alg compatibility & cryptographic signature BEFORE consuming jti so forged tokens cannot pollute ReplayGuard
+        if (signingKey.getAlgorithm() != null && !algorithm.equals(signingKey.getAlgorithm())) {
+            throw new JwtValidationException(400, "ALGORITHM_MISMATCH",
+                    "Logout token alg " + algorithm.getName() + " does not match JWK alg " + signingKey.getAlgorithm().getName());
+        }
         verifySignature(signedJwt, algorithm, signingKey);
 
         // 11. Enforce jti replay protection

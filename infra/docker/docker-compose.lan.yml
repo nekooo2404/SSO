@@ -23,6 +23,8 @@ services:
     environment:
       VAULT_DEV_ROOT_TOKEN_ID: ""
       VAULT_DEV_LISTEN_ADDRESS: ""
+      KEYCLOAK_ADMIN: ""
+      KEYCLOAK_ADMIN_PASSWORD: ""
       VAULT_ADDR: http://127.0.0.1:8200
       VAULT_UNSEAL_KEY_FILE: /vault/unseal/unseal.key
     volumes:
@@ -53,6 +55,11 @@ services:
     volumes: !override
       - ./nginx/nginx.lan.conf:/etc/nginx/nginx.conf:ro
       - ./certs:/etc/nginx/certs:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --no-check-certificate --spider https://127.0.0.1:8444/ || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
     networks:
       - sso-edge
       - infra_default

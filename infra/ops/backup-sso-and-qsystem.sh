@@ -58,37 +58,41 @@ trap 'rm -rf "$WORKDIR"' EXIT
 
 echo "[backup] Starting QTS encrypted backup at $STAMP..."
 
-# 1. SSO PostgreSQL dump
-if docker ps --format '{{.Names}}' | grep -qx 'sso-postgres'; then
-  echo "[backup] Dumping sso-postgres..."
-  docker exec sso-postgres sh -c 'pg_dumpall -U "${POSTGRES_USER:-postgres}"' > "$WORKDIR/sso-postgres.sql"
+# 1. SSO PostgreSQL dump (mandatory — never produce an empty backup and rotate out good ones)
+if ! docker ps --format '{{.Names}}' | grep -qx 'sso-postgres'; then
+  echo "[backup][ERROR] sso-postgres container is not running. Aborting backup." >&2
+  exit 1
 fi
+echo "[backup] Dumping sso-postgres..."
+docker exec sso-postgres sh -c 'pg_dumpall --clean --if-exists -U "${POSTGRES_USER:-postgres}"' > "$WORKDIR/sso-postgres.sql"
 
 # 2. QSystem PostgreSQL dump(s) — shared DB + all dedicated Silo DB containers
 QSYSTEM_PG="$(docker ps --format '{{.Names}}' | grep -E '^(infra-postgres|qsystem-postgres)' | head -n 1 || true)"
 if [ -n "$QSYSTEM_PG" ]; then
   echo "[backup] Dumping ${QSYSTEM_PG}..."
-  docker exec "$QSYSTEM_PG" sh -c 'pg_dumpall -U "${POSTGRES_USER:-postgres}"' > "$WORKDIR/qsystem-postgres.sql"
+  docker exec "$QSYSTEM_PG" sh -c 'pg_dumpall --clean --if-exists -U "${POSTGRES_USER:-postgres}"' > "$WORKDIR/qsystem-postgres.sql"
 fi
 
 while IFS= read -r silo_pg; do
   [ -z "$silo_pg" ] && continue
   echo "[backup] Dumping dedicated silo Postgres ${silo_pg}..."
-  docker exec "$silo_pg" sh -c 'pg_dumpall -U "${POSTGRES_USER:-qsystem}"' > "$WORKDIR/${silo_pg}.sql"
+  docker exec "$silo_pg" sh -c 'pg_dumpall --clean --if-exists -U "${POSTGRES_USER:-qsystem}"' > "$WORKDIR/${silo_pg}.sql"
 done < <(docker ps --format '{{.Names}}' | grep -E '^qsystem-[a-z0-9-]+-postgres' || true)
 
-# 3. Vault Raft snapshot (fail loudly on error; warn explicitly when falling back to tar)
-if docker ps --format '{{.Names}}' | grep -qx 'sso-vault'; then
-  echo "[backup] Capturing sso-vault Raft state..."
-  if [ -n "${VAULT_BACKUP_TOKEN:-}" ]; then
-    docker exec -e "VAULT_TOKEN=${VAULT_BACKUP_TOKEN}" sso-vault \
-      vault operator raft snapshot save /tmp/vault.snap >/dev/null
-    docker cp sso-vault:/tmp/vault.snap "$WORKDIR/vault-raft.snap"
-    docker exec sso-vault rm -f /tmp/vault.snap
-  else
-    echo "[backup][WARN] VAULT_BACKUP_TOKEN is not set; falling back to raw /vault/data tar archive (less safe than raft snapshot)." >&2
-    docker exec sso-vault sh -c 'tar -czf - -C /vault/data .' > "$WORKDIR/vault-raft-data.tar.gz"
-  fi
+# 3. Vault Raft snapshot (mandatory — fail loudly if sso-vault is down)
+if ! docker ps --format '{{.Names}}' | grep -qx 'sso-vault'; then
+  echo "[backup][ERROR] sso-vault container is not running. Aborting backup." >&2
+  exit 1
+fi
+echo "[backup] Capturing sso-vault Raft state..."
+if [ -n "${VAULT_BACKUP_TOKEN:-}" ]; then
+  docker exec -e "VAULT_TOKEN=${VAULT_BACKUP_TOKEN}" sso-vault \
+    vault operator raft snapshot save /tmp/vault.snap >/dev/null
+  docker cp sso-vault:/tmp/vault.snap "$WORKDIR/vault-raft.snap"
+  docker exec sso-vault rm -f /tmp/vault.snap
+else
+  echo "[backup][WARN] VAULT_BACKUP_TOKEN is not set; falling back to raw /vault/data tar archive (less safe than raft snapshot)." >&2
+  docker exec sso-vault sh -c 'tar -czf - -C /vault/data .' > "$WORKDIR/vault-raft-data.tar.gz"
 fi
 
 # 4. Metadata manifest
@@ -104,7 +108,7 @@ ARCHIVE_SHA="${ARCHIVE_ENC}.sha256"
 tar -czf - -C "$WORKDIR" . \
   | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass "file:${PASSPHRASE_FILE}" -out "$ARCHIVE_ENC"
 chmod 600 "$ARCHIVE_ENC"
-sha256sum "$ARCHIVE_ENC" > "$ARCHIVE_SHA"
+(cd "$BACKUP_ROOT" && sha256sum "$(basename "$ARCHIVE_ENC")") > "$ARCHIVE_SHA"
 chmod 600 "$ARCHIVE_SHA"
 
 SIZE_HUMAN="$(du -h "$ARCHIVE_ENC" | awk '{print $1}')"

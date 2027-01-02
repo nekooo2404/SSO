@@ -1,4 +1,4 @@
-import { type FormEvent, useMemo, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { apiClient } from "../../api/client";
 import type {
   ProductCatalogResponse,
@@ -44,9 +44,26 @@ export function UnitPackagesTab({
   );
   const [graceDays, setGraceDays] = useState(String(overview.commercial?.gracePeriodDays ?? 7));
   const [domains, setDomains] = useState(
-    (overview.commercial?.allowedEmailDomains ?? []).join(", ")
+    () => (overview.commercial?.allowedEmailDomains ?? []).join(", ")
   );
   const [savingCommercial, setSavingCommercial] = useState(false);
+
+  const commercialDomainsKey = (overview.commercial?.allowedEmailDomains ?? []).join(", ");
+  useEffect(() => {
+    setUnlimitedSeats(
+      overview.commercial?.seatLimit === null || overview.commercial?.seatLimit === undefined
+    );
+    setSeatLimit(overview.commercial?.seatLimit ? String(overview.commercial.seatLimit) : "50");
+    setExpiresDate(overview.commercial?.expiresAt ? overview.commercial.expiresAt.slice(0, 10) : "");
+    setGraceDays(String(overview.commercial?.gracePeriodDays ?? 7));
+    setDomains(commercialDomainsKey);
+  }, [
+    overview.tenantId,
+    overview.commercial?.seatLimit,
+    overview.commercial?.expiresAt,
+    overview.commercial?.gracePeriodDays,
+    commercialDomainsKey
+  ]);
 
   const entitlementByCode = useMemo(() => {
     const map = new Map(overview.entitlements.map((e) => [e.productCode, e]));
@@ -118,6 +135,15 @@ export function UnitPackagesTab({
   }
 
   const activeEntitlement = inspectProduct ? entitlementByCode.get(inspectProduct.productCode) : null;
+
+  const inspectBaseline = useMemo(
+    () => ({
+      enabled: Boolean(activeEntitlement?.enabled),
+      modules: activeEntitlement?.enabledModules ?? [],
+      features: activeEntitlement?.enabledFeatures ?? []
+    }),
+    [activeEntitlement?.enabled, activeEntitlement?.enabledModules, activeEntitlement?.enabledFeatures]
+  );
 
   return (
     <div className="space-y-6">
@@ -291,11 +317,7 @@ export function UnitPackagesTab({
           locale={locale}
           unitName={overview.tenantDisplayName}
           product={inspectProduct}
-          baseline={{
-            enabled: Boolean(activeEntitlement?.enabled),
-            modules: activeEntitlement?.enabledModules ?? [],
-            features: activeEntitlement?.enabledFeatures ?? []
-          }}
+          baseline={inspectBaseline}
           activeEmployees={overview.employees}
           onClose={() => setInspectProduct(null)}
           onSave={handleSaveProductEntitlement}

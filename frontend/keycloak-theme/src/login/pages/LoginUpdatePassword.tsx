@@ -46,7 +46,7 @@ export function LoginUpdatePassword({ kcContext }: { kcContext: any }) {
               aria-describedby={newPassError ? "password-new-error" : undefined}
               autoFocus
               required
-              className="sso-input pr-20"
+              className="sso-input pr-28"
             />
             <button
               type="button"
@@ -86,7 +86,7 @@ export function LoginUpdatePassword({ kcContext }: { kcContext: any }) {
               aria-invalid={confirmPassError ? "true" : undefined}
               aria-describedby={confirmPassError ? "password-confirm-error" : undefined}
               required
-              className="sso-input pr-20"
+              className="sso-input pr-28"
             />
             <button
               type="button"
@@ -125,6 +125,20 @@ export function LoginUpdatePassword({ kcContext }: { kcContext: any }) {
           {t.updatePasswordButton}
         </button>
       </form>
+
+      {kcContext.isAppInitiatedAction && (
+        <form action={kcContext.url.loginAction} method="post" className="mt-3">
+          <button
+            id="cancelUpdatePasswordBtn"
+            type="submit"
+            name="cancel-aia"
+            value="true"
+            className="sso-btn-secondary w-full"
+          >
+            {t.cancelAction}
+          </button>
+        </form>
+      )}
     </Template>
   );
 }

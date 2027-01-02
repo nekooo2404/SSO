@@ -104,23 +104,35 @@ export function SecurityCenterPage({ locale }: SecurityCenterPageProps) {
         return;
       }
       const reg = await navigator.serviceWorker.ready;
-      if (pushVapidKey && "pushManager" in reg) {
-        let sub = await reg.pushManager.getSubscription();
-        if (!sub) {
-          sub = await reg.pushManager.subscribe({
-            userVisibleOnly: true,
-            applicationServerKey: urlBase64ToUint8Array(pushVapidKey) as BufferSource
-          });
-        }
-        const json = sub.toJSON();
-        if (json.endpoint && json.keys?.p256dh && json.keys?.auth) {
-          await apiClient.subscribePush({
-            endpoint: json.endpoint,
-            p256dh: json.keys.p256dh,
-            auth: json.keys.auth
-          });
-        }
+      if (!pushVapidKey || !("pushManager" in reg)) {
+        setError(
+          isVi
+            ? "Máy chủ chưa cấu hình khóa Web Push VAPID hoặc trình duyệt không hỗ trợ PushManager."
+            : "Web Push VAPID is not configured on the server or this browser does not support PushManager."
+        );
+        return;
       }
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) {
+        sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(pushVapidKey) as BufferSource
+        });
+      }
+      const json = sub.toJSON();
+      if (!json.endpoint || !json.keys?.p256dh || !json.keys?.auth) {
+        setError(
+          isVi
+            ? "Trình duyệt không trả về đủ khóa mã hóa Push subscription."
+            : "Browser did not return complete Push subscription keys."
+        );
+        return;
+      }
+      await apiClient.subscribePush({
+        endpoint: json.endpoint,
+        p256dh: json.keys.p256dh,
+        auth: json.keys.auth
+      });
       setNotice(
         isVi
           ? "Đã đăng ký nhận thông báo đẩy bảo mật trên thiết bị này."
@@ -165,7 +177,15 @@ export function SecurityCenterPage({ locale }: SecurityCenterPageProps) {
     setError(null);
     setNotice(null);
     try {
+      const isCurrent = Boolean(
+        data?.currentSessionId && data.currentSessionId === sessionId
+      ) || Boolean(data?.sessions.find((s) => s.id === sessionId)?.current);
       await apiClient.revokeOwnSession(sessionId);
+      if (isCurrent) {
+        await apiClient.logout().catch(() => undefined);
+        window.location.assign("/?logged_out=1");
+        return;
+      }
       setNotice(isVi ? "Đã đăng xuất phiên thiết bị đã chọn." : "Selected session signed out.");
       await load();
     } catch (err) {
@@ -188,16 +208,15 @@ export function SecurityCenterPage({ locale }: SecurityCenterPageProps) {
             ? `Đã đăng xuất ${res.revokedCount} phiên trên các thiết bị khác (giữ nguyên phiên hiện tại).`
             : `Signed out ${res.revokedCount} other session(s), keeping this device signed in.`
         );
+        setConfirmMode(null);
+        await load();
       } else {
         await apiClient.revokeAllOwnSessions();
-        setNotice(
-          isVi
-            ? "Đã đăng xuất toàn bộ phiên trên mọi thiết bị kể cả trình duyệt này."
-            : "Signed out all sessions including this device."
-        );
+        setConfirmMode(null);
+        await apiClient.logout().catch(() => undefined);
+        window.location.assign("/?logged_out=1");
+        return;
       }
-      setConfirmMode(null);
-      await load();
     } catch (err) {
       setConfirmMode(null);
       setError(err instanceof ApiError ? err.message : String(err));

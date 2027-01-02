@@ -184,6 +184,7 @@ public class TenantEntitlementService {
         Objects.requireNonNull(viewer, "viewer must not be null");
         adminPrincipalResolver.assertCanAccessTenant(viewer, tenantId, "ENTITLEMENT_VIEW", null);
         TenantEntity tenant = loadTenant(tenantId);
+        reconcilePendingTempPasswords(tenant, identityRecordRepository.findByTenantIdOrderByCreatedAtDesc(tenantId));
         return buildTenantOverview(tenant, visibilityFor(viewer));
     }
 
@@ -781,7 +782,6 @@ public class TenantEntitlementService {
 
         GovernanceMode mode = resolveGovernanceMode(enabledCodes.size());
         List<IdentityRecordEntity> identities = identityRecordRepository.findByTenantIdOrderByCreatedAtDesc(tenantId);
-        reconcilePendingTempPasswords(tenant, identities);
         Map<UUID, IdentityRecordEntity> identityById = new LinkedHashMap<>();
         List<IdentityRecordEntity> commercialIdentities = new ArrayList<>();
         List<IdentityRecordEntity> visibleIdentities = new ArrayList<>();
@@ -968,9 +968,13 @@ public class TenantEntitlementService {
         if (tenant == null || !StringUtils.hasText(tenant.getSlug()) || identities == null) {
             return;
         }
+        int checked = 0;
         for (IdentityRecordEntity id : identities) {
             if (!id.isTempPasswordPending() || !StringUtils.hasText(id.getSubject())) {
                 continue;
+            }
+            if (++checked > 10) {
+                break;
             }
             try {
                 Optional<List<String>> reqActions =
@@ -1207,14 +1211,20 @@ public class TenantEntitlementService {
         AccessRequestEntity req = accessRequestRepository.findById(requestId)
                 .orElseThrow(() -> new NotFoundException("Access request not found: " + requestId));
 
-        if (!"PENDING".equals(req.getStatus())) {
-            throw new ConflictException("Access request is already " + req.getStatus());
-        }
-
+        // Enforce authorization BEFORE checking status to prevent cross-tenant IDOR status oracle
         if ("TENANT_PACKAGE_UPGRADE".equals(req.getRequestScope())) {
             requireGlobalAdmin(actor, req.getTenantId(), "ACCESS_REQUEST_DECIDE");
         } else {
+            if (actor.isGlobal()) {
+                recordAudit(actor, req.getTenantId(), "ACCESS_REQUEST_DECIDE", "ACCESS_REQUEST", req.getId().toString(),
+                        "DENIED", Map.of("reason", "tenant_employee_private", "role", actor.role().name()));
+                throw new ForbiddenException("TENANT_EMPLOYEE_PRIVATE: Internal employee access requests are managed exclusively by the Company Owner");
+            }
             requireOwnerOrGlobalAdmin(actor, req.getTenantId(), "ACCESS_REQUEST_DECIDE");
+        }
+
+        if (!"PENDING".equals(req.getStatus())) {
+            throw new ConflictException("Access request is already " + req.getStatus());
         }
 
         TenantEntity tenant = loadActiveTenant(req.getTenantId());
@@ -1523,10 +1533,16 @@ public class TenantEntitlementService {
         Map<String, CatalogModule> moduleByCode = new LinkedHashMap<>();
         Map<String, String> featureToModule = new LinkedHashMap<>();
         for (CatalogModule m : catalogModules) {
-            moduleByCode.put(m.code(), m);
+            if (!StringUtils.hasText(m.code())) {
+                continue;
+            }
+            String normModCode = m.code().trim().toLowerCase(Locale.ROOT);
+            moduleByCode.put(normModCode, m);
             if (m.features() != null) {
                 for (CatalogFeature f : m.features()) {
-                    featureToModule.put(f.code(), m.code());
+                    if (StringUtils.hasText(f.code())) {
+                        featureToModule.put(f.code().trim().toLowerCase(Locale.ROOT), normModCode);
+                    }
                 }
             }
         }
@@ -1567,7 +1583,9 @@ public class TenantEntitlementService {
                 CatalogModule mod = moduleByCode.get(modCode);
                 if (mod != null && mod.features() != null) {
                     for (CatalogFeature f : mod.features()) {
-                        enabledFeatures.add(f.code());
+                        if (StringUtils.hasText(f.code())) {
+                            enabledFeatures.add(f.code().trim().toLowerCase(Locale.ROOT));
+                        }
                     }
                 }
             }
@@ -1585,8 +1603,14 @@ public class TenantEntitlementService {
                         "ENTITLEMENT_CEILING_EXCEEDED: Product '" + productCode + "' is not enabled for tenant " + tenant.getSlug()
                 ));
 
-        Set<String> allowedModules = new LinkedHashSet<>(parseStringList(entitlement.getEnabledModulesJson()));
-        Set<String> allowedFeatures = new LinkedHashSet<>(parseStringList(entitlement.getEnabledFeaturesJson()));
+        Set<String> allowedModules = parseStringList(entitlement.getEnabledModulesJson()).stream()
+                .filter(StringUtils::hasText)
+                .map(s -> s.trim().toLowerCase(Locale.ROOT))
+                .collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new));
+        Set<String> allowedFeatures = parseStringList(entitlement.getEnabledFeaturesJson()).stream()
+                .filter(StringUtils::hasText)
+                .map(s -> s.trim().toLowerCase(Locale.ROOT))
+                .collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new));
 
         Set<String> grantedModules = new LinkedHashSet<>();
         if (req.grantedModules() != null) {

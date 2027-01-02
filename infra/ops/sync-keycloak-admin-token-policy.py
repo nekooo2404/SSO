@@ -286,24 +286,39 @@ def main() -> int:
     backup_records: list[dict[str, Any]] = []
     report: dict[str, Any] = {"mode": "APPLY" if args.apply else "DRY_RUN", "scopes": [], "clients": []}
 
+    # Snapshot all target clients BEFORE applying any mutation so --rollback-file works even after a partial failure.
+    if args.backup_file:
+        for realm in realms:
+            ap_clients = kc.get(f"/admin/realms/{realm}/clients?clientId=admin-portal")
+            if ap_clients:
+                client = ap_clients[0]
+                backup_records.append(
+                    {"realm": realm, "clientId": "admin-portal", "id": client["id"], "snapshot": client}
+                )
+        broker_clients = kc.get("/admin/realms/platform/clients?clientId=tenant-broker")
+        if broker_clients:
+            client = broker_clients[0]
+            backup_records.append(
+                {"realm": "platform", "clientId": "tenant-broker", "id": client["id"], "snapshot": client}
+            )
+        args.backup_file.parent.mkdir(parents=True, exist_ok=True)
+        args.backup_file.write_text(json.dumps({"clients": backup_records}, indent=2), encoding="utf-8")
+        report["backupFile"] = str(args.backup_file)
+
+    discard_records: list[dict[str, Any]] = []
     for realm in realms:
         report["scopes"].append(
             ensure_admin_scope(kc, realm, args.admin_scope, args.admin_audience, args.apply)
         )
         report["clients"].append(
-            tighten_admin_portal_client(kc, realm, origins, args.apply, backup_records)
+            tighten_admin_portal_client(kc, realm, origins, args.apply, discard_records)
         )
 
     broker_res = tighten_tenant_broker_client(
-        kc, args.kc_public_origin.rstrip("/"), tenant_realms, args.apply, backup_records
+        kc, args.kc_public_origin.rstrip("/"), tenant_realms, args.apply, discard_records
     )
     if broker_res is not None:
         report["clients"].append(broker_res)
-
-    if args.backup_file:
-        args.backup_file.parent.mkdir(parents=True, exist_ok=True)
-        args.backup_file.write_text(json.dumps({"clients": backup_records}, indent=2), encoding="utf-8")
-        report["backupFile"] = str(args.backup_file)
 
     print(json.dumps(report, indent=2))
     return 0

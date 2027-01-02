@@ -41,8 +41,11 @@ if [ "$QS_CODE" != "200" ] && [ "$QS_CODE" != "302" ] && [ "$QS_CODE" != "307" ]
   ISSUES+=("QSystem endpoint returned HTTP ${QS_CODE}")
 fi
 
-# 3. Check unhealthy/restarting/exited critical containers (including dedicated silo stacks)
-UNHEALTHY="$(docker ps -a --format '{{.Names}}:{{.Status}}' | grep -E '^(sso-|infra-(web|api|postgres)|qsystem-[a-z0-9-]+-)' | grep -iE 'unhealthy|restarting|exited' || true)"
+# 3. Check unhealthy/restarting/exited critical containers (excluding clean Exited (0) one-shot init/migrate jobs)
+UNHEALTHY="$(docker ps -a --format '{{.Names}}:{{.Status}}' \
+  | grep -E '^(sso-|infra-(web|api|postgres)|qsystem-[a-z0-9-]+-)' \
+  | grep -vE '-(s3-init|migrate)(-[0-9]+)?:Exited \(0\)' \
+  | grep -iE 'unhealthy|restarting|exited' || true)"
 if [ -n "$UNHEALTHY" ]; then
   ISSUES+=("Unhealthy containers: ${UNHEALTHY}")
 fi

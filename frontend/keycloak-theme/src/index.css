@@ -16,11 +16,12 @@
   --text-control: #0f172a;
   --text-body: #334155;
   --text-secondary: #475569;
-  --text-muted: #64748b;
+  --text-muted: #5b6d85;
 
   --brand-navy: #091423;
   --accent-primary: #1d4ed8;
   --accent-primary-hover: #1e40af;
+  --accent-text: #1d4ed8;
   --focus-ring: #1d4ed8;
   --focus-ring-soft: rgba(29, 78, 216, 0.16);
 
@@ -60,6 +61,7 @@
   --brand-navy: #091423;
   --accent-primary: #2563eb;
   --accent-primary-hover: #1d4ed8;
+  --accent-text: #93c5fd;
   --focus-ring: #60a5fa;
   --focus-ring-soft: rgba(59, 130, 246, 0.25);
 
@@ -284,7 +286,7 @@ h2 {
 }
 
 .sso-link:hover {
-  color: var(--accent-primary);
+  color: var(--accent-text);
 }
 
 /* Split architectural auth shell: compact top brand bar on mobile + split panel on desktop */

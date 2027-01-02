@@ -369,7 +369,7 @@ export function PermissionInspectorSheet({
           )}
 
           {scope === "PERSONAL" && isHrmProduct && (
-            <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-3 text-xs text-[var(--text-secondary)] space-y-2">
+            <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-inset)] p-3 text-xs text-[var(--text-secondary)] space-y-2">
               <div className="font-semibold text-[var(--text-primary)]">
                 {isVi
                   ? "Phân quyền chi tiết QHRM được quản lý trực tiếp trong QHRM"

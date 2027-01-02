@@ -75,9 +75,9 @@ export function ConfirmDialog({
             </span>
           )}
           <div className="min-w-0 space-y-1.5">
-            <h1 id={titleId} className="m-0 text-base font-semibold text-[var(--text-primary)]">
+            <h2 id={titleId} className="m-0 text-base font-semibold text-[var(--text-primary)]">
               {title}
-            </h1>
+            </h2>
             <p id={descId} className="m-0 text-sm leading-relaxed text-[var(--text-secondary)]">
               {description}
             </p>

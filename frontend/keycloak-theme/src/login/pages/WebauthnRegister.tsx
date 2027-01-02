@@ -193,6 +193,12 @@ export function WebauthnRegister({ kcContext }: { kcContext: any }) {
         ref={formRef}
         action={kcContext.url.loginAction}
         method="post"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!busy) {
+            void handleRegister();
+          }
+        }}
         className="space-y-4"
       >
         <input type="hidden" id="clientDataJSON" name="clientDataJSON" />
@@ -224,15 +230,16 @@ export function WebauthnRegister({ kcContext }: { kcContext: any }) {
 
         <button
           id="registerWebAuthn"
-          type="button"
+          type="submit"
           disabled={busy}
-          onClick={() => void handleRegister()}
           className="sso-btn-primary"
         >
           {busy ? t.webauthnWaitingPrompt : t.webauthnRegButton}
         </button>
+      </form>
 
-        {kcContext.isAppInitiatedAction && (
+      {kcContext.isAppInitiatedAction && (
+        <form action={kcContext.url.loginAction} method="post" className="mt-3">
           <button
             id="cancelWebAuthnAIA"
             type="submit"
@@ -242,8 +249,8 @@ export function WebauthnRegister({ kcContext }: { kcContext: any }) {
           >
             {t.cancelAction}
           </button>
-        )}
-      </form>
+        </form>
+      )}
     </Template>
   );
 }

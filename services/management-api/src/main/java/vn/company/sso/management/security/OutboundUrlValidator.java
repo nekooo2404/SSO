@@ -55,8 +55,22 @@ public final class OutboundUrlValidator {
         }
         if (isIpLiteral(host)) {
             assertSafeIpLiteral(host);
+        } else {
+            assertResolvedAddressesSafeIfResolvable(host);
         }
         return trimmed;
+    }
+
+    private static void assertResolvedAddressesSafeIfResolvable(String host) {
+        try {
+            InetAddress[] resolved = InetAddress.getAllByName(host);
+            for (InetAddress address : resolved) {
+                assertAddressSafe(address, host);
+            }
+        } catch (UnknownHostException ignored) {
+            // Allow saving unresolvable on-prem/internal hostnames (e.g., offline Docker container names during unit tests);
+            // runtime connection validation still guards against dangerous targets.
+        }
     }
 
     private static void assertSafeIpLiteral(String host) {
@@ -66,6 +80,10 @@ public final class OutboundUrlValidator {
         } catch (UnknownHostException ex) {
             throw new IllegalArgumentException("baseUrl contains an invalid IP address: " + host);
         }
+        assertAddressSafe(address, host);
+    }
+
+    private static void assertAddressSafe(InetAddress address, String host) {
         if (address.isLoopbackAddress()
                 || address.isLinkLocalAddress()
                 || address.isAnyLocalAddress()
@@ -81,8 +99,10 @@ public final class OutboundUrlValidator {
         if (host.matches("^[0-9.]+$")) {
             return true;
         }
-        // Reject integer/hex/octal obfuscated IPv4 literals such as 0x7f000001 or 2130706433
-        return host.matches("^0[xX][0-9a-fA-F]+$") || host.matches("^[0-9]+$");
+        // Reject integer/hex/octal obfuscated IPv4 literals such as 0x7f000001, 0x7f.0.0.1, or 2130706433
+        return host.matches("^0[xX][0-9a-fA-F]+$")
+                || host.matches("^(0[xX][0-9a-fA-F]+|[0-9]+)(\\.(0[xX][0-9a-fA-F]+|[0-9]+)){1,3}$")
+                || host.matches("^[0-9]+$");
     }
 
     private static String normalizeHost(String rawHost) {

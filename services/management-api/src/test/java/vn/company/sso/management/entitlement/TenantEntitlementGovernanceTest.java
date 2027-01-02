@@ -162,7 +162,7 @@ class TenantEntitlementGovernanceTest {
                         .with(vn.company.sso.management.security.TestAuthSupport.adminJwt(PLATFORM_ISS, globalSub)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[?(@.productCode=='qsystem')]").exists())
-                .andExpect(jsonPath("$[?(@.productCode=='qpos')]").exists());
+                .andExpect(jsonPath("$[?(@.productCode=='hrm')]").exists());
 
         // 2. Global Admin provisions 1 Company Owner + 1 initial software (qsystem: qhrm + qtask subset)
         String ownerPayload = objectMapper.writeValueAsString(Map.of(
@@ -238,19 +238,19 @@ class TenantEntitlementGovernanceTest {
 
         // 5. Company Owner CANNOT alter tenant entitlement ceiling directly (Global Admin only)
         String unauthorizedEntitlement = objectMapper.writeValueAsString(Map.of(
-                "productCode", "qpos",
+                "productCode", "hrm",
                 "enabled", true,
-                "enabledModules", List.of("pos_sales"),
-                "enabledFeatures", List.of("pos_sales.checkout")
+                "enabledModules", List.of("CORE_HR"),
+                "enabledFeatures", List.of("qhrm.directory")
         ));
-        mockMvc.perform(put("/api/v1/admin/entitlements/tenants/" + tenant.getId() + "/products/qpos")
+        mockMvc.perform(put("/api/v1/admin/entitlements/tenants/" + tenant.getId() + "/products/hrm")
                         .with(vn.company.sso.management.security.TestAuthSupport.adminJwt(ownerIss, ownerSub))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(unauthorizedEntitlement))
                 .andExpect(status().isForbidden());
 
-        // 6. Global Admin grants 2nd app (qpos) -> auto-switches to MULTI_APP_DELEGATED & preserves owner on qsystem
-        mockMvc.perform(put("/api/v1/admin/entitlements/tenants/" + tenant.getId() + "/products/qpos")
+        // 6. Global Admin grants 2nd app (hrm) -> auto-switches to MULTI_APP_DELEGATED & preserves owner on qsystem
+        mockMvc.perform(put("/api/v1/admin/entitlements/tenants/" + tenant.getId() + "/products/hrm")
                         .with(vn.company.sso.management.security.TestAuthSupport.adminJwt(PLATFORM_ISS, globalSub))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(unauthorizedEntitlement))
@@ -260,16 +260,16 @@ class TenantEntitlementGovernanceTest {
                 .andExpect(jsonPath("$.canDelegateAppAdmins").value(true))
                 .andExpect(jsonPath("$.entitlements[?(@.productCode=='qsystem')].appAdmins[0].identityId").value(ownerIdentityId))
                 .andExpect(jsonPath("$.entitlements[?(@.productCode=='qsystem')].appAdmins[0].autoInherited").value(true))
-                .andExpect(jsonPath("$.entitlements[?(@.productCode=='qpos')].appAdmins.length()").value(0));
+                .andExpect(jsonPath("$.entitlements[?(@.productCode=='hrm')].appAdmins.length()").value(0));
 
-        // 7. Company Owner delegates NV-002 as App Admin of qpos and hands over qsystem to NV-002 too
-        mockMvc.perform(put("/api/v1/admin/entitlements/tenants/" + tenant.getId() + "/products/qpos/admins")
+        // 7. Company Owner delegates NV-002 as App Admin of hrm and hands over qsystem to NV-002 too
+        mockMvc.perform(put("/api/v1/admin/entitlements/tenants/" + tenant.getId() + "/products/hrm/admins")
                         .with(vn.company.sso.management.security.TestAuthSupport.adminJwt(ownerIss, ownerSub))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("identityIds", List.of(emp2Id)))))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.entitlements[?(@.productCode=='qpos')].appAdmins[0].identityId").value(emp2Id))
-                .andExpect(jsonPath("$.entitlements[?(@.productCode=='qpos')].appAdmins[0].autoInherited").value(false));
+                .andExpect(jsonPath("$.entitlements[?(@.productCode=='hrm')].appAdmins[0].identityId").value(emp2Id))
+                .andExpect(jsonPath("$.entitlements[?(@.productCode=='hrm')].appAdmins[0].autoInherited").value(false));
 
         // 8. Global Admin turns off qtask on qsystem -> Global Admin overview only shows Company Owner (never NV-002),
         //    while Company Owner's overview confirms NV-002's effective features dropped qtask.tasks immediately
@@ -338,17 +338,17 @@ class TenantEntitlementGovernanceTest {
                 .andExpect(jsonPath("$.enabledFeatures[0]").value("qhrm.directory"))
                 .andExpect(jsonPath("$.effectiveAppAdmins[0].identityId").value(ownerIdentityId));
 
-        // 10. Global Admin disables qpos -> automatically reverts to SINGLE_APP_OWNER!
-        String disableQpos = objectMapper.writeValueAsString(Map.of(
-                "productCode", "qpos",
+        // 10. Global Admin disables hrm -> automatically reverts to SINGLE_APP_OWNER!
+        String disableHrm = objectMapper.writeValueAsString(Map.of(
+                "productCode", "hrm",
                 "enabled", false,
                 "enabledModules", List.of(),
                 "enabledFeatures", List.of()
         ));
-        mockMvc.perform(put("/api/v1/admin/entitlements/tenants/" + tenant.getId() + "/products/qpos")
+        mockMvc.perform(put("/api/v1/admin/entitlements/tenants/" + tenant.getId() + "/products/hrm")
                         .with(vn.company.sso.management.security.TestAuthSupport.adminJwt(PLATFORM_ISS, globalSub))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(disableQpos))
+                        .content(disableHrm))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.governanceMode").value("SINGLE_APP_OWNER"))
                 .andExpect(jsonPath("$.activeProductCount").value(1))
