@@ -77,8 +77,6 @@ public class PublicTrustAndSecurityController {
     private record CachedTrustProbe(
             Instant computedAt,
             boolean allOperational,
-            long activeTenants,
-            long activeApps,
             TrustStatusPresenter.ProbeSnapshot snapshot
     ) {
     }
@@ -131,9 +129,7 @@ public class PublicTrustAndSecurityController {
                 probe.allOperational() ? "OPERATIONAL" : "DEGRADED",
                 probe.computedAt(),
                 "99.9%",
-                "QTS Identity Enterprise v2.4",
-                probe.activeTenants(),
-                probe.activeApps(),
+                "QTS Identity",
                 services,
                 controls
         );
@@ -166,10 +162,8 @@ public class PublicTrustAndSecurityController {
     private CachedTrustProbe computeTrustProbe() {
         boolean allOperational = true;
 
-        // 1. PostgreSQL live probe
+        // 1. Primary identity directory live probe
         long dbStart = System.nanoTime();
-        long activeTenants = 0;
-        long activeApps = 0;
         long dlqCount = 0;
         boolean postgresOk = false;
         long dbMs;
@@ -178,8 +172,6 @@ public class PublicTrustAndSecurityController {
             dbMs = Math.max(1L, (System.nanoTime() - dbStart) / 1_000_000L);
             if (ping != null && ping == 1) {
                 postgresOk = true;
-                activeTenants = tenantRepository.countByStatus(TenantStatus.ACTIVE);
-                activeApps = applicationRepository.countByStatus(AppStatus.ACTIVE);
                 dlqCount = eventDeliveryRepository.countByStatusIn(List.of("FAILED", "DLQ"))
                         + outboxEventRepository.countByStatus("FAILED");
             } else {
@@ -223,8 +215,6 @@ public class PublicTrustAndSecurityController {
         return new CachedTrustProbe(
                 Instant.now(),
                 allOperational,
-                activeTenants,
-                activeApps,
                 new TrustStatusPresenter.ProbeSnapshot(postgresOk, dbMs, keycloakOk, kcMs, vaultHealthy, vaultMs, dlqCount)
         );
     }
@@ -807,8 +797,6 @@ public class PublicTrustAndSecurityController {
             Instant checkedAt,
             String uptimeTarget,
             String platformVersion,
-            long activeTenants,
-            long activeApps,
             List<ServiceHealthItem> services,
             List<SecurityControlItem> controls
     ) {

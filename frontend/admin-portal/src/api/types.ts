@@ -170,8 +170,6 @@ export interface TrustStatusResponse {
   checkedAt: string;
   uptimeTarget: string;
   platformVersion: string;
-  activeTenants: number;
-  activeApps: number;
   services: ServiceHealthItem[];
   controls: SecurityControlItem[];
 }
@@ -208,12 +206,6 @@ export interface UserSecurityOverviewResponse {
   enrollTotpUrl: string;
   accountConsoleUrl: string;
   currentSessionId?: string | null;
-}
-
-export interface PublicTenantOption {
-  id: string;
-  unitCode: string;
-  displayName: string;
 }
 
 export interface LogoutResponse {

@@ -61,12 +61,12 @@ export function TrustStatusPage({
       {
         id: "SIGN_IN",
         title: isVi ? "Đăng nhập" : "Sign-in",
-        items: list.filter((s) => s.impactGroup === "SIGN_IN" || s.code === "keycloak" || s.code === "gateway")
+        items: list.filter((s) => s.impactGroup === "SIGN_IN" || s.code === "identity" || s.code === "gateway")
       },
       {
         id: "AUTHENTICATION",
         title: isVi ? "Xác thực & Lưu trữ khóa" : "Authentication & Keys",
-        items: list.filter((s) => s.impactGroup === "AUTHENTICATION" || s.code === "postgres" || s.code === "vault")
+        items: list.filter((s) => s.impactGroup === "AUTHENTICATION" || s.code === "directory" || s.code === "kms")
       },
       {
         id: "SYNC",
@@ -201,10 +201,10 @@ export function TrustStatusPage({
           {data && (
             <details className="qts-details mt-5">
               <summary>{isVi ? "Chi tiết kỹ thuật & cam kết dịch vụ" : "Technical details & SLA"}</summary>
-              <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 text-xs">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 text-xs">
                 <div>
                   <div className="text-[var(--text-muted)]">
-                    {isVi ? "Mục tiêu sẵn sàng (SLA)" : "Target SLA (not measured uptime)"}
+                    {isVi ? "Mục tiêu sẵn sàng (SLA)" : "Target SLA"}
                   </div>
                   <div className="mt-1 font-semibold text-[var(--text-primary)] tabular-nums">
                     {data.uptimeTarget}
@@ -212,26 +212,10 @@ export function TrustStatusPage({
                 </div>
                 <div>
                   <div className="text-[var(--text-muted)]">
-                    {isVi ? "Phiên bản nền tảng" : "Platform release"}
+                    {isVi ? "Nền tảng" : "Platform"}
                   </div>
                   <div className="mt-1 font-semibold text-[var(--text-primary)]">
                     {data.platformVersion}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[var(--text-muted)]">
-                    {isVi ? "Đơn vị đang hoạt động" : "Active units"}
-                  </div>
-                  <div className="mt-1 font-semibold text-[var(--text-primary)] tabular-nums">
-                    {data.activeTenants}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[var(--text-muted)]">
-                    {isVi ? "Ứng dụng đang kết nối" : "Connected apps"}
-                  </div>
-                  <div className="mt-1 font-semibold text-[var(--text-primary)] tabular-nums">
-                    {data.activeApps}
                   </div>
                 </div>
               </div>

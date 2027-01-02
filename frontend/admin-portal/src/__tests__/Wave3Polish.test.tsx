@@ -16,7 +16,6 @@ vi.mock("../api/client", async (importOriginal) => {
     apiClient: {
       ...actual.apiClient,
       getMe: vi.fn(),
-      listPublicTenants: vi.fn(),
       discoverByEmail: vi.fn(),
       updateTenantMfaPolicy: vi.fn(),
       getSecurityOverview: vi.fn(),
@@ -37,13 +36,9 @@ describe("Wave 3 Polish — A01 Sign-in Discovery & A09 Task-Based Help", () => 
     window.history.replaceState(null, "", "/");
   });
 
-  it("A01 hides remembered-unit clutter, clears unit cleanly in one click, and supports custom unit picker dropdown", async () => {
+  it("A01 hides remembered-unit clutter, clears unit cleanly in one click, and never enumerates tenants publicly", async () => {
     window.localStorage.setItem(REMEMBERED_COMPANY_ID_KEY, "qts");
     mockedClient.getMe.mockRejectedValue(new ApiError(401, "UNAUTHORIZED", "Unauthorized"));
-    mockedClient.listPublicTenants.mockResolvedValue([
-      { id: "t-qts", unitCode: "qts", displayName: "QTS Group" },
-      { id: "t-cty", unitCode: "cty-b", displayName: "Công ty B" }
-    ]);
 
     render(<App />);
 
@@ -51,31 +46,22 @@ describe("Wave 3 Polish — A01 Sign-in Discovery & A09 Task-Based Help", () => 
       expect(screen.getByTestId("login-view")).toBeInTheDocument();
     });
 
-    // Verified unit -> inline pill & CTA says "Đăng nhập vào QTS Group", with NO "Đang dùng đơn vị đã nhớ" text
-    await waitFor(() => {
-      expect(screen.getByTestId("login-platform-btn")).toHaveTextContent("Đăng nhập vào QTS Group");
-    });
-    expect(screen.getByTestId("verified-unit-pill")).toHaveTextContent("QTS Group");
+    expect(screen.getByTestId("login-company-id-input")).toHaveValue("qts");
+    expect(screen.getByTestId("login-platform-btn")).toHaveTextContent(/^Đăng nhập$/);
     expect(screen.queryByText(/Đang dùng đơn vị đã nhớ/i)).not.toBeInTheDocument();
     expect(screen.queryByTestId("forget-company-id-btn")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("unit-picker-toggle-btn")).not.toBeInTheDocument();
 
-    // All personas including Superadmin share the same 3-row login screen (no separate admin link)
+    // All personas including central operators share the same 3-row login screen (no separate admin link)
     expect(screen.queryByTestId("platform-admin-login-link")).not.toBeInTheDocument();
     expect(screen.getByTestId("login-email-input")).toBeInTheDocument();
     expect(screen.getByTestId("login-password-input")).toBeInTheDocument();
 
-    // One-click inline clear button wipes both input and remembered localStorage, and opens unit picker
+    // One-click inline clear button wipes both input and remembered localStorage and focuses Row 1
     fireEvent.click(screen.getByTestId("clear-company-id-btn"));
     expect((screen.getByTestId("login-company-id-input") as HTMLInputElement).value).toBe("");
     expect(window.localStorage.getItem(REMEMBERED_COMPANY_ID_KEY)).toBeNull();
-    expect(screen.getByTestId("login-platform-btn")).toHaveTextContent(/^Đăng nhập$/);
-    expect(screen.getByTestId("unit-picker-popover")).toBeInTheDocument();
-
-    // Picking a unit from the custom dropdown fills Row 1 and focuses Email
-    fireEvent.click(screen.getByTestId("unit-option-cty-b"));
-    expect((screen.getByTestId("login-company-id-input") as HTMLInputElement).value).toBe("cty-b");
-    expect(screen.getByTestId("login-platform-btn")).toHaveTextContent("Đăng nhập vào Công ty B");
-    expect(document.activeElement).toBe(screen.getByTestId("login-email-input"));
+    expect(document.activeElement).toBe(screen.getByTestId("login-company-id-input"));
   });
 
   it("A09 QuickHelpDialog presents task-based guidance without meta copy", () => {

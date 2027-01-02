@@ -849,9 +849,9 @@ class GovernanceSecurityTest {
                         org.hamcrest.Matchers.containsString("post_logout_redirect_uri=https%3A%2F%2Fsso.qtsgroup.vn%2F%3Flogged_out%3D1")
                 )));
 
-        // 4b. Public active tenants list for unified login selector is accessible without auth
+        // 4b. Unauthenticated tenant enumeration endpoint is closed (401 Unauthorized)
         mockMvc.perform(get("/api/v1/auth/tenants"))
-                .andExpect(status().isOk());
+                .andExpect(status().isUnauthorized());
 
         // 5. /oauth2/authorization/platform redirects 302 to Keycloak with PKCE S256, capped max_age & prompt=login
         var platformRedirect = mockMvc.perform(get("/oauth2/authorization/platform")

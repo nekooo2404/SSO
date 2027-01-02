@@ -79,7 +79,17 @@ public class SessionContextService {
 
     @Transactional(readOnly = true)
     public EmailDiscoveryResult discoverByEmail(String rawEmail) {
-        String domain = IdentityLifecycle.extractEmailDomain(rawEmail);
+        if (!StringUtils.hasText(rawEmail)) {
+            return EmailDiscoveryResult.unmatched();
+        }
+        String trimmed = rawEmail.trim().toLowerCase(Locale.ROOT);
+        if (!trimmed.contains("@")) {
+            if (matchesActivePlatformOperator(trimmed)) {
+                return new EmailDiscoveryResult(true, "platform", null, null, null);
+            }
+            return EmailDiscoveryResult.unmatched();
+        }
+        String domain = IdentityLifecycle.extractEmailDomain(trimmed);
         if (!StringUtils.hasText(domain) || PUBLIC_EMAIL_DOMAINS.contains(domain)) {
             return EmailDiscoveryResult.unmatched();
         }
@@ -98,6 +108,26 @@ public class SessionContextService {
                 tenant.getLogoUrl(),
                 tenant.getPrimaryColor()
         );
+    }
+
+    private boolean matchesActivePlatformOperator(String loweredUsername) {
+        if (loweredUsername.length() < 3 || loweredUsername.length() > 64) {
+            return false;
+        }
+        List<AdminBindingEntity> platformBindings = new ArrayList<>();
+        platformBindings.addAll(adminBindingRepository.findByRoleAndActiveTrue(AdminRole.GLOBAL_ADMIN));
+        platformBindings.addAll(adminBindingRepository.findByRoleAndActiveTrue(AdminRole.SECURITY_APPROVER));
+        for (AdminBindingEntity binding : platformBindings) {
+            String email = binding.getEmail();
+            if (!StringUtils.hasText(email)) {
+                continue;
+            }
+            String norm = email.trim().toLowerCase(Locale.ROOT);
+            if (norm.equals(loweredUsername) || norm.startsWith(loweredUsername + "@")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Transactional

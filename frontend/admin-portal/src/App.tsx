@@ -11,7 +11,7 @@ import {
   type ReactNode
 } from "react";
 import { ApiError, apiClient } from "./api/client";
-import type { AdminMeResponse, PublicTenantOption } from "./api/types";
+import type { AdminMeResponse } from "./api/types";
 import {
   executeDirectOidcPasskeyStart,
   executeDirectOidcPasswordLogin,
@@ -245,17 +245,11 @@ export function App() {
   const [loginPassword, setLoginPassword] = useState<string>("");
   const [showLoginPassword, setShowLoginPassword] = useState<boolean>(false);
   const [capsLockOn, setCapsLockOn] = useState<boolean>(false);
-  const [unitPickerOpen, setUnitPickerOpen] = useState<boolean>(false);
-  const [unitPickerShowAll, setUnitPickerShowAll] = useState<boolean>(false);
-  const [unitPickerHighlight, setUnitPickerHighlight] = useState<number>(-1);
-  const [publicTenants, setPublicTenants] = useState<PublicTenantOption[]>([]);
   const [rememberedSlug, setRememberedSlug] = useState<string>(() => readRememberedCompanyId());
-  const [verifiedUnitName, setVerifiedUnitName] = useState<string | null>(null);
   const [discoveryNotice, setDiscoveryNotice] = useState<string | null>(null);
   const [discoveryNoticeTone, setDiscoveryNoticeTone] = useState<"warning" | "error">("warning");
   const [discovering, setDiscovering] = useState(false);
 
-  const unitPickerRef = useRef<HTMLDivElement | null>(null);
   const unitInputRef = useRef<HTMLInputElement | null>(null);
   const emailInputRef = useRef<HTMLInputElement | null>(null);
   const passwordInputRef = useRef<HTMLInputElement | null>(null);
@@ -419,38 +413,6 @@ export function App() {
     return () => window.clearTimeout(timer);
   }, [stepUpModalOpen]);
 
-  // Load active public tenants once while unauthenticated for unit suggestions & verified CTA naming
-  useEffect(() => {
-    if (sessionStatus !== "unauthenticated") return;
-    let cancelled = false;
-    const loader =
-      typeof apiClient.listPublicTenants === "function"
-        ? apiClient.listPublicTenants()
-        : Promise.resolve([]);
-    loader
-      .then((list) => {
-        if (cancelled) return;
-        setPublicTenants(Array.isArray(list) ? list : []);
-      })
-      .catch(() => {
-        if (!cancelled) setPublicTenants([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [sessionStatus]);
-
-  useEffect(() => {
-    if (sessionStatus !== "unauthenticated") return;
-    const trimmed = companyId.trim().toLowerCase();
-    if (!trimmed || trimmed.includes("@") || trimmed === "platform" || trimmed === "superadmin") {
-      setVerifiedUnitName(null);
-      return;
-    }
-    const hit = publicTenants.find((t) => t.unitCode.toLowerCase() === trimmed);
-    setVerifiedUnitName(hit ? hit.displayName : null);
-  }, [sessionStatus, companyId, publicTenants]);
-
   // Returning users with a pre-filled unit can start typing email immediately
   useEffect(() => {
     if (sessionStatus !== "unauthenticated") {
@@ -467,18 +429,6 @@ export function App() {
       emailInputRef.current?.focus();
     }
   }, [sessionStatus, companyId]);
-
-  useEffect(() => {
-    if (!unitPickerOpen) return;
-    const onPointerDown = (event: MouseEvent) => {
-      if (unitPickerRef.current && !unitPickerRef.current.contains(event.target as Node)) {
-        setUnitPickerOpen(false);
-        setUnitPickerHighlight(-1);
-      }
-    };
-    document.addEventListener("mousedown", onPointerDown);
-    return () => document.removeEventListener("mousedown", onPointerDown);
-  }, [unitPickerOpen]);
 
   useEffect(() => {
     let active = true;
@@ -625,23 +575,24 @@ export function App() {
     const unit = rawUnit.trim();
     const email = rawEmail.trim();
     const loweredUnit = unit.toLowerCase();
-    const loweredEmail = email.toLowerCase();
 
-    // Unified 3-row entry for ALL users including Superadmin & Platform Security Approver:
-    // Entering "superadmin" or "security_approver" in Row 2 (or "platform" in Row 1) always routes
-    // to the platform realm, even if a tenant unit was previously remembered in Row 1.
-    const isPlatformOperatorUsername =
-      loweredEmail === "superadmin" ||
-      loweredEmail === "security_approver" ||
-      loweredEmail === "platform_security_approver" ||
-      loweredEmail === "secadmin";
-    if (
-      isPlatformOperatorUsername ||
-      loweredUnit === "platform" ||
-      loweredUnit === "superadmin" ||
-      loweredUnit === "security_approver"
-    ) {
+    if (loweredUnit === "platform") {
       return "platform";
+    }
+
+    // Non-email username in Row 2: ask backend discovery to resolve realm without exposing operator names in JS
+    if (email && !email.includes("@")) {
+      setDiscovering(true);
+      try {
+        const res = await apiClient.discoverByEmail(email);
+        if (res.matched && res.tenantSlug) {
+          return res.tenantSlug;
+        }
+      } catch {
+        // Fall back to explicit unit ID if entered
+      } finally {
+        setDiscovering(false);
+      }
     }
 
     // Convenience: if user typed an email directly into the Unit field (or left Unit blank and typed email in Row 2)
@@ -651,9 +602,11 @@ export function App() {
       try {
         const res = await apiClient.discoverByEmail(emailForDiscovery);
         if (res.matched && res.tenantSlug) {
-          saveRememberedCompanyId(res.tenantSlug);
-          setCompanyId(res.tenantSlug);
-          setRememberedSlug(res.tenantSlug);
+          if (res.tenantSlug !== "platform") {
+            saveRememberedCompanyId(res.tenantSlug);
+            setCompanyId(res.tenantSlug);
+            setRememberedSlug(res.tenantSlug);
+          }
           return res.tenantSlug;
         }
         setDiscoveryNotice(
@@ -686,10 +639,6 @@ export function App() {
       saveRememberedCompanyId(unit);
       setRememberedSlug(unit);
       return unit;
-    }
-
-    if (loweredEmail === "platform") {
-      return "platform";
     }
 
     setDiscoveryNotice(
@@ -857,22 +806,9 @@ export function App() {
   function handleForgetRememberedUnit() {
     setCompanyId("");
     setRememberedSlug("");
-    setVerifiedUnitName(null);
     setDiscoveryNotice(null);
     saveRememberedCompanyId("");
-    setUnitPickerShowAll(true);
-    setUnitPickerOpen(publicTenants.length > 0);
-    setUnitPickerHighlight(-1);
     unitInputRef.current?.focus();
-  }
-
-  function handleSelectUnitOption(unit: PublicTenantOption) {
-    setCompanyId(unit.unitCode);
-    setVerifiedUnitName(unit.displayName);
-    setDiscoveryNotice(null);
-    setUnitPickerOpen(false);
-    setUnitPickerHighlight(-1);
-    emailInputRef.current?.focus();
   }
 
   async function handleLogout() {
@@ -1008,38 +944,6 @@ export function App() {
 
   if (sessionStatus === "unauthenticated") {
     const hasUnitValue = companyId.trim() !== "" || rememberedSlug !== "";
-    const unitQuery = unitPickerShowAll ? "" : companyId.trim().toLowerCase();
-    const filteredUnits = unitQuery
-      ? publicTenants.filter(
-          (unit) =>
-            unit.unitCode.toLowerCase().includes(unitQuery) ||
-            unit.displayName.toLowerCase().includes(unitQuery)
-        )
-      : publicTenants;
-
-    function handleUnitInputKeyDown(e: KeyboardEvent<HTMLInputElement>) {
-      if (publicTenants.length === 0) return;
-      if (e.key === "ArrowDown") {
-        e.preventDefault();
-        if (!unitPickerOpen) {
-          setUnitPickerOpen(true);
-          setUnitPickerShowAll(true);
-          setUnitPickerHighlight(0);
-        } else if (filteredUnits.length > 0) {
-          setUnitPickerHighlight((prev) => (prev + 1) % filteredUnits.length);
-        }
-      } else if (e.key === "ArrowUp" && unitPickerOpen && filteredUnits.length > 0) {
-        e.preventDefault();
-        setUnitPickerHighlight((prev) => (prev <= 0 ? filteredUnits.length - 1 : prev - 1));
-      } else if (e.key === "Enter" && unitPickerOpen && unitPickerHighlight >= 0 && filteredUnits[unitPickerHighlight]) {
-        e.preventDefault();
-        handleSelectUnitOption(filteredUnits[unitPickerHighlight]);
-      } else if (e.key === "Escape" && unitPickerOpen) {
-        e.preventDefault();
-        setUnitPickerOpen(false);
-        setUnitPickerHighlight(-1);
-      }
-    }
 
     function syncCapsLock(e: KeyboardEvent<HTMLInputElement>) {
       if (typeof e.getModifierState === "function") {
@@ -1238,7 +1142,7 @@ export function App() {
 
               <form onSubmit={(e) => void handleUnifiedLogin(e)} className="mt-6 space-y-4">
                 {/* Hàng 1: Đơn vị */}
-                <div ref={unitPickerRef} className="relative">
+                <div className="relative">
                   <div className="mb-1.5 flex items-center justify-between gap-2">
                     <label
                       htmlFor="login-company-id"
@@ -1259,56 +1163,26 @@ export function App() {
                       id="login-company-id"
                       name="companyId"
                       type="text"
-                      role={publicTenants.length > 0 ? "combobox" : undefined}
-                      aria-expanded={publicTenants.length > 0 ? unitPickerOpen : undefined}
-                      aria-controls={publicTenants.length > 0 ? "login-unit-listbox" : undefined}
-                      aria-autocomplete={publicTenants.length > 0 ? "list" : undefined}
                       data-testid="login-company-id-input"
                       value={companyId}
-                      onFocus={() => {
-                        if (publicTenants.length > 0 && companyId.trim() === "") {
-                          setUnitPickerShowAll(true);
-                          setUnitPickerOpen(true);
-                        }
-                      }}
                       onChange={(e) => {
                         setCompanyId(e.target.value);
                         setDiscoveryNotice(null);
-                        if (publicTenants.length > 0) {
-                          setUnitPickerShowAll(false);
-                          setUnitPickerOpen(true);
-                          setUnitPickerHighlight(-1);
-                        }
                       }}
-                      onKeyDown={handleUnitInputKeyDown}
                       autoComplete="organization"
                       autoCorrect="off"
                       autoCapitalize="none"
                       spellCheck={false}
                       enterKeyHint="next"
                       placeholder={
-                        publicTenants.length > 0
-                          ? isVi
-                            ? "Chọn hoặc nhập mã đơn vị"
-                            : "Select or enter unit ID"
-                          : isVi
-                            ? "Nhập mã đơn vị (vd: qts)"
-                            : "Enter unit ID (e.g. qts)"
+                        isVi
+                          ? "Nhập mã đơn vị (vd: qts)"
+                          : "Enter unit ID (e.g. qts)"
                       }
                       className="auth-field-input"
                     />
-                    <div className="flex shrink-0 items-center gap-1">
-                      {verifiedUnitName && (
-                        <span
-                          data-testid="verified-unit-pill"
-                          title={verifiedUnitName}
-                          className="inline-flex max-w-[7.5rem] items-center gap-1.5 rounded-md bg-[var(--sem-green-bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--sem-green-text)]"
-                        >
-                          <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--sem-green-dot)]" aria-hidden="true" />
-                          <span className="truncate">{verifiedUnitName}</span>
-                        </span>
-                      )}
-                      {hasUnitValue && (
+                    {hasUnitValue && (
+                      <div className="flex shrink-0 items-center gap-1">
                         <button
                           type="button"
                           data-testid="clear-company-id-btn"
@@ -1322,83 +1196,9 @@ export function App() {
                             <path d="m6 6 12 12" />
                           </svg>
                         </button>
-                      )}
-                      {publicTenants.length > 0 && (
-                        <button
-                          type="button"
-                          data-testid="unit-picker-toggle-btn"
-                          aria-label={isVi ? "Chọn đơn vị" : "Choose unit"}
-                          aria-expanded={unitPickerOpen}
-                          onClick={() => {
-                            const next = !unitPickerOpen;
-                            setUnitPickerOpen(next);
-                            if (next) {
-                              setUnitPickerShowAll(true);
-                              setUnitPickerHighlight(-1);
-                            }
-                          }}
-                          className="auth-inline-btn"
-                        >
-                          <svg
-                            width="15"
-                            height="15"
-                            viewBox="0 0 20 20"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="1.7"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            aria-hidden="true"
-                            className={`transition-transform duration-150 ${unitPickerOpen ? "rotate-180" : ""}`}
-                          >
-                            <path d="m6 8 4 4 4-4" />
-                          </svg>
-                        </button>
-                      )}
-                    </div>
+                      </div>
+                    )}
                   </div>
-
-                  {unitPickerOpen && filteredUnits.length > 0 && (
-                    <div
-                      id="login-unit-listbox"
-                      role="listbox"
-                      data-testid="unit-picker-popover"
-                      aria-label={isVi ? "Danh sách đơn vị" : "Units"}
-                      className="auth-unit-popover"
-                    >
-                      {filteredUnits.map((unit, idx) => {
-                        const isSelected = unit.unitCode.toLowerCase() === companyId.trim().toLowerCase();
-                        const isHighlighted = idx === unitPickerHighlight;
-                        return (
-                          <button
-                            key={unit.id}
-                            type="button"
-                            role="option"
-                            aria-selected={isSelected}
-                            data-testid={`unit-option-${unit.unitCode}`}
-                            onMouseDown={(e) => e.preventDefault()}
-                            onMouseEnter={() => setUnitPickerHighlight(idx)}
-                            onClick={() => handleSelectUnitOption(unit)}
-                            className={`apple-select-option ${
-                              isSelected ? "apple-select-option-selected" : ""
-                            } ${isHighlighted ? "apple-select-option-active" : ""}`}
-                          >
-                            <span className="flex min-w-0 items-center gap-2">
-                              <span className="truncate font-medium">{unit.displayName}</span>
-                              <span className="shrink-0 rounded bg-[var(--surface-inset)] px-1.5 py-0.5 font-mono text-[11px] font-normal text-[var(--text-muted)]">
-                                {unit.unitCode}
-                              </span>
-                            </span>
-                            {isSelected && (
-                              <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0">
-                                <path d="M5 10.5 8.5 14 15 6.5" />
-                              </svg>
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
                 </div>
 
                 {/* Hàng 2: Email / Tên đăng nhập */}
@@ -1573,19 +1373,9 @@ export function App() {
                       ? isVi
                         ? "Đang đăng nhập..."
                         : "Signing in..."
-                      : ["superadmin", "security_approver", "platform_security_approver", "secadmin"].includes(
-                            loginEmail.trim().toLowerCase()
-                          )
-                        ? isVi
-                          ? "Đăng nhập"
-                          : "Sign in"
-                        : verifiedUnitName
-                          ? isVi
-                            ? `Đăng nhập vào ${verifiedUnitName}`
-                            : `Sign in to ${verifiedUnitName}`
-                          : isVi
-                            ? "Đăng nhập"
-                            : "Sign in"}
+                      : isVi
+                        ? "Đăng nhập"
+                        : "Sign in"}
                   </button>
 
                   <div className="auth-divider" aria-hidden="true">

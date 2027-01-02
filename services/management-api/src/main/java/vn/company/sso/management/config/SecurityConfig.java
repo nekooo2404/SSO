@@ -217,7 +217,6 @@ public class SecurityConfig {
                                 "/actuator/prometheus",
                                 "/oauth2/**",
                                 "/login/oauth2/**",
-                                "/api/v1/auth/tenants",
                                 "/api/v1/auth/discover",
                                 "/api/v1/public/**"
                         ).permitAll()

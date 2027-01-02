@@ -7,14 +7,11 @@ describe("Public Legal Pages (/legal/terms & /legal/privacy)", () => {
   beforeEach(() => {
     window.history.replaceState(null, "", "/");
     vi.spyOn(apiClient, "getMe").mockRejectedValue(new ApiError(401, "UNAUTHORIZED", "Unauthorized"));
-    vi.spyOn(apiClient, "listPublicTenants").mockResolvedValue([]);
     vi.spyOn(apiClient, "getPublicTrustStatus").mockResolvedValue({
       overallStatus: "OPERATIONAL",
       checkedAt: "2026-12-30T08:00:00Z",
       uptimeTarget: "99.9%",
-      platformVersion: "QTS SSO",
-      activeTenants: 1,
-      activeApps: 1,
+      platformVersion: "QTS Identity",
       services: [],
       controls: []
     });

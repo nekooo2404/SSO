@@ -1625,12 +1625,10 @@ describe("Custom Admin Portal", () => {
             overallStatus: "OPERATIONAL",
             checkedAt: "2026-12-27T10:00:00Z",
             uptimeTarget: "99.9%",
-            platformVersion: "QTS Identity Enterprise v2.4",
-            activeTenants: 4,
-            activeApps: 8,
+            platformVersion: "QTS Identity",
             services: [
-              { code: "postgres", name: "Primary Identity Database", status: "OPERATIONAL", latencyMs: 3, detail: "OK" },
-              { code: "keycloak", name: "OIDC Identity Engine", status: "OPERATIONAL", latencyMs: 12, detail: "OK" }
+              { code: "directory", name: "Primary Identity Directory", status: "OPERATIONAL", latencyMs: 3, detail: "OK", impactGroup: "AUTHENTICATION" },
+              { code: "identity", name: "OIDC Identity Engine", status: "OPERATIONAL", latencyMs: 12, detail: "OK", impactGroup: "SIGN_IN" }
             ],
             controls: [
               { code: "OIDC_PKCE", title: "OIDC + PKCE (S256)", status: "ACTIVE", description: "PKCE enforced" }
@@ -1683,7 +1681,7 @@ describe("Custom Admin Portal", () => {
     render(<App />);
 
     const trustPage = await screen.findByTestId("public-trust-page");
-    expect(within(trustPage).getByTestId("trust-service-postgres")).toBeInTheDocument();
+    expect(within(trustPage).getByTestId("trust-service-directory")).toBeInTheDocument();
     expect(within(trustPage).getByText("99.9%")).toBeInTheDocument();
 
     // Return to portal and open native Security Center

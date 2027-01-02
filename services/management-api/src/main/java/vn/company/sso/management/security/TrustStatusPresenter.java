@@ -29,8 +29,8 @@ public class TrustStatusPresenter {
     public List<ServiceHealthItem> buildServices(ProbeSnapshot probe, String lang) {
         boolean isEn = isEnglish(lang);
 
-        ServiceHealthItem keycloak = new ServiceHealthItem(
-                "keycloak",
+        ServiceHealthItem identity = new ServiceHealthItem(
+                "identity",
                 isEn ? "OIDC Sign-In Engine" : "Hệ thống đăng nhập OIDC",
                 probe.keycloakOk() ? "OPERATIONAL" : "DEGRADED",
                 probe.keycloakMs(),
@@ -49,25 +49,25 @@ public class TrustStatusPresenter {
                 "SIGN_IN"
         );
 
-        ServiceHealthItem postgres = new ServiceHealthItem(
-                "postgres",
+        ServiceHealthItem directory = new ServiceHealthItem(
+                "directory",
                 isEn ? "Primary Identity Directory" : "Kho dữ liệu danh tính chính",
                 probe.postgresOk() ? "OPERATIONAL" : "OUTAGE",
                 probe.postgresMs(),
                 probe.postgresOk()
                         ? (isEn ? "Encrypted transactional identity store" : "Lưu trữ danh tính và phân quyền ổn định")
-                        : (isEn ? "Database unreachable" : "Không thể kết nối cơ sở dữ liệu danh tính"),
+                        : (isEn ? "Identity directory unreachable" : "Không thể kết nối kho dữ liệu danh tính"),
                 "AUTHENTICATION"
         );
 
-        ServiceHealthItem vault = new ServiceHealthItem(
-                "vault",
-                isEn ? "Key & Secret Management (Vault)" : "Quản lý khóa và bí mật (Vault)",
+        ServiceHealthItem kms = new ServiceHealthItem(
+                "kms",
+                isEn ? "Key & Secret Management (KMS)" : "Quản lý khóa và bí mật (KMS)",
                 probe.vaultOk() ? "OPERATIONAL" : "DEGRADED",
                 probe.vaultMs(),
                 probe.vaultOk()
                         ? (isEn ? "Initialized & unsealed KMS store" : "Kho khóa mã hóa đã mở khóa và hoạt động ổn định")
-                        : (isEn ? "Vault sealed or health probe failed" : "Kho khóa đang bị niêm phong hoặc không phản hồi"),
+                        : (isEn ? "KMS sealed or health probe failed" : "Kho khóa đang bị niêm phong hoặc không phản hồi"),
                 "AUTHENTICATION"
         );
 
@@ -85,7 +85,7 @@ public class TrustStatusPresenter {
                 "SYNC"
         );
 
-        return List.of(keycloak, gateway, postgres, vault, sync);
+        return List.of(identity, gateway, directory, kms, sync);
     }
 
     public List<SecurityControlItem> buildControls(String lang) {

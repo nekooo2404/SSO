@@ -30,6 +30,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -111,16 +112,22 @@ class TrustAndSecurityCenterTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.overallStatus").value("OPERATIONAL"))
                 .andExpect(jsonPath("$.uptimeTarget").value("99.9%"))
+                .andExpect(jsonPath("$.platformVersion").value("QTS Identity"))
+                .andExpect(jsonPath("$.activeTenants").doesNotExist())
+                .andExpect(jsonPath("$.activeApps").doesNotExist())
                 .andExpect(jsonPath("$.services.length()").value(5))
-                .andExpect(jsonPath("$.services[?(@.code=='vault')].status").value("OPERATIONAL"))
+                .andExpect(jsonPath("$.services[?(@.code=='kms')].status").value("OPERATIONAL"))
+                .andExpect(jsonPath("$.services[?(@.code=='vault')]").isEmpty())
+                .andExpect(jsonPath("$.services[?(@.code=='keycloak')]").isEmpty())
+                .andExpect(jsonPath("$.services[?(@.code=='postgres')]").isEmpty())
                 .andExpect(jsonPath("$.controls.length()").value(6));
 
-        // Adversarial negative proof: if Vault is sealed/down, Trust Center MUST flip to DEGRADED (no hardcoded green!)
+        // Adversarial negative proof: if KMS is sealed/down, Trust Center MUST flip to DEGRADED (no hardcoded green!)
         when(secretStore.probeHealth()).thenReturn(false);
         mockMvc.perform(get("/api/v1/public/trust-status"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.overallStatus").value("DEGRADED"))
-                .andExpect(jsonPath("$.services[?(@.code=='vault')].status").value("DEGRADED"));
+                .andExpect(jsonPath("$.services[?(@.code=='kms')].status").value("DEGRADED"));
 
         mockMvc.perform(get("/api/v1/public/branding").param("realm", "wavea-corp"))
                 .andExpect(status().isOk())
@@ -130,6 +137,24 @@ class TrustAndSecurityCenterTest {
                 .andExpect(jsonPath("$.mfaPolicy").value("RISK_BASED"));
 
         mockMvc.perform(get("/api/v1/public/branding").param("realm", "platform"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.matched").value(false));
+
+        // Platform operator discovery works dynamically from DB without exposing operator usernames in frontend JS
+        mockMvc.perform(post("/api/v1/auth/discover")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email":"global-wavea"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.matched").value(true))
+                .andExpect(jsonPath("$.tenantSlug").value("platform"));
+
+        mockMvc.perform(post("/api/v1/auth/discover")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email":"random-unknown-user"}
+                                """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.matched").value(false));
     }

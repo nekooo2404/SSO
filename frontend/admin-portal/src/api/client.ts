@@ -25,7 +25,6 @@ import type {
   OutboxEventResponse,
   ProductCatalogResponse,
   ProvisionCompanyOwnerRequest,
-  PublicTenantOption,
   RegisterAppRequest,
   ResetMfaResult,
   RevokeSessionsResult,
@@ -224,10 +223,6 @@ class AdminApiClient {
 
   getMe(): Promise<AdminMeResponse> {
     return this.request<AdminMeResponse>("/api/v1/auth/me");
-  }
-
-  listPublicTenants(): Promise<PublicTenantOption[]> {
-    return this.request<PublicTenantOption[]>("/api/v1/auth/tenants");
   }
 
   discoverByEmail(email: string): Promise<EmailDiscoveryResult> {

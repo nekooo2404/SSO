@@ -51,13 +51,6 @@ public class ApprovalController {
         this.entitlementService = entitlementService;
     }
 
-    @GetMapping("/api/v1/auth/tenants")
-    public List<PublicTenantOption> listActiveTenantsForLogin() {
-        return tenantRepository.findByStatusOrderByDisplayNameAsc(TenantStatus.ACTIVE).stream()
-                .map(t -> new PublicTenantOption(t.getId(), t.getSlug(), t.getDisplayName()))
-                .toList();
-    }
-
     @PostMapping("/api/v1/auth/discover")
     public SessionContextService.EmailDiscoveryResult discoverTenantByEmail(
             @Valid @RequestBody EmailDiscoveryRequest body
@@ -161,13 +154,6 @@ public class ApprovalController {
             String moduleCode,
             String featureCode,
             String reason
-    ) {
-    }
-
-    public record PublicTenantOption(
-            UUID id,
-            String unitCode,
-            String displayName
     ) {
     }
 

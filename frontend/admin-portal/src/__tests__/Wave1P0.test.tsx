@@ -255,12 +255,10 @@ describe("Wave 1 P0 UI — ApprovalsPage, PermissionInspectorSheet, DashboardPag
       overallStatus: "OPERATIONAL",
       checkedAt: "2026-12-29T08:30:00Z",
       uptimeTarget: "99.9%",
-      platformVersion: "QTS Identity Enterprise v2.4",
-      activeTenants: 1,
-      activeApps: 2,
+      platformVersion: "QTS Identity",
       services: [
         {
-          code: "keycloak",
+          code: "identity",
           name: "Hệ thống đăng nhập OIDC",
           status: "OPERATIONAL",
           latencyMs: 12,

@@ -35,7 +35,9 @@ class TrustStatusPresenterTest {
         assertThat(services).extracting("impactGroup")
                 .contains("SIGN_IN", "AUTHENTICATION", "SYNC");
         assertThat(services)
-                .anyMatch(s -> "keycloak".equals(s.code()) && s.name().toLowerCase().contains("đăng nhập"));
+                .anyMatch(s -> "identity".equals(s.code()) && s.name().toLowerCase().contains("đăng nhập"));
+        assertThat(services)
+                .noneMatch(s -> "keycloak".equals(s.code()) || "postgres".equals(s.code()) || "vault".equals(s.code()));
     }
 
     @Test

@@ -70,9 +70,6 @@ describe("Unified 1-Page 3-Row SSO Login (Đơn vị · Email · Mật khẩu)",
 
   it("renders all 3 rows, toggles password visibility, submits via fetch POST to Keycloak loginAction, and lands directly on /", async () => {
     vi.spyOn(apiClient, "getMe").mockRejectedValue(new ApiError(401, "UNAUTHORIZED", "Unauthorized"));
-    vi.spyOn(apiClient, "listPublicTenants").mockResolvedValue([
-      { id: "t-qts", unitCode: "qts", displayName: "QTS" }
-    ]);
 
     const origin = window.location.origin;
     const expectedAction = `${origin}/realms/qts/login-actions/authenticate?session_code=s1&execution=e1&client_id=admin-portal`;
@@ -118,7 +115,7 @@ describe("Unified 1-Page 3-Row SSO Login (Đơn vị · Email · Mật khẩu)",
     await user.type(emailInput, "hoabd@qtsgroup.vn");
     await user.type(passwordInput, "SecretPass!2026");
 
-    expect(screen.getByTestId("login-platform-btn")).toHaveTextContent("Đăng nhập vào QTS");
+    expect(screen.getByTestId("login-platform-btn")).toHaveTextContent(/^Đăng nhập$/);
     await user.click(screen.getByTestId("login-platform-btn"));
 
     await waitFor(() => {
@@ -150,9 +147,13 @@ describe("Unified 1-Page 3-Row SSO Login (Đơn vị · Email · Mật khẩu)",
   it("NEVER redirects to Keycloak login page when Superadmin enters wrong password — shows inline error on the single 3-row screen", async () => {
     window.localStorage.setItem(REMEMBERED_COMPANY_ID_KEY, "qts");
     vi.spyOn(apiClient, "getMe").mockRejectedValue(new ApiError(401, "UNAUTHORIZED", "Unauthorized"));
-    vi.spyOn(apiClient, "listPublicTenants").mockResolvedValue([
-      { id: "t-qts", unitCode: "qts", displayName: "QTS" }
-    ]);
+    vi.spyOn(apiClient, "discoverByEmail").mockResolvedValue({
+      matched: true,
+      tenantSlug: "platform",
+      displayName: null,
+      logoUrl: null,
+      primaryColor: null
+    });
 
     const origin = window.location.origin;
     const action1 = `${origin}/realms/platform/login-actions/authenticate?session_code=s1&execution=e1&client_id=admin-portal`;
@@ -198,7 +199,13 @@ describe("Unified 1-Page 3-Row SSO Login (Đơn vị · Email · Mật khẩu)",
 
   it("advances cleanly to 2FA/OTP challenge only after password succeeds", async () => {
     vi.spyOn(apiClient, "getMe").mockRejectedValue(new ApiError(401, "UNAUTHORIZED", "Unauthorized"));
-    vi.spyOn(apiClient, "listPublicTenants").mockResolvedValue([]);
+    vi.spyOn(apiClient, "discoverByEmail").mockResolvedValue({
+      matched: true,
+      tenantSlug: "platform",
+      displayName: null,
+      logoUrl: null,
+      primaryColor: null
+    });
 
     const origin = window.location.origin;
     const action1 = `${origin}/realms/platform/login-actions/authenticate?session_code=s1&execution=pwd&client_id=admin-portal`;
@@ -235,7 +242,13 @@ describe("Unified 1-Page 3-Row SSO Login (Đơn vị · Email · Mật khẩu)",
 
   it("prompts inline when username is entered without password instead of redirecting", async () => {
     vi.spyOn(apiClient, "getMe").mockRejectedValue(new ApiError(401, "UNAUTHORIZED", "Unauthorized"));
-    vi.spyOn(apiClient, "listPublicTenants").mockResolvedValue([]);
+    vi.spyOn(apiClient, "discoverByEmail").mockResolvedValue({
+      matched: true,
+      tenantSlug: "platform",
+      displayName: null,
+      logoUrl: null,
+      primaryColor: null
+    });
 
     const user = userEvent.setup();
     render(<App />);
@@ -252,7 +265,6 @@ describe("Unified 1-Page 3-Row SSO Login (Đơn vị · Email · Mật khẩu)",
 
   it("shows clear inline error when unit does not exist (auth_error redirect)", async () => {
     vi.spyOn(apiClient, "getMe").mockRejectedValue(new ApiError(401, "UNAUTHORIZED", "Unauthorized"));
-    vi.spyOn(apiClient, "listPublicTenants").mockResolvedValue([]);
 
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
@@ -281,7 +293,6 @@ describe("Unified 1-Page 3-Row SSO Login (Đơn vị · Email · Mật khẩu)",
 
   it("auto-discovers tenant from Row 2 corporate email when Row 1 Unit is left blank", async () => {
     vi.spyOn(apiClient, "getMe").mockRejectedValue(new ApiError(401, "UNAUTHORIZED", "Unauthorized"));
-    vi.spyOn(apiClient, "listPublicTenants").mockResolvedValue([]);
     const discoverSpy = vi.spyOn(apiClient, "discoverByEmail").mockResolvedValue({
       matched: true,
       tenantSlug: "qts",
@@ -327,9 +338,13 @@ describe("Unified 1-Page 3-Row SSO Login (Đơn vị · Email · Mật khẩu)",
   it("routes Superadmin directly on the exact same 3-row form even when another unit is cached in Row 1", async () => {
     window.localStorage.setItem(REMEMBERED_COMPANY_ID_KEY, "qts");
     vi.spyOn(apiClient, "getMe").mockRejectedValue(new ApiError(401, "UNAUTHORIZED", "Unauthorized"));
-    vi.spyOn(apiClient, "listPublicTenants").mockResolvedValue([
-      { id: "t-qts", unitCode: "qts", displayName: "QTS" }
-    ]);
+    vi.spyOn(apiClient, "discoverByEmail").mockResolvedValue({
+      matched: true,
+      tenantSlug: "platform",
+      displayName: null,
+      logoUrl: null,
+      primaryColor: null
+    });
 
     const origin = window.location.origin;
     const expectedAction = `${origin}/realms/platform/login-actions/authenticate?session_code=sup1&execution=e1`;
@@ -375,7 +390,6 @@ describe("Unified 1-Page 3-Row SSO Login (Đơn vị · Email · Mật khẩu)",
 
   it("jumps directly to WebAuthn challenge via tryAnotherWay=on for Passkey without exposing login.ftl", async () => {
     vi.spyOn(apiClient, "getMe").mockRejectedValue(new ApiError(401, "UNAUTHORIZED", "Unauthorized"));
-    vi.spyOn(apiClient, "listPublicTenants").mockResolvedValue([]);
 
     const origin = window.location.origin;
     const action1 = `${origin}/realms/platform/login-actions/authenticate?session_code=p1&execution=pwd`;
