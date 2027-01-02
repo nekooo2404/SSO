@@ -22,24 +22,21 @@ function isSafeRedirectUrl(raw: unknown): raw is string {
  * once the browser auth session or cookies expire).
  */
 export function resolveFreshSignInHref(kcContext: any): string {
-  const realmName = typeof kcContext?.realm?.name === "string" ? kcContext.realm.name.trim() : "";
-  const isPortalRealm = realmName.length > 0 && realmName.toLowerCase() !== "master";
   const clientId =
     typeof kcContext?.client?.clientId === "string" ? kcContext.client.clientId.trim() : "";
   const clientBaseUrl = isSafeRedirectUrl(kcContext?.client?.baseUrl)
     ? kcContext.client.baseUrl.trim()
     : "";
 
-  if (clientId === "admin-portal") {
-    return isPortalRealm ? `/oauth2/authorization/${encodeURIComponent(realmName)}` : "/";
-  }
-  if (clientId === "tenant-broker") {
+  // Always return admin-portal and broker flows straight to the single unified 3-row login page at "/"
+  // (never bounce users onto Keycloak's secondary login.ftl screen).
+  if (clientId === "admin-portal" || clientId === "tenant-broker") {
     return "/";
   }
   if (clientBaseUrl) {
     return clientBaseUrl;
   }
-  return isPortalRealm ? `/oauth2/authorization/${encodeURIComponent(realmName)}` : "/";
+  return "/";
 }
 
 export function ErrorPage({ kcContext }: { kcContext: any }) {

@@ -61,9 +61,13 @@ export function LoginResetPassword({ kcContext }: { kcContext: any }) {
           {t.resetSubmitButton}
         </button>
 
-        {kcContext.url?.loginUrl && (
+        {(kcContext.client?.clientId === "admin-portal" || kcContext.url?.loginUrl) && (
           <div className="pt-2 text-center">
-            <a href={kcContext.url.loginUrl} className="text-sm font-medium sso-link">
+            <a
+              id="backToLoginLink"
+              href={kcContext.client?.clientId === "admin-portal" ? "/" : kcContext.url.loginUrl}
+              className="text-sm font-medium sso-link"
+            >
               {t.backToLogin}
             </a>
           </div>

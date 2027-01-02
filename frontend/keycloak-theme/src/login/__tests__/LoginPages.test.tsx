@@ -287,10 +287,9 @@ describe("Enterprise SSO Keycloakify Login Pages (Proposal v2.3 H02, H11, H12)",
     expect(screen.queryByText(/Unexpected error when handling/i)).not.toBeInTheDocument();
     const backLink = container.querySelector("a#backToApplication");
     expect(backLink).not.toBeNull();
-    expect(backLink?.getAttribute("href")).toBe("/oauth2/authorization/cty-b");
+    expect(backLink?.getAttribute("href")).toBe("/");
     expect(backLink?.getAttribute("href")).not.toContain("login-actions/authenticate");
-    const homeLink = container.querySelector("a#backToPortalHome");
-    expect(homeLink?.getAttribute("href")).toBe("/");
+    expect(container.querySelector("a#backToPortalHome")).toBeNull();
     unmount();
 
     // Account disabled must NOT be mislabeled as session expired, and button renders even when skipLink=true
@@ -301,9 +300,7 @@ describe("Enterprise SSO Keycloakify Login Pages (Proposal v2.3 H02, H11, H12)",
     };
     const { container: disContainer, unmount: unmountDis } = render(<KcPage kcContext={disabledCtx} />);
     expect(screen.getByRole("alert")).toHaveTextContent(/đang bị tạm khóa hoặc vô hiệu hóa/i);
-    expect(disContainer.querySelector("a#backToApplication")?.getAttribute("href")).toBe(
-      "/oauth2/authorization/cty-b"
-    );
+    expect(disContainer.querySelector("a#backToApplication")?.getAttribute("href")).toBe("/");
     unmountDis();
 
     // External business app (e.g. QSystem) restarts via its client baseUrl; tenant-broker escapes to "/"
@@ -329,7 +326,7 @@ describe("Enterprise SSO Keycloakify Login Pages (Proposal v2.3 H02, H11, H12)",
     expect(brokerContainer.querySelector("a#backToPortalHome")).toBeNull();
   });
 
-  it("LoginPageExpired renders branded expired page and restarts fresh OIDC login instead of stale loginRestartFlowUrl", () => {
+  it("LoginPageExpired renders branded expired page and routes admin-portal back to unified '/' login", () => {
     const expiredCtx: any = {
       pageId: "login-page-expired.ftl",
       themeType: "login",
@@ -345,20 +342,19 @@ describe("Enterprise SSO Keycloakify Login Pages (Proposal v2.3 H02, H11, H12)",
     const { container } = render(<KcPage kcContext={expiredCtx} />);
     expect(screen.getByText(/Phiên đăng nhập đã hết hạn/i)).toBeInTheDocument();
     const restartLink = container.querySelector("a#loginRestartLink");
-    expect(restartLink?.getAttribute("href")).toBe("/oauth2/authorization/cty-b");
+    expect(restartLink?.getAttribute("href")).toBe("/");
     expect(restartLink?.getAttribute("href")).not.toContain("login-actions");
-    expect(container.querySelector("a#backToPortalHome")?.getAttribute("href")).toBe("/");
   });
 
-  it("Login routes platform-sso directly to /oauth2/authorization/platform on admin-portal, while preserving broker URL for external apps", () => {
+  it("Single login screen: admin-portal NEVER renders a second login form on Keycloak login.ftl (bounces to '/'), while external apps render unified login", () => {
     const baseLoginCtx: any = {
       pageId: "login.ftl",
       themeType: "login",
-      realm: baseRealm,
+      realm: { ...baseRealm, name: "platform", displayName: "QTS Central System" },
       locale: baseLocale,
-      url: { loginAction: "https://sso.qtsgroup.vn/realms/cty-b/login-actions/authenticate?session_code=ok" },
+      url: { loginAction: "https://sso.qtsgroup.vn/realms/platform/login-actions/authenticate?session_code=ok" },
       login: { username: "" },
-      auth: {},
+      auth: { showTryAnotherWayLink: true },
       usernameHidden: false,
       social: {
         providers: [
@@ -371,66 +367,49 @@ describe("Enterprise SSO Keycloakify Login Pages (Proposal v2.3 H02, H11, H12)",
       }
     };
 
+    // 1. admin-portal (platform OR tenant) MUST NEVER show a second login form or "Platform Admin Sign-In"
     const { container: portalContainer, unmount } = render(
       <KcPage kcContext={{ ...baseLoginCtx, client: { clientId: "admin-portal" } }} />
     );
-    expect(portalContainer.querySelector("a#social-platform-sso")?.getAttribute("href")).toBe(
-      "/oauth2/authorization/platform"
-    );
-    expect(portalContainer.querySelector("a#switchCompanyHome")?.getAttribute("href")).toBe("/");
+    expect(portalContainer.querySelector("form#kc-form-login")).toBeNull();
+    expect(screen.getByTestId("portal-single-login-redirect")).toBeInTheDocument();
+    expect(portalContainer.querySelector("a#redirectToUnifiedLogin")?.getAttribute("href")).toBe("/");
+    expect(screen.queryByText(/Đăng nhập quản trị trung tâm|Platform Admin Sign-In/i)).not.toBeInTheDocument();
     unmount();
 
-    const { container: appContainer } = render(
-      <KcPage kcContext={{ ...baseLoginCtx, client: { clientId: "qsystem-pilot" } }} />
+    // 2. External app (e.g. QSystem) renders unified login form with ten@congty.vn placeholder & broker link
+    const { container: appContainer, unmount: unmountApp } = render(
+      <KcPage
+        kcContext={{
+          ...baseLoginCtx,
+          realm: { ...baseRealm, name: "qts", displayName: "QTS" },
+          client: { clientId: "qsystem-pilot" }
+        }}
+      />
     );
+    expect(appContainer.querySelector("form#kc-form-login")).not.toBeNull();
+    expect(screen.getByRole("heading", { name: /^Đăng nhập$/i })).toBeInTheDocument();
+    expect((screen.getByLabelText(/Email hoặc tài khoản/i) as HTMLInputElement).placeholder).toBe("ten@congty.vn");
     expect(appContainer.querySelector("a#social-platform-sso")?.getAttribute("href")).toBe(
       "https://sso.qtsgroup.vn/realms/cty-b/broker/platform-sso/login"
     );
-    expect(appContainer.querySelector("a#switchCompanyHome")).toBeNull();
-  });
+    unmountApp();
 
-  it("Wave 3 UX (A03-A06): Enterprise realm shows unit-specific title + concise Passkey button; Platform realm shows central admin title + superadmin placeholder; Error uses honest non-expired heading", () => {
-    const qtsCtx: any = {
-      pageId: "login.ftl",
+    // 3. Reset password "Back to login" on admin-portal links directly to "/" (never login.ftl)
+    const resetCtx: any = {
+      pageId: "login-reset-password.ftl",
       themeType: "login",
-      realm: { ...baseRealm, name: "qts", displayName: "QTS" },
+      realm: { ...baseRealm, name: "platform" },
       client: { clientId: "admin-portal" },
       locale: baseLocale,
-      url: { loginAction: "https://sso.qtsgroup.vn/realms/qts/login-actions/authenticate" },
-      login: { username: "" },
-      auth: { showTryAnotherWayLink: true },
-      usernameHidden: false
+      url: {
+        loginAction: "https://sso.qtsgroup.vn/realms/platform/login-actions/reset-credentials",
+        loginUrl: "https://sso.qtsgroup.vn/realms/platform/login-actions/authenticate"
+      },
+      auth: { attemptedUsername: "" },
+      messagesPerField: { existsError: () => false, get: () => "" }
     };
-
-    const { unmount } = render(<KcPage kcContext={qtsCtx} />);
-    expect(screen.getByRole("heading", { name: /Đăng nhập vào QTS/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^Dùng passkey$/i })).toBeInTheDocument();
-    expect(screen.getAllByRole("link", { name: /Đổi đơn vị/i }).length).toBeGreaterThanOrEqual(1);
-    unmount();
-
-    const platformCtx: any = {
-      ...qtsCtx,
-      realm: { ...baseRealm, name: "platform", displayName: "Platform" }
-    };
-    const { unmount: unmountPlat } = render(<KcPage kcContext={platformCtx} />);
-    expect(screen.getByRole("heading", { name: /Đăng nhập quản trị trung tâm/i })).toBeInTheDocument();
-    expect((screen.getByLabelText(/Tên đăng nhập/i) as HTMLInputElement).placeholder).toBe("superadmin");
-    expect(screen.getByRole("link", { name: /Về đăng nhập đơn vị/i })).toBeInTheDocument();
-    unmountPlat();
-
-    const genericErrCtx: any = {
-      pageId: "error.ftl",
-      themeType: "login",
-      realm: { ...baseRealm, name: "qts", displayName: "QTS" },
-      client: { clientId: "admin-portal", baseUrl: "https://sso.qtsgroup.vn/" },
-      locale: baseLocale,
-      url: { loginUrl: "https://sso.qtsgroup.vn/realms/qts/login-actions/authenticate" },
-      message: { type: "error", summary: "Unexpected error when handling authentication request." },
-      skipLink: false
-    };
-    render(<KcPage kcContext={genericErrCtx} />);
-    expect(screen.getByRole("heading", { name: /Chưa thể đăng nhập/i })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /^Đăng nhập lại$/i })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /^Đổi đơn vị$/i })).toBeInTheDocument();
+    const { container: resetContainer } = render(<KcPage kcContext={resetCtx} />);
+    expect(resetContainer.querySelector("a#backToLoginLink")?.getAttribute("href")).toBe("/");
   });
 });

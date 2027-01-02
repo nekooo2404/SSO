@@ -65,23 +65,48 @@ export function Login({ kcContext }: { kcContext: any }) {
   }, []);
 
   const realmName = typeof kcContext.realm?.name === "string" ? kcContext.realm.name.trim() : "";
-  const isPlatformRealm = realmName.toLowerCase() === "platform";
+  const isAdminPortalClient = kcContext.client?.clientId === "admin-portal";
   const unitDisplayName =
     (typeof kcContext.realm?.displayName === "string" && kcContext.realm.displayName.trim()) ||
     realmName;
-
-  const pageTitle = isPlatformRealm
-    ? t.signInPlatformTitle
-    : unitDisplayName
-      ? `${t.signInIntoUnitTitle} ${unitDisplayName}`
-      : t.signInTitle;
-  const pageSubtitle = isPlatformRealm ? t.signInPlatformSubtitle : t.signInSubtitle;
 
   const messageCategory = classifySafeErrorReason(kcContext.message?.summary);
   const isSessionRefreshed =
     Boolean(kcContext.message?.summary) &&
     messageCategory === "session_expired" &&
     !kcContext.messagesPerField?.existsError?.("username", "password");
+
+  const portalRedirectHref = isSessionRefreshed ? "/?auth_error=expired" : "/";
+
+  // Single-login-screen enforcement: admin-portal NEVER displays a second login screen on Keycloak.
+  // Same-origin fetch() flows in admin-portal only parse the raw HTML (never run JS), whereas any
+  // real browser landing directly on Keycloak's login.ftl for admin-portal is bounced straight to "/".
+  useEffect(() => {
+    if (!isAdminPortalClient) return;
+    if (typeof window !== "undefined" && typeof window.location?.replace === "function") {
+      try {
+        window.location.replace(portalRedirectHref);
+      } catch {
+        // Fallback link remains rendered below
+      }
+    }
+  }, [isAdminPortalClient, portalRedirectHref]);
+
+  if (isAdminPortalClient) {
+    return (
+      <Template kcContext={kcContext} title={t.signInTitle} hideGlobalAlert>
+        <div data-testid="portal-single-login-redirect" className="space-y-4 py-2 text-center">
+          <p className="m-0 text-sm text-[var(--text-secondary)]">{t.redirectingToLogin}</p>
+          <a id="redirectToUnifiedLogin" href={portalRedirectHref} className="sso-btn-primary">
+            {t.signInButton}
+          </a>
+        </div>
+      </Template>
+    );
+  }
+
+  const pageTitle = t.signInTitle;
+  const pageSubtitle = t.signInSubtitle;
 
   // Proposal v2.3 H11 Step 03: never leak whether an account exists on auth error,
   // but NEVER falsely tell users their password is wrong when Keycloak only refreshed a timed-out login form.
@@ -101,7 +126,7 @@ export function Login({ kcContext }: { kcContext: any }) {
         <div role="status" className="mb-5 sso-alert-warning flex flex-wrap items-center justify-between gap-2">
           <span>{t.sessionRefreshedNotice}</span>
           <a href="/" className="font-semibold underline">
-            {t.backToUnitLoginLink}
+            {t.startNewSignIn}
           </a>
         </div>
       )}
@@ -127,36 +152,27 @@ export function Login({ kcContext }: { kcContext: any }) {
       >
         {/* Hàng 1: Đơn vị */}
         <div>
-          <div className="flex items-center justify-between gap-2 mb-1.5">
-            <label
-              htmlFor="kc-unit-display"
-              className="block text-sm font-medium text-[var(--text-primary)]"
-            >
-              {t.realmLabel}
-            </label>
-            {kcContext.client?.clientId === "admin-portal" && (
-              <a href="/" className="text-xs font-medium sso-link">
-                {t.switchUnitShort}
-              </a>
-            )}
-          </div>
+          <label
+            htmlFor="kc-unit-display"
+            className="block text-sm font-medium text-[var(--text-primary)] mb-1.5"
+          >
+            {t.realmLabel}
+          </label>
           <input
             id="kc-unit-display"
             type="text"
             readOnly
             value={
-              isPlatformRealm
-                ? `${t.platformWorkspaceLabel} (${realmName || "platform"})`
-                : unitDisplayName && realmName && unitDisplayName.toLowerCase() !== realmName.toLowerCase()
-                  ? `${unitDisplayName} (${realmName})`
-                  : unitDisplayName || realmName
+              unitDisplayName && realmName && unitDisplayName.toLowerCase() !== realmName.toLowerCase()
+                ? `${unitDisplayName} (${realmName})`
+                : unitDisplayName || realmName
             }
             aria-readonly="true"
             className="sso-input h-11 text-[0.9375rem] font-medium bg-[var(--surface-inset)] text-[var(--text-secondary)] cursor-default"
           />
         </div>
 
-        {/* Hàng 2: Email hoặc tên đăng nhập */}
+        {/* Hàng 2: Email hoặc tài khoản */}
         {!kcContext.usernameHidden && (
           <div>
             <label
@@ -177,7 +193,7 @@ export function Login({ kcContext }: { kcContext: any }) {
               spellCheck={false}
               enterKeyHint="next"
               required
-              placeholder={isPlatformRealm ? t.platformUsernamePlaceholder : t.usernamePlaceholder}
+              placeholder={t.usernamePlaceholder}
               className="sso-input h-11 text-[0.9375rem]"
             />
           </div>
@@ -288,14 +304,7 @@ export function Login({ kcContext }: { kcContext: any }) {
               (p: { alias: string; displayName: string; loginUrl: string }) => {
                 const label =
                   p.alias === "platform-sso" ? t.platformAdminSsoLabel : p.displayName;
-                // When logging into admin-portal on a tenant realm, jump directly to the platform
-                // realm OIDC login so Global Admins land in the central admin portal cleanly.
-                // For external tenant apps (e.g. QSystem), preserve Keycloak's broker loginUrl so
-                // Global Admins can SSO seamlessly into every tenant application.
-                const href =
-                  p.alias === "platform-sso" && kcContext.client?.clientId === "admin-portal"
-                    ? "/oauth2/authorization/platform"
-                    : p.loginUrl;
+                const href = p.loginUrl;
                 return (
                   <a
                     key={p.alias}
@@ -323,14 +332,6 @@ export function Login({ kcContext }: { kcContext: any }) {
               }
             )}
           </div>
-        </div>
-      )}
-
-      {kcContext.client?.clientId === "admin-portal" && (
-        <div className="mt-5 pt-4 border-t border-[var(--border-subtle)] text-center">
-          <a id="switchCompanyHome" href="/" className="text-xs font-medium sso-link">
-            {isPlatformRealm ? t.backToUnitLoginLink : t.backToHomeLink}
-          </a>
         </div>
       )}
     </Template>
