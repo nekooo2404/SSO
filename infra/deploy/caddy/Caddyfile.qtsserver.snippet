@@ -2,7 +2,9 @@
 # Receives TCP:80/443 via iptables PREROUTING DNAT from gateway 103.75.185.136 (10.0.0.1)
 sso.qtsgroup.vn {
 	@blocked path /actuator /actuator/* /metrics /metrics/* /admin /admin/*
-	respond @blocked 403
+	handle @blocked {
+		respond 403
+	}
 
 	@keycloak path /realms/* /resources/* /js/*
 	handle @keycloak {

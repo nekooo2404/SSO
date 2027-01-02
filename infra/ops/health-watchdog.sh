@@ -29,28 +29,35 @@ send_email_alert() {
   local subject="$1"
   local body="$2"
   if [ -n "${ALERT_EMAIL_TO:-}" ] && [ -n "${SSO_REALM_SMTP_HOST:-}" ] && [ -n "${SSO_REALM_SMTP_USER:-}" ] && [ -n "${SSO_REALM_SMTP_PASSWORD:-}" ]; then
-    local from="${SSO_REALM_SMTP_FROM:-$SSO_REALM_SMTP_USER}"
-    local port="${SSO_REALM_SMTP_PORT:-465}"
-    local scheme="smtps"
-    if [ "$port" = "587" ]; then
-      scheme="smtp"
-    fi
-    local rcpt_args=()
-    IFS=',' read -ra _rcpts <<< "$ALERT_EMAIL_TO"
-    for r in "${_rcpts[@]}"; do
-      r="$(echo "$r" | xargs)"
-      [ -n "$r" ] && rcpt_args+=(--mail-rcpt "$r")
-    done
-    if [ "${#rcpt_args[@]}" -gt 0 ]; then
-      printf 'From: QTS Ops Watchdog <%s>\r\nTo: %s\r\nSubject: %s\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n%s\r\n' \
-        "$from" "$ALERT_EMAIL_TO" "$subject" "$body" \
-        | curl -fsS --max-time 15 --ssl-reqd \
-            --url "${scheme}://${SSO_REALM_SMTP_HOST}:${port}" \
-            --user "${SSO_REALM_SMTP_USER}:${SSO_REALM_SMTP_PASSWORD}" \
-            --mail-from "$from" \
-            "${rcpt_args[@]}" \
-            --upload-file - >/dev/null 2>&1 || true
-    fi
+    ALERT_SUBJECT="$subject" ALERT_BODY="$body" python3 - <<'PY' >/dev/null 2>&1 || true
+import os, smtplib
+from email.message import EmailMessage
+
+host = os.environ["SSO_REALM_SMTP_HOST"]
+port = int(os.environ.get("SSO_REALM_SMTP_PORT", "465"))
+user = os.environ["SSO_REALM_SMTP_USER"]
+pw = os.environ["SSO_REALM_SMTP_PASSWORD"]
+sender = os.environ.get("SSO_REALM_SMTP_FROM", user)
+rcpts = [r.strip() for r in os.environ["ALERT_EMAIL_TO"].split(",") if r.strip()]
+if not rcpts:
+    raise SystemExit(0)
+
+msg = EmailMessage()
+msg["From"] = f"QTS Ops Watchdog <{sender}>"
+msg["To"] = ", ".join(rcpts)
+msg["Subject"] = os.environ["ALERT_SUBJECT"]
+msg.set_content(os.environ["ALERT_BODY"] + "\n")
+
+if port == 465:
+    with smtplib.SMTP_SSL(host, port, timeout=15) as s:
+        s.login(user, pw)
+        s.send_message(msg)
+else:
+    with smtplib.SMTP(host, port, timeout=15) as s:
+        s.starttls()
+        s.login(user, pw)
+        s.send_message(msg)
+PY
   fi
 }
 
