@@ -44,7 +44,7 @@ fi
 # 3. Check unhealthy/restarting/exited critical containers (excluding clean Exited (0) one-shot init/migrate jobs)
 UNHEALTHY="$(docker ps -a --format '{{.Names}}:{{.Status}}' \
   | grep -E '^(sso-|infra-(web|api|postgres)|qsystem-[a-z0-9-]+-)' \
-  | grep -vE '-(s3-init|migrate)(-[0-9]+)?:Exited \(0\)' \
+  | grep -vE -- '-(s3-init|migrate)(-[0-9]+)?:Exited \(0\)' \
   | grep -iE 'unhealthy|restarting|exited' || true)"
 if [ -n "$UNHEALTHY" ]; then
   ISSUES+=("Unhealthy containers: ${UNHEALTHY}")
