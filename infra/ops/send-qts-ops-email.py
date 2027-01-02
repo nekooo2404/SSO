@@ -14,6 +14,7 @@ import smtplib
 import sys
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
+from pathlib import Path
 
 VN_TZ = timezone(timedelta(hours=7))
 
@@ -189,7 +190,25 @@ def build_html(
 """
 
 
+def _load_default_env() -> None:
+    env_path = Path(os.environ.get("SSO_ENV_FILE", str(Path(__file__).resolve().parents[1] / "docker" / ".env")))
+    if not env_path.is_file():
+        return
+    for raw in env_path.read_text(encoding="utf-8", errors="ignore").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        k = k.strip()
+        v = v.strip()
+        if len(v) >= 2 and v[0] == v[-1] and v[0] in ("'", '"'):
+            v = v[1:-1]
+        if k:
+            os.environ.setdefault(k, v)
+
+
 def main() -> int:
+    _load_default_env()
     parser = argparse.ArgumentParser(description="Send branded Vietnamese QTS Ops HTML email")
     parser.add_argument("--severity", default="info", choices=list(SEVERITY_STYLES.keys()))
     parser.add_argument("--subject", required=True)
