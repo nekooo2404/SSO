@@ -278,6 +278,8 @@ public class LogicalRealmProvisioner implements TenantProvisioner {
         values.put("SMTP_SSL", escapeJsonValue(String.valueOf(realmProfile.isSmtpSsl())));
         values.put("SMTP_STARTTLS", escapeJsonValue(String.valueOf(realmProfile.isSmtpStarttls())));
         values.put("SMTP_AUTH", escapeJsonValue(String.valueOf(realmProfile.isSmtpAuth())));
+        values.put("SMTP_USER", escapeJsonValue(realmProfile.getSmtpUser() != null ? realmProfile.getSmtpUser() : ""));
+        values.put("SMTP_PASSWORD", escapeJsonValue(realmProfile.getSmtpPassword() != null ? realmProfile.getSmtpPassword() : ""));
 
         Matcher matcher = PLACEHOLDER_PATTERN.matcher(realmTemplate);
         StringBuilder renderedBuilder = new StringBuilder(realmTemplate.length() + 128);

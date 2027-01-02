@@ -57,7 +57,9 @@
     "fromDisplayName": "{{TENANT_DISPLAY_NAME}} SSO",
     "ssl": "{{SMTP_SSL}}",
     "starttls": "{{SMTP_STARTTLS}}",
-    "auth": "{{SMTP_AUTH}}"
+    "auth": "{{SMTP_AUTH}}",
+    "user": "{{SMTP_USER}}",
+    "password": "{{SMTP_PASSWORD}}"
   },
   "attributes": {
     "acr.loa.map": "{\"urn:qts:loa:1\":\"1\",\"urn:qts:loa:2\":\"2\"}"
