@@ -33,6 +33,7 @@ infra/docker/vault/.vault-init.json
 infra/docker/vault/unseal/
 .vault-unseal/
 infra/docker/keycloak/providers/*.jar
+infra/observability/alertmanager.local.yml
 
 # Python
 __pycache__/

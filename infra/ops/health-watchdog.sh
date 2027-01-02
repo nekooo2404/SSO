@@ -25,6 +25,42 @@ send_telegram() {
   fi
 }
 
+send_email_alert() {
+  local subject="$1"
+  local body="$2"
+  if [ -n "${ALERT_EMAIL_TO:-}" ] && [ -n "${SSO_REALM_SMTP_HOST:-}" ] && [ -n "${SSO_REALM_SMTP_USER:-}" ] && [ -n "${SSO_REALM_SMTP_PASSWORD:-}" ]; then
+    local from="${SSO_REALM_SMTP_FROM:-$SSO_REALM_SMTP_USER}"
+    local port="${SSO_REALM_SMTP_PORT:-465}"
+    local scheme="smtps"
+    if [ "$port" = "587" ]; then
+      scheme="smtp"
+    fi
+    local rcpt_args=()
+    IFS=',' read -ra _rcpts <<< "$ALERT_EMAIL_TO"
+    for r in "${_rcpts[@]}"; do
+      r="$(echo "$r" | xargs)"
+      [ -n "$r" ] && rcpt_args+=(--mail-rcpt "$r")
+    done
+    if [ "${#rcpt_args[@]}" -gt 0 ]; then
+      printf 'From: QTS Ops Watchdog <%s>\r\nTo: %s\r\nSubject: %s\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n%s\r\n' \
+        "$from" "$ALERT_EMAIL_TO" "$subject" "$body" \
+        | curl -fsS --max-time 15 --ssl-reqd \
+            --url "${scheme}://${SSO_REALM_SMTP_HOST}:${port}" \
+            --user "${SSO_REALM_SMTP_USER}:${SSO_REALM_SMTP_PASSWORD}" \
+            --mail-from "$from" \
+            "${rcpt_args[@]}" \
+            --upload-file - >/dev/null 2>&1 || true
+    fi
+  fi
+}
+
+notify_ops() {
+  local subject="$1"
+  local text="$2"
+  send_telegram "$text"
+  send_email_alert "$subject" "$text"
+}
+
 ISSUES=()
 
 # 1. Check live SSO Trust Status endpoint
@@ -62,7 +98,7 @@ if [ "${#ISSUES[@]}" -gt 0 ]; then
   echo "[watchdog][${NOW_UTC}] ALERT: ${SUMMARY}"
   if [ "$PREV_STATE" != "ALERT" ]; then
     echo "ALERT" > "$STATE_FILE"
-    send_telegram "[QTS SLA ALERT] ${NOW_UTC} — ${SUMMARY}"
+    notify_ops "[QTS SLA ALERT] $(hostname)" "[QTS SLA ALERT] ${NOW_UTC} — ${SUMMARY}"
   fi
   exit 0
 fi
@@ -70,7 +106,7 @@ fi
 echo "[watchdog][${NOW_UTC}] OK (SSO=OPERATIONAL, QSystem=${QS_CODE})"
 if [ "$PREV_STATE" = "ALERT" ]; then
   echo "OK" > "$STATE_FILE"
-  send_telegram "[QTS SLA RECOVERED] ${NOW_UTC} — All QTS SSO & QSystem services back to OPERATIONAL."
+  notify_ops "[QTS SLA RECOVERED] $(hostname)" "[QTS SLA RECOVERED] ${NOW_UTC} — All QTS SSO & QSystem services back to OPERATIONAL."
 else
   echo "OK" > "$STATE_FILE"
 fi

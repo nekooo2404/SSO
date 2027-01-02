@@ -33,11 +33,48 @@ send_telegram() {
   fi
 }
 
+send_email_alert() {
+  local subject="$1"
+  local body="$2"
+  if [ -n "${ALERT_EMAIL_TO:-}" ] && [ -n "${SSO_REALM_SMTP_HOST:-}" ] && [ -n "${SSO_REALM_SMTP_USER:-}" ] && [ -n "${SSO_REALM_SMTP_PASSWORD:-}" ]; then
+    local from="${SSO_REALM_SMTP_FROM:-$SSO_REALM_SMTP_USER}"
+    local port="${SSO_REALM_SMTP_PORT:-465}"
+    local scheme="smtps"
+    local ssl_flag="--ssl-reqd"
+    if [ "$port" = "587" ]; then
+      scheme="smtp"
+    fi
+    local rcpt_args=()
+    IFS=',' read -ra _rcpts <<< "$ALERT_EMAIL_TO"
+    for r in "${_rcpts[@]}"; do
+      r="$(echo "$r" | xargs)"
+      [ -n "$r" ] && rcpt_args+=(--mail-rcpt "$r")
+    done
+    if [ "${#rcpt_args[@]}" -gt 0 ]; then
+      printf 'From: QTS Ops Alert <%s>\r\nTo: %s\r\nSubject: %s\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n%s\r\n' \
+        "$from" "$ALERT_EMAIL_TO" "$subject" "$body" \
+        | curl -fsS --max-time 15 "$ssl_flag" \
+            --url "${scheme}://${SSO_REALM_SMTP_HOST}:${port}" \
+            --user "${SSO_REALM_SMTP_USER}:${SSO_REALM_SMTP_PASSWORD}" \
+            --mail-from "$from" \
+            "${rcpt_args[@]}" \
+            --upload-file - >/dev/null 2>&1 || true
+    fi
+  fi
+}
+
+notify_ops() {
+  local subject="$1"
+  local text="$2"
+  send_telegram "$text"
+  send_email_alert "$subject" "$text"
+}
+
 on_error() {
   local line="$1"
   local msg="[QTS BACKUP FAILED] Host=$(hostname) Line=${line} Time=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   echo "$msg" >&2
-  send_telegram "$msg"
+  notify_ops "[QTS BACKUP FAILED] $(hostname)" "$msg"
   exit 1
 }
 trap 'on_error $LINENO' ERR
@@ -86,6 +123,9 @@ if ! docker ps --format '{{.Names}}' | grep -qx 'sso-vault'; then
 fi
 echo "[backup] Capturing sso-vault Raft state..."
 if [ -n "${VAULT_BACKUP_TOKEN:-}" ]; then
+  # Auto-renew periodic backup token so it stays valid across 30-day cycles
+  docker exec -e "VAULT_TOKEN=${VAULT_BACKUP_TOKEN}" sso-vault \
+    vault token renew >/dev/null 2>&1 || true
   docker exec -e "VAULT_TOKEN=${VAULT_BACKUP_TOKEN}" sso-vault \
     vault operator raft snapshot save /tmp/vault.snap >/dev/null
   docker cp sso-vault:/tmp/vault.snap "$WORKDIR/vault-raft.snap"
@@ -123,6 +163,15 @@ if [ -n "$OFFSITE_TARGET" ] && [ -f "$OFFSITE_SSH_KEY" ]; then
   echo "[backup] Syncing encrypted archive off-site to ${OFFSITE_TARGET}..."
   scp -i "$OFFSITE_SSH_KEY" -P "$OFFSITE_SSH_PORT" -o BatchMode=yes -o StrictHostKeyChecking=accept-new \
     "$ARCHIVE_ENC" "$ARCHIVE_SHA" "${OFFSITE_TARGET}/"
+  # Rotate expired off-site archives so gateway disk stays healthy
+  OFFSITE_HOST="${OFFSITE_TARGET%%:*}"
+  OFFSITE_DIR="${OFFSITE_TARGET#*:}"
+  if [ -n "$OFFSITE_HOST" ] && [ -n "$OFFSITE_DIR" ] && [ "$OFFSITE_DIR" != "/" ]; then
+    ssh -i "$OFFSITE_SSH_KEY" -p "$OFFSITE_SSH_PORT" -o BatchMode=yes -o StrictHostKeyChecking=accept-new \
+      "$OFFSITE_HOST" \
+      "find '${OFFSITE_DIR}' -maxdepth 1 -type f \( -name 'qts-backup-*.tar.gz.enc' -o -name 'qts-backup-*.sha256' \) -mtime +${RETENTION_DAYS} -delete" \
+      >/dev/null 2>&1 || true
+  fi
   OFFSITE_STATUS="synced(${OFFSITE_TARGET})"
 elif [ -z "$OFFSITE_TARGET" ]; then
   echo "[backup][WARN] Off-site WireGuard sync skipped: BACKUP_OFFSITE_TARGET is not set." >&2
@@ -141,5 +190,5 @@ fi
 
 echo "[backup] Completed successfully (${SIZE_HUMAN}, ${OFFSITE_STATUS})"
 if [ "${ALERT_TELEGRAM_DAILY_BACKUP_OK:-false}" = "true" ]; then
-  send_telegram "[QTS BACKUP OK] ${STAMP} · Size=${SIZE_HUMAN} · Offsite=${OFFSITE_STATUS}"
+  notify_ops "[QTS BACKUP OK] ${STAMP}" "[QTS BACKUP OK] ${STAMP} · Size=${SIZE_HUMAN} · Offsite=${OFFSITE_STATUS}"
 fi

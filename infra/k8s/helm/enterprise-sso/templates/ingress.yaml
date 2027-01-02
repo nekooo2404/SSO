@@ -26,6 +26,9 @@ location ^~ /actuator/ { return 403; }
 location ^~ /actuator/prometheus { return 403; }
 location ^~ /actuator/metrics { return 403; }
 location ^~ /metrics { return 403; }` }}
+{{- if eq (.Values.ingress.exposeKeycloakAdmin | default true) false }}
+{{- $denyActuatorSnippet = printf "%s\nlocation = /admin { return 403; }\nlocation ^~ /admin/ { return 403; }" $denyActuatorSnippet }}
+{{- end }}
 
 # 1. Keycloak Login / Authorization Endpoint (separated login rate-limit zone)
 apiVersion: networking.k8s.io/v1
@@ -144,6 +147,7 @@ spec:
                 port:
                   number: {{ .Values.keycloak.ports.http }}
 ---
+{{- if ne (.Values.ingress.exposeKeycloakAdmin | default true) false }}
 # 4. Keycloak Admin Console & Admin REST Endpoint (strict admin rate-limit zone)
 apiVersion: networking.k8s.io/v1
 kind: Ingress
@@ -181,6 +185,7 @@ spec:
                 name: {{ $kcSvc }}
                 port:
                   number: {{ .Values.keycloak.ports.http }}
+{{- end }}
 ---
 # 5. Keycloak General OIDC / Well-Known Fallback (canonical host-level server-snippet owner for hosts.login)
 apiVersion: networking.k8s.io/v1

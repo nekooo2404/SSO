@@ -1,0 +1,51 @@
+# QTS Group Cloud Multi-Node HA values overlay (SLA 99.9%)
+# Apply on top of values-prod-ha.yaml:
+#   helm upgrade --install enterprise-sso ./infra/k8s/helm/enterprise-sso \
+#     -n sso-prod --create-namespace \
+#     -f ./infra/k8s/helm/enterprise-sso/values-prod-ha.yaml \
+#     -f ./infra/k8s/helm/enterprise-sso/values-qts-cloud-ha.yaml
+
+keycloak:
+  replicas: 3
+  env:
+    KC_HOSTNAME: "https://sso.qtsgroup.vn"
+
+managementApi:
+  replicas: 2
+  env:
+    SPRING_PROFILES_ACTIVE: "prod"
+    SSO_AUTO_APPROVE_ENABLED: "false"
+    SSO_GOVERNANCE_AUTO_APPROVE_ENABLED: "false"
+    SSO_KEYCLOAK_PUBLIC_BASE_URL: "https://sso.qtsgroup.vn"
+    KEYCLOAK_PUBLIC_URL: "https://sso.qtsgroup.vn"
+    SSO_PLATFORM_ISSUER: "https://sso.qtsgroup.vn/realms/platform"
+    SSO_SECURITY_PLATFORM_ISSUER: "https://sso.qtsgroup.vn/realms/platform"
+    SSO_SECURITY_TRUSTED_ISSUERS_0: "https://sso.qtsgroup.vn/realms/platform"
+    SSO_REALM_PORTAL_BASE_URL: "https://sso.qtsgroup.vn"
+    SSO_REALM_WEBAUTHN_RP_ID: "sso.qtsgroup.vn"
+    SSO_REALM_WEBAUTHN_RP_ENTITY_NAME: "QTS Enterprise SSO"
+    SSO_REALM_SMTP_HOST: "mail.qtsgroup.vn"
+    SSO_REALM_SMTP_PORT: "465"
+    SSO_REALM_SMTP_FROM: "no-reply@qtsgroup.vn"
+    SSO_REALM_SMTP_SSL: "true"
+    SSO_REALM_SMTP_STARTTLS: "false"
+    SSO_REALM_SMTP_AUTH: "true"
+    SSO_HRM_AUTHORITATIVE_ONLY: "true"
+
+ssoWorker:
+  replicas: 2
+
+adminPortal:
+  replicas: 2
+
+ingress:
+  enabled: true
+  exposeKeycloakAdmin: false
+  className: nginx
+  hosts:
+    login: sso.qtsgroup.vn
+    admin: sso.qtsgroup.vn
+  tls:
+    enabled: true
+    loginSecretName: sso-qtsgroup-vn-tls
+    adminSecretName: sso-qtsgroup-vn-tls

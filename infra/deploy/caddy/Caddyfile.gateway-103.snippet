@@ -1,10 +1,10 @@
 # Caddy site blocks for public WireGuard gateway 103.75.185.136 (10.0.0.1)
 # Mirrors infra-caddy-1 for UDP:443 (HTTP/3 QUIC) traffic that is not TCP-DNATed to 10.0.0.2
 sso.qtsgroup.vn {
-	@blocked path /actuator /actuator/* /metrics /metrics/*
+	@blocked path /actuator /actuator/* /metrics /metrics/* /admin /admin/*
 	respond @blocked 403
 
-	@keycloak path /realms/* /resources/* /js/* /admin /admin/*
+	@keycloak path /realms/* /resources/* /js/*
 	handle @keycloak {
 		reverse_proxy https://10.0.0.2:8443 {
 			transport http {

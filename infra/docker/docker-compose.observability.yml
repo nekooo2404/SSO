@@ -35,7 +35,7 @@ services:
     ports:
       - "127.0.0.1:9093:9093"
     volumes:
-      - ../observability/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - ${ALERTMANAGER_CONFIG_FILE:-../observability/alertmanager.yml}:/etc/alertmanager/alertmanager.yml:ro
       - alertmanager_data:/alertmanager
     networks:
       - sso-internal
