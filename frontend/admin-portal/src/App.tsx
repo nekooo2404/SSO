@@ -1017,7 +1017,7 @@ export function App() {
           <div className="auth-brand-content flex items-center justify-between gap-3">
             <div className="flex min-w-0 items-center gap-3">
               <div className="auth-brand-logo-badge">
-                <QtsBrandMark size={30} />
+                <QtsBrandMark size={36} />
               </div>
               <div className="min-w-0">
                 <div className="truncate text-sm font-semibold leading-tight tracking-tight text-[var(--text-primary)]">

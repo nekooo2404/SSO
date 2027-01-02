@@ -193,16 +193,16 @@ export function Template({
         <div className="auth-brand-content flex items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3">
             {/* QTS-First Co-branding Lockup: QTS logo is always prominently anchored */}
-            <div className="auth-brand-logo-badge h-8 w-8 lg:h-10 lg:w-10">
+            <div className="auth-brand-logo-badge h-9 w-9">
               {!logoFailed ? (
                 <img
                   src={qtsLogo}
                   alt="QTS"
-                  className="h-7 w-7 object-contain"
+                  className="h-9 w-9 object-contain"
                   onError={() => setLogoFailed(true)}
                 />
               ) : (
-                <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#1d4ed8] text-sm font-semibold text-white">
+                <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#1d4ed8] text-sm font-semibold text-white">
                   Q
                 </span>
               )}
