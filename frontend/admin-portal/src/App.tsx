@@ -37,7 +37,8 @@ import {
 import { ModalDialog } from "./components/ModalDialog";
 import { PwaInstallBanner } from "./components/PwaInstallBanner";
 import { QtsBrandMark } from "./components/QtsBrandMark";
-import loginHeroBg from "./assets/login-hero-bg.jpg";
+import loginHeroBgLight from "./assets/login-hero-bg-light.jpg";
+import loginHeroBgDark from "./assets/login-hero-bg.jpg";
 import { roleLabel } from "./components/statusStyles";
 import { QuickHelpDialog } from "./components/ui/QuickHelpDialog";
 import {
@@ -1000,23 +1001,29 @@ export function App() {
       <div className="auth-shell">
         <aside className="auth-brand-panel" aria-label={m.app.brandTitle}>
           <img
-            src={loginHeroBg}
+            src={loginHeroBgLight}
             alt=""
             aria-hidden="true"
-            className="auth-brand-artwork hidden lg:block"
+            className="auth-brand-artwork auth-brand-artwork-light hidden lg:block"
+          />
+          <img
+            src={loginHeroBgDark}
+            alt=""
+            aria-hidden="true"
+            className="auth-brand-artwork auth-brand-artwork-dark hidden lg:block"
           />
           <div className="auth-brand-scrim hidden lg:block" aria-hidden="true" />
 
           <div className="auth-brand-content flex items-center justify-between gap-3">
             <div className="flex min-w-0 items-center gap-3">
-              <div className="flex shrink-0 items-center justify-center lg:rounded-xl lg:bg-white/10 lg:p-1.5 lg:ring-1 lg:ring-white/15 lg:backdrop-blur-md">
+              <div className="auth-brand-logo-badge">
                 <QtsBrandMark size={30} />
               </div>
               <div className="min-w-0">
-                <div className="truncate text-sm font-semibold leading-tight tracking-tight text-[var(--text-primary)] lg:text-white">
+                <div className="truncate text-sm font-semibold leading-tight tracking-tight text-[var(--text-primary)]">
                   {m.app.brandTitle}
                 </div>
-                <div className="truncate text-xs text-[var(--text-secondary)] lg:text-slate-300/80">
+                <div className="truncate text-xs text-[var(--text-secondary)]">
                   {m.app.brandSubtitle}
                 </div>
               </div>
@@ -1043,20 +1050,20 @@ export function App() {
 
           <div className="auth-brand-content hidden lg:block max-w-[30ch] my-auto py-10">
             <div
-              className="mb-5 h-0.5 w-10 rounded-full bg-gradient-to-r from-sky-400 to-blue-400/30"
+              className="auth-brand-accent-bar mb-5 h-0.5 w-10 rounded-full"
               aria-hidden="true"
             />
-            <h2 className="m-0 text-[1.5rem] font-semibold leading-[1.32] tracking-[-0.025em] text-white [text-wrap:balance] drop-shadow-[0_2px_12px_rgba(4,11,27,0.55)]">
+            <h2 className="auth-brand-headline m-0 text-[1.5rem] font-semibold leading-[1.32] tracking-[-0.025em] [text-wrap:balance]">
               {m.app.loginBrandHeadline}
             </h2>
-            <p className="mt-3.5 mb-0 text-[0.875rem] leading-relaxed text-slate-200/85 drop-shadow-[0_1px_8px_rgba(4,11,27,0.55)]">
+            <p className="auth-brand-desc mt-3.5 mb-0 text-[0.875rem] leading-relaxed">
               {m.app.loginBrandDescription}
             </p>
           </div>
 
-          <div className="auth-brand-content hidden lg:flex flex-col gap-2 text-xs text-slate-300/80">
+          <div className="auth-brand-content hidden lg:flex flex-col gap-2 text-xs text-[var(--text-secondary)]">
             <div className="flex items-center justify-between gap-3">
-              <span className="font-medium text-slate-200/90">{m.app.loginFooterHint}</span>
+              <span className="font-medium text-[var(--text-primary)]">{m.app.loginFooterHint}</span>
               <a
                 href="/trust"
                 data-testid="login-trust-link"
@@ -1064,12 +1071,12 @@ export function App() {
                   e.preventDefault();
                   openPublicPage("trust");
                 }}
-                className="shrink-0 font-medium text-sky-300 no-underline hover:text-sky-200 hover:underline"
+                className="auth-brand-trust-link shrink-0 font-medium no-underline hover:underline"
               >
                 {isVi ? "Trạng thái hệ thống" : "System status"}
               </a>
             </div>
-            <div className="flex flex-wrap items-center gap-2.5 text-[11px] text-slate-400/90">
+            <div className="flex flex-wrap items-center gap-2.5 text-[11px] text-[var(--text-muted)]">
               <a
                 href="/legal/terms"
                 data-testid="login-legal-terms-link"
@@ -1077,7 +1084,7 @@ export function App() {
                   e.preventDefault();
                   openLegalDoc("terms");
                 }}
-                className="text-slate-300/85 no-underline hover:text-white hover:underline"
+                className="auth-brand-legal-link no-underline hover:underline"
               >
                 {isVi ? "Điều khoản sử dụng" : "Terms of Service"}
               </a>
@@ -1089,7 +1096,7 @@ export function App() {
                   e.preventDefault();
                   openLegalDoc("privacy");
                 }}
-                className="text-slate-300/85 no-underline hover:text-white hover:underline"
+                className="auth-brand-legal-link no-underline hover:underline"
               >
                 {isVi ? "Bảo vệ dữ liệu cá nhân (NĐ 13)" : "Privacy Policy (Decree 13)"}
               </a>
