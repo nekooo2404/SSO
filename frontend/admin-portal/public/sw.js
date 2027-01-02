@@ -1,5 +1,5 @@
 // QTS Identity PWA Service Worker — safe network-first shell + branded offline fallback + Web Push
-const CACHE_NAME = "qts-sso-shell-v3";
+const CACHE_NAME = "qts-sso-shell-v4";
 const OFFLINE_ASSETS = ["/offline.html", "/offline.js", "/qts-logo.png", "/manifest.webmanifest"];
 
 self.addEventListener("install", (event) => {
