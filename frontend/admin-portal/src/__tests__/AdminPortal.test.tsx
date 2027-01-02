@@ -695,11 +695,16 @@ describe("Custom Admin Portal", () => {
       expect(screen.getByTestId("login-email-input")).toBeInTheDocument();
       expect(screen.getByTestId("login-password-input")).toBeInTheDocument();
 
-      // Enter Company ID -> redirects to that unit and caches it
+      // Enter Company ID without email/password -> caches unit & prompts inline (NEVER redirects to second Keycloak login page!)
       const companyInput = screen.getByTestId("login-company-id-input") as HTMLInputElement;
       await user.type(companyInput, "dv-1001");
       await user.click(screen.getByTestId("login-platform-btn"));
-      expect(assignSpy).toHaveBeenCalledWith("/oauth2/authorization/dv-1001?prompt=login");
+      await waitFor(() => {
+        expect(screen.getByTestId("email-discovery-notice")).toHaveTextContent(
+          /Vui lòng nhập email hoặc tên đăng nhập/i
+        );
+      });
+      expect(assignSpy).not.toHaveBeenCalled();
       expect(window.localStorage.getItem(REMEMBERED_COMPANY_ID_KEY)).toBe("dv-1001");
       firstMount.unmount();
 
@@ -740,6 +745,7 @@ describe("Custom Admin Portal", () => {
       };
       const expectedSsoLogoutUrl =
         "https://sso.qtsgroup.vn/realms/cty-b/protocol/openid-connect/logout?client_id=admin-portal&post_logout_redirect_uri=https%3A%2F%2Fsso.qtsgroup.vn%2F%3Flogged_out%3D1";
+      const stepUpActionUrl = `${window.location.origin}/realms/cty-b/login-actions/authenticate?session_code=su1&execution=e1&client_id=admin-portal`;
 
       const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
@@ -750,6 +756,23 @@ describe("Custom Admin Portal", () => {
           return Promise.resolve(
             jsonResponse({ status: "logged_out", ssoLogoutUrl: expectedSsoLogoutUrl })
           );
+        }
+        if (url.includes("/oauth2/authorization/cty-b?max_age=900")) {
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            url: `${window.location.origin}/realms/cty-b/protocol/openid-connect/auth?max_age=900`,
+            text: async () =>
+              `const kcContext = { "loginAction": "${stepUpActionUrl}", "usernameHidden": true, "login": { "username": "maker@company.vn" } }; kcContext.pageId = "login.ftl";`
+          } as unknown as Response);
+        }
+        if (url === stepUpActionUrl && init?.method === "POST") {
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            url: `${window.location.origin}/`,
+            text: async () => "<!doctype html>"
+          } as unknown as Response);
         }
         if (url.includes("/api/v1/admin/dashboard/summary")) {
           return Promise.resolve(jsonResponse(SAMPLE_SUMMARY));
@@ -785,10 +808,23 @@ describe("Custom Admin Portal", () => {
       await waitFor(() => {
         expect(screen.getByTestId("step-up-reauth-btn")).toBeInTheDocument();
       });
+      // Clicking Step-Up opens inline modal — NEVER redirects to Keycloak login.ftl!
       await user.click(screen.getByTestId("step-up-reauth-btn"));
-      expect(assignSpy).toHaveBeenCalledWith(
-        "/oauth2/authorization/cty-b?max_age=900&acr_values=urn%3Aqts%3Aloa%3A2"
-      );
+      expect(assignSpy).not.toHaveBeenCalled();
+      expect(await screen.findByTestId("step-up-modal")).toBeInTheDocument();
+
+      await user.type(screen.getByTestId("step-up-password-input"), "FreshSecret!2026");
+      await user.click(screen.getByTestId("step-up-submit-btn"));
+
+      await waitFor(() => {
+        expect(screen.getByTestId("step-up-success-notice")).toBeInTheDocument();
+      });
+      expect(assignSpy).not.toHaveBeenCalled();
+      expect(
+        fetchMock.mock.calls.some(([u]) =>
+          String(u).includes("/oauth2/authorization/cty-b?max_age=900&acr_values=urn%3Aqts%3Aloa%3A2")
+        )
+      ).toBe(true);
 
       await user.click(screen.getByTestId("logout-btn"));
       await waitFor(() => {
@@ -1311,13 +1347,16 @@ describe("Custom Admin Portal", () => {
       await waitFor(() => expect(screen.getByTestId("email-discovery-notice")).toBeInTheDocument());
       expect(assignSpy).not.toHaveBeenCalled();
 
-      // Corporate email redirects straight to /oauth2/authorization/corp-x
+      // Corporate email in Row 1 auto-discovers corp-x, moves email to Row 2, and prompts inline for password (NEVER redirects to Keycloak login.ftl!)
       await user.clear(screen.getByTestId("login-company-id-input"));
       await user.type(screen.getByTestId("login-company-id-input"), "alice@corp-x.vn");
       await user.click(screen.getByTestId("login-platform-btn"));
       await waitFor(() => {
-        expect(assignSpy).toHaveBeenCalledWith("/oauth2/authorization/corp-x");
+        expect(screen.getByTestId("login-company-id-input")).toHaveValue("corp-x");
+        expect(screen.getByTestId("login-email-input")).toHaveValue("alice@corp-x.vn");
+        expect(screen.getByTestId("email-discovery-notice")).toHaveTextContent(/Vui lòng nhập mật khẩu/i);
       });
+      expect(assignSpy).not.toHaveBeenCalled();
       unauthView.unmount();
 
       // 2. Authenticated EMPLOYEE lands on WorkspaceLauncherPage with 1-click app card and ZERO Global Admin tabs

@@ -51,9 +51,9 @@ describe("Wave 3 Polish — A01 Sign-in Discovery & A09 Task-Based Help", () => 
       expect(screen.getByTestId("login-view")).toBeInTheDocument();
     });
 
-    // Verified unit -> inline pill & CTA says "Tiếp tục đến QTS Group", with NO "Đang dùng đơn vị đã nhớ" text
+    // Verified unit -> inline pill & CTA says "Đăng nhập vào QTS Group", with NO "Đang dùng đơn vị đã nhớ" text
     await waitFor(() => {
-      expect(screen.getByTestId("login-platform-btn")).toHaveTextContent("Tiếp tục đến QTS Group");
+      expect(screen.getByTestId("login-platform-btn")).toHaveTextContent("Đăng nhập vào QTS Group");
     });
     expect(screen.getByTestId("verified-unit-pill")).toHaveTextContent("QTS Group");
     expect(screen.queryByText(/Đang dùng đơn vị đã nhớ/i)).not.toBeInTheDocument();
@@ -68,13 +68,13 @@ describe("Wave 3 Polish — A01 Sign-in Discovery & A09 Task-Based Help", () => 
     fireEvent.click(screen.getByTestId("clear-company-id-btn"));
     expect((screen.getByTestId("login-company-id-input") as HTMLInputElement).value).toBe("");
     expect(window.localStorage.getItem(REMEMBERED_COMPANY_ID_KEY)).toBeNull();
-    expect(screen.getByTestId("login-platform-btn")).toHaveTextContent(/^Tiếp tục$/);
+    expect(screen.getByTestId("login-platform-btn")).toHaveTextContent(/^Đăng nhập$/);
     expect(screen.getByTestId("unit-picker-popover")).toBeInTheDocument();
 
     // Picking a unit from the custom dropdown fills Row 1 and focuses Email
     fireEvent.click(screen.getByTestId("unit-option-cty-b"));
     expect((screen.getByTestId("login-company-id-input") as HTMLInputElement).value).toBe("cty-b");
-    expect(screen.getByTestId("login-platform-btn")).toHaveTextContent("Tiếp tục đến Công ty B");
+    expect(screen.getByTestId("login-platform-btn")).toHaveTextContent("Đăng nhập vào Công ty B");
     expect(document.activeElement).toBe(screen.getByTestId("login-email-input"));
   });
 

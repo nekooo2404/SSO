@@ -372,4 +372,44 @@ describe("Unified 1-Page 3-Row SSO Login (Đơn vị · Email · Mật khẩu)",
     const postedBody = new URLSearchParams(fetchMock.mock.calls[1][1].body as string);
     expect(postedBody.get("username")).toBe("superadmin");
   });
+
+  it("jumps directly to WebAuthn challenge via tryAnotherWay=on for Passkey without exposing login.ftl", async () => {
+    vi.spyOn(apiClient, "getMe").mockRejectedValue(new ApiError(401, "UNAUTHORIZED", "Unauthorized"));
+    vi.spyOn(apiClient, "listPublicTenants").mockResolvedValue([]);
+
+    const origin = window.location.origin;
+    const action1 = `${origin}/realms/platform/login-actions/authenticate?session_code=p1&execution=pwd`;
+    const webauthnAction = `${origin}/realms/platform/login-actions/authenticate?session_code=p2&execution=webauthn`;
+
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        url: `${origin}/realms/platform/protocol/openid-connect/auth`,
+        text: async () =>
+          `const kcContext = { "loginAction": "${action1}", "showTryAnotherWayLink": true }; kcContext.pageId = "login.ftl";`
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        url: action1,
+        text: async () =>
+          `const kcContext = { "loginAction": "${webauthnAction}" }; kcContext.pageId = "webauthn-authenticate.ftl";`
+      });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const user = userEvent.setup();
+    render(<App />);
+    await waitFor(() => expect(screen.getByTestId("login-view")).toBeInTheDocument());
+
+    await user.type(screen.getByTestId("login-company-id-input"), "platform");
+    await user.click(screen.getByTestId("login-passkey-btn"));
+
+    await waitFor(() => {
+      expect(assignSpy).toHaveBeenCalledWith(webauthnAction);
+    });
+    const postedBody = new URLSearchParams(fetchMock.mock.calls[1][1].body as string);
+    expect(postedBody.get("tryAnotherWay")).toBe("on");
+  });
 });

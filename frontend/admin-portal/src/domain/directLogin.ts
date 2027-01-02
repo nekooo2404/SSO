@@ -91,6 +91,44 @@ export function extractKeycloakLoginUrl(html: string, expectedOrigin: string): s
 }
 
 /**
+ * Extracts Keycloak's pre-filled `login.username` (useful during Step-Up `max_age` re-auth
+ * when Keycloak pre-binds the active session username).
+ */
+export function extractKeycloakLoginUsername(html: string): string | null {
+  if (!html) {
+    return null;
+  }
+  const loginBlock = html.match(/"login"\s*:\s*\{([\s\S]*?)\}/);
+  if (loginBlock) {
+    const userMatch = loginBlock[1].match(/"username"\s*:\s*"((?:\\.|[^"\\])+)"/);
+    if (userMatch && userMatch[1]) {
+      return decodeJsonStringLiteral(userMatch[1]).trim() || null;
+    }
+  }
+  return null;
+}
+
+/**
+ * Checks whether Keycloak's `login.ftl` hides the username field (re-authentication mode).
+ */
+export function extractKeycloakUsernameHidden(html: string): boolean {
+  if (!html) {
+    return false;
+  }
+  return /"usernameHidden"\s*:\s*true/.test(html);
+}
+
+/**
+ * Checks whether Keycloak's `login.ftl` exposes a "Try another way" (Passkey / WebAuthn) option.
+ */
+export function hasKeycloakTryAnotherWay(html: string): boolean {
+  if (!html) {
+    return false;
+  }
+  return /"showTryAnotherWayLink"\s*:\s*true/.test(html) || /name=["']tryAnotherWay["']/i.test(html);
+}
+
+/**
  * Extracts Keycloak's rendered FreeMarker template `pageId` (e.g. `login.ftl`, `login-otp.ftl`,
  * `login-update-password.ftl`, `login-config-totp.ftl`, `webauthn-authenticate.ftl`).
  */
@@ -161,6 +199,7 @@ export type DirectOidcLoginResult =
   | { status: "invalid_credentials"; detail?: string }
   | { status: "session_expired" }
   | { status: "challenge_redirect"; redirectUrl: string }
+  | { status: "passkey_unavailable" }
   | { status: "invalid_unit" }
   | { status: "network_error" };
 
@@ -168,7 +207,8 @@ export type DirectOidcLoginResult =
  * Starts a real same-origin OIDC Authorization Code + PKCE flow for `realmSlug` and submits
  * credentials directly to Keycloak's `loginAction` URL via same-origin `fetch` POST.
  *
- * Invalid credentials NEVER leave the single 3-row login page.
+ * Invalid credentials and Step-Up re-authentication NEVER navigate the browser to Keycloak's
+ * second `login.ftl` screen.
  */
 export async function executeDirectOidcPasswordLogin(params: {
   realmSlug: string;
@@ -202,21 +242,35 @@ export async function executeDirectOidcPasswordLogin(params: {
     const loginAction = extractKeycloakLoginAction(initHtml, origin);
     const initPageId = extractKeycloakPageId(initHtml);
 
-    if (!loginAction) {
-      // Keycloak already bypassed password (e.g. step-up MFA or required action)
-      const safeInitRealmUrl = validateSameOriginRealmUrl(initUrl, origin);
-      if (safeInitRealmUrl && initPageId !== "login.ftl") {
-        return { status: "challenge_redirect", redirectUrl: safeInitRealmUrl };
+    // If Keycloak already bypassed password (e.g., Step-Up MFA going straight to OTP/WebAuthn
+    // or a required action), hand off directly to that post-password challenge — never `login.ftl`.
+    if (initPageId && initPageId !== "login.ftl") {
+      if (initPageId === "login-page-expired.ftl") {
+        return { status: "session_expired" };
+      }
+      const nextChallengeUrl =
+        loginAction ??
+        extractKeycloakLoginUrl(initHtml, origin) ??
+        validateSameOriginRealmUrl(initUrl, origin);
+      if (nextChallengeUrl) {
+        return { status: "challenge_redirect", redirectUrl: nextChallengeUrl };
       }
       return { status: "network_error" };
     }
 
+    if (!loginAction) {
+      return { status: "network_error" };
+    }
+
     // Step 2: Submit credentials directly to Keycloak's same-origin loginAction via fetch POST
-    const formBody = new URLSearchParams({
-      username: params.username,
-      password: params.password,
-      credentialId: ""
-    });
+    const resolvedUsername = params.username.trim() || extractKeycloakLoginUsername(initHtml) || "";
+    const usernameHidden = extractKeycloakUsernameHidden(initHtml);
+    const formBody = new URLSearchParams();
+    if (!usernameHidden || resolvedUsername) {
+      formBody.set("username", resolvedUsername);
+    }
+    formBody.set("password", params.password);
+    formBody.set("credentialId", "");
 
     const postRes = await fetch(loginAction, {
       method: "POST",
@@ -243,7 +297,7 @@ export async function executeDirectOidcPasswordLogin(params: {
     const postPageId = extractKeycloakPageId(postHtml);
     const errorDetail = extractKeycloakErrorSummary(postHtml);
 
-    // Invalid username / password / locked account -> Keycloak re-renders login.ftl -> STAY on 3-row page!
+    // Invalid username / password / locked account -> Keycloak re-renders login.ftl -> STAY on 1-page screen!
     if (postPageId === "login.ftl") {
       return {
         status: "invalid_credentials",
@@ -255,7 +309,7 @@ export async function executeDirectOidcPasswordLogin(params: {
       return { status: "session_expired" };
     }
 
-    // Password succeeded and Keycloak requires a follow-up step (OTP/2FA, Passkey, UPDATE_PASSWORD, CONFIGURE_TOTP...)
+    // Password succeeded and Keycloak requires a genuine post-password step (OTP/2FA, Passkey, UPDATE_PASSWORD, CONFIGURE_TOTP...)
     const safePostUrl = validateSameOriginRealmUrl(postUrl, origin);
     if (safePostUrl && safePostUrl.includes("/login-actions/required-action")) {
       return { status: "challenge_redirect", redirectUrl: safePostUrl };
@@ -275,11 +329,97 @@ export async function executeDirectOidcPasswordLogin(params: {
       return { status: "invalid_credentials", detail: errorDetail };
     }
 
-    if (safePostUrl) {
-      return { status: "challenge_redirect", redirectUrl: safePostUrl };
+    return { status: "network_error" };
+  } catch {
+    return { status: "network_error" };
+  }
+}
+
+/**
+ * Initiates a Passkey / WebAuthn flow without exposing Keycloak's password `login.ftl` page.
+ * Posts `tryAnotherWay=on` directly to Keycloak's same-origin `loginAction` so the browser jumps
+ * straight to the WebAuthn / authenticator-selection challenge.
+ */
+export async function executeDirectOidcPasskeyStart(params: {
+  realmSlug: string;
+  promptSuffix?: string;
+}): Promise<DirectOidcLoginResult> {
+  const origin = window.location.origin;
+  const authPath = `/oauth2/authorization/${encodeURIComponent(params.realmSlug)}${params.promptSuffix ?? ""}`;
+
+  try {
+    const initRes = await fetch(authPath, {
+      method: "GET",
+      credentials: "include",
+      redirect: "follow"
+    });
+
+    const initUrl = initRes.url || "";
+    if (initUrl.includes("auth_error=expired")) {
+      return { status: "session_expired" };
+    }
+    if (initUrl.includes("auth_error=") || initRes.status === 404 || initRes.status === 400) {
+      return { status: "invalid_unit" };
+    }
+    if (initRes.ok && isPortalRootUrl(initUrl, origin)) {
+      return { status: "authenticated", redirectUrl: "/" };
     }
 
-    return { status: "network_error" };
+    const initHtml = await initRes.text();
+    const initPageId = extractKeycloakPageId(initHtml);
+    const loginAction = extractKeycloakLoginAction(initHtml, origin);
+
+    if (initPageId && initPageId !== "login.ftl") {
+      if (initPageId === "login-page-expired.ftl") {
+        return { status: "session_expired" };
+      }
+      const nextUrl =
+        loginAction ??
+        extractKeycloakLoginUrl(initHtml, origin) ??
+        validateSameOriginRealmUrl(initUrl, origin);
+      if (nextUrl) {
+        return { status: "challenge_redirect", redirectUrl: nextUrl };
+      }
+      return { status: "passkey_unavailable" };
+    }
+
+    if (!loginAction || !hasKeycloakTryAnotherWay(initHtml)) {
+      return { status: "passkey_unavailable" };
+    }
+
+    const postRes = await fetch(loginAction, {
+      method: "POST",
+      credentials: "include",
+      redirect: "follow",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      body: new URLSearchParams({ tryAnotherWay: "on" }).toString()
+    });
+
+    const postUrl = postRes.url || "";
+    if (postRes.ok && isPortalRootUrl(postUrl, origin)) {
+      return { status: "authenticated", redirectUrl: "/" };
+    }
+
+    const postHtml = await postRes.text();
+    const postPageId = extractKeycloakPageId(postHtml);
+    if (!postPageId || postPageId === "login.ftl") {
+      return { status: "passkey_unavailable" };
+    }
+    if (postPageId === "login-page-expired.ftl") {
+      return { status: "session_expired" };
+    }
+
+    const nextChallengeUrl =
+      extractKeycloakLoginAction(postHtml, origin) ??
+      extractKeycloakLoginUrl(postHtml, origin) ??
+      validateSameOriginRealmUrl(postUrl, origin);
+    if (nextChallengeUrl) {
+      return { status: "challenge_redirect", redirectUrl: nextChallengeUrl };
+    }
+
+    return { status: "passkey_unavailable" };
   } catch {
     return { status: "network_error" };
   }

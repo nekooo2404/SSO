@@ -12,7 +12,11 @@ import {
 } from "react";
 import { ApiError, apiClient } from "./api/client";
 import type { AdminMeResponse, PublicTenantOption } from "./api/types";
-import { executeDirectOidcPasswordLogin, isSafeRealmSlug } from "./domain/directLogin";
+import {
+  executeDirectOidcPasskeyStart,
+  executeDirectOidcPasswordLogin,
+  isSafeRealmSlug
+} from "./domain/directLogin";
 import {
   AlertMarkIcon,
   AppGridIcon,
@@ -226,6 +230,13 @@ export function App() {
   const [sessionError, setSessionError] = useState<string | null>(null);
   const [stepUpMaxAge, setStepUpMaxAge] = useState<number | null>(null);
   const [stepUpRequiredAcr, setStepUpRequiredAcr] = useState<string>("urn:qts:loa:2");
+  const [stepUpModalOpen, setStepUpModalOpen] = useState<boolean>(false);
+  const [stepUpPassword, setStepUpPassword] = useState<string>("");
+  const [showStepUpPassword, setShowStepUpPassword] = useState<boolean>(false);
+  const [stepUpSubmitting, setStepUpSubmitting] = useState<boolean>(false);
+  const [stepUpError, setStepUpError] = useState<string | null>(null);
+  const [stepUpNotice, setStepUpNotice] = useState<string | null>(null);
+  const stepUpPasswordInputRef = useRef<HTMLInputElement | null>(null);
 
   const [companyId, setCompanyId] = useState<string>(() => readRememberedCompanyId());
   const [loginEmail, setLoginEmail] = useState<string>("");
@@ -389,9 +400,17 @@ export function App() {
     const unsubscribe = apiClient.onStepUpRequired((maxAge, requiredAcr) => {
       setStepUpMaxAge(maxAge);
       setStepUpRequiredAcr(requiredAcr ?? "urn:qts:loa:2");
+      setStepUpNotice(null);
+      setStepUpError(null);
     });
     return unsubscribe;
   }, []);
+
+  useEffect(() => {
+    if (stepUpModalOpen) {
+      window.setTimeout(() => stepUpPasswordInputRef.current?.focus(), 0);
+    }
+  }, [stepUpModalOpen]);
 
   // Load active public tenants once while unauthenticated for unit suggestions & verified CTA naming
   useEffect(() => {
@@ -507,12 +526,92 @@ export function App() {
   }
 
   function handleStepUpReauth() {
+    setStepUpError(null);
+    setStepUpPassword("");
+    setShowStepUpPassword(false);
+    setStepUpModalOpen(true);
+  }
+
+  async function handleStepUpPasswordSubmit(e: FormEvent) {
+    e.preventDefault();
+    setStepUpError(null);
+    if (!stepUpPassword) {
+      setStepUpError(
+        isVi
+          ? "Vui lòng nhập mật khẩu để xác nhận lại phiên bảo mật."
+          : "Enter your password to verify your security session."
+      );
+      stepUpPasswordInputRef.current?.focus();
+      return;
+    }
+
     const realmSlug = extractRealmSlugFromIssuer(currentUser?.issuer);
     const maxAge = stepUpMaxAge ?? 900;
     const acr = stepUpRequiredAcr || "urn:qts:loa:2";
-    navigateTo(
-      `/oauth2/authorization/${encodeURIComponent(realmSlug)}?max_age=${maxAge}&acr_values=${encodeURIComponent(acr)}`
-    );
+    const promptSuffix = `?max_age=${maxAge}&acr_values=${encodeURIComponent(acr)}`;
+
+    setStepUpSubmitting(true);
+    try {
+      const result = await executeDirectOidcPasswordLogin({
+        realmSlug,
+        username: currentUser?.email ?? "",
+        password: stepUpPassword,
+        promptSuffix
+      });
+
+      if (result.status === "authenticated") {
+        setStepUpPassword("");
+        setStepUpModalOpen(false);
+        setStepUpMaxAge(null);
+        setStepUpError(null);
+        setStepUpNotice(
+          isVi
+            ? "Đã xác nhận lại bảo mật thành công. Bạn có thể thực hiện lại thao tác vừa rồi."
+            : "Security verification succeeded. You can retry your previous action now."
+        );
+        try {
+          const refreshed = await apiClient.getMe();
+          setCurrentUser(refreshed);
+        } catch {
+          // Keep current session active
+        }
+        return;
+      }
+
+      if (result.status === "challenge_redirect") {
+        setStepUpPassword("");
+        navigateTo(result.redirectUrl);
+        return;
+      }
+
+      if (result.status === "invalid_credentials") {
+        setStepUpPassword("");
+        setStepUpError(
+          isVi
+            ? "Mật khẩu chưa đúng hoặc tài khoản đang bị khóa. Vui lòng thử lại."
+            : "Invalid password or locked account. Please try again."
+        );
+        stepUpPasswordInputRef.current?.focus();
+        return;
+      }
+
+      if (result.status === "session_expired") {
+        setStepUpError(
+          isVi
+            ? "Phiên xác thực vừa hết hạn. Vui lòng bấm Xác nhận lại."
+            : "Verification session expired. Please click Verify again."
+        );
+        return;
+      }
+
+      setStepUpError(
+        isVi
+          ? "Không thể kết nối máy chủ xác thực. Vui lòng thử lại."
+          : "Could not reach the authentication server. Please try again."
+      );
+    } finally {
+      setStepUpSubmitting(false);
+    }
   }
 
   async function resolveLoginRealmSlug(rawUnit: string, rawEmail: string): Promise<string | null> {
@@ -604,7 +703,14 @@ export function App() {
     const effectiveUsername = rawEmail || (rawUnit.includes("@") ? rawUnit : "");
     const hasPassword = loginPassword.length > 0;
 
-    if (hasPassword && !effectiveUsername) {
+    // Resolve unit first when user typed an email into Row 1 or needs unit discovery
+    if (!effectiveUsername) {
+      if (rawUnit) {
+        const resolved = await resolveLoginRealmSlug(rawUnit, rawEmail);
+        if (!resolved) {
+          return;
+        }
+      }
       setDiscoveryNoticeTone("error");
       setDiscoveryNotice(
         isVi
@@ -615,7 +721,17 @@ export function App() {
       return;
     }
 
-    if (rawEmail && !hasPassword) {
+    const realmSlug = await resolveLoginRealmSlug(rawUnit, rawEmail);
+    if (!realmSlug) {
+      return;
+    }
+
+    // If user typed their work email into Row 1, move it neatly to Row 2 after unit discovery
+    if (!rawEmail && rawUnit.includes("@")) {
+      setLoginEmail(rawUnit);
+    }
+
+    if (!hasPassword) {
       setDiscoveryNoticeTone("error");
       setDiscoveryNotice(
         isVi
@@ -626,78 +742,100 @@ export function App() {
       return;
     }
 
-    const realmSlug = await resolveLoginRealmSlug(rawUnit, rawEmail);
-    if (!realmSlug) {
+    setDiscovering(true);
+    const result = await executeDirectOidcPasswordLogin({
+      realmSlug,
+      username: effectiveUsername,
+      password: loginPassword,
+      promptSuffix
+    });
+
+    if (result.status === "authenticated") {
+      navigateTo(result.redirectUrl);
       return;
     }
-
-    if (hasPassword && effectiveUsername) {
-      setDiscovering(true);
-      const result = await executeDirectOidcPasswordLogin({
-        realmSlug,
-        username: effectiveUsername,
-        password: loginPassword,
-        promptSuffix
-      });
-
-      if (result.status === "authenticated") {
-        navigateTo(result.redirectUrl);
-        return;
-      }
-      if (result.status === "challenge_redirect") {
-        navigateTo(result.redirectUrl);
-        return;
-      }
-      setDiscovering(false);
-      if (result.status === "invalid_credentials") {
-        setLoginPassword("");
-        setDiscoveryNoticeTone("error");
-        setDiscoveryNotice(
-          isVi
-            ? "Sai tài khoản, mật khẩu hoặc tài khoản đang bị khóa. Vui lòng kiểm tra lại."
-            : "Invalid username, password, or locked account. Please try again."
-        );
-        passwordInputRef.current?.focus();
-        return;
-      }
-      if (result.status === "session_expired") {
-        setDiscoveryNoticeTone("warning");
-        setDiscoveryNotice(
-          isVi
-            ? "Phiên đăng nhập vừa hết hạn. Vui lòng bấm Đăng nhập lại."
-            : "Your sign-in session expired. Please click Sign in again."
-        );
-        return;
-      }
-      if (result.status === "invalid_unit") {
-        setDiscoveryNoticeTone("error");
-        setDiscoveryNotice(
-          isVi
-            ? `Không tìm thấy đơn vị "${realmSlug}" hoặc đơn vị chưa được kích hoạt.`
-            : `Unit "${realmSlug}" was not found or is not active.`
-        );
-        return;
-      }
+    if (result.status === "challenge_redirect") {
+      navigateTo(result.redirectUrl);
+      return;
+    }
+    setDiscovering(false);
+    if (result.status === "invalid_credentials") {
+      setLoginPassword("");
       setDiscoveryNoticeTone("error");
       setDiscoveryNotice(
         isVi
-          ? "Không thể kết nối máy chủ xác thực. Vui lòng thử lại."
-          : "Could not reach the authentication server. Please try again."
+          ? "Sai tài khoản, mật khẩu hoặc tài khoản đang bị khóa. Vui lòng kiểm tra lại."
+          : "Invalid username, password, or locked account. Please try again."
+      );
+      passwordInputRef.current?.focus();
+      return;
+    }
+    if (result.status === "session_expired") {
+      setDiscoveryNoticeTone("warning");
+      setDiscoveryNotice(
+        isVi
+          ? "Phiên đăng nhập vừa hết hạn. Vui lòng bấm Đăng nhập lại."
+          : "Your sign-in session expired. Please click Sign in again."
       );
       return;
     }
-
-    navigateTo(`/oauth2/authorization/${encodeURIComponent(realmSlug)}${promptSuffix}`);
+    if (result.status === "invalid_unit") {
+      setDiscoveryNoticeTone("error");
+      setDiscoveryNotice(
+        isVi
+          ? `Không tìm thấy đơn vị "${realmSlug}" hoặc đơn vị chưa được kích hoạt.`
+          : `Unit "${realmSlug}" was not found or is not active.`
+      );
+      return;
+    }
+    setDiscoveryNoticeTone("error");
+    setDiscoveryNotice(
+      isVi
+        ? "Không thể kết nối máy chủ xác thực. Vui lòng thử lại."
+        : "Could not reach the authentication server. Please try again."
+    );
   }
 
   async function handlePasskeyShortcut() {
     setDiscoveryNotice(null);
+    setDiscoveryNoticeTone("warning");
     const promptSuffix = loggedOutFromUrl ? "?prompt=login" : "";
     const realmSlug = await resolveLoginRealmSlug(companyId, loginEmail);
     if (!realmSlug) {
       return;
     }
-    navigateTo(`/oauth2/authorization/${encodeURIComponent(realmSlug)}${promptSuffix}`);
+    setDiscovering(true);
+    const result = await executeDirectOidcPasskeyStart({ realmSlug, promptSuffix });
+    if (result.status === "authenticated" || result.status === "challenge_redirect") {
+      navigateTo(result.redirectUrl);
+      return;
+    }
+    setDiscovering(false);
+    if (result.status === "invalid_unit") {
+      setDiscoveryNoticeTone("error");
+      setDiscoveryNotice(
+        isVi
+          ? `Không tìm thấy đơn vị "${realmSlug}" hoặc đơn vị chưa được kích hoạt.`
+          : `Unit "${realmSlug}" was not found or is not active.`
+      );
+      return;
+    }
+    if (result.status === "passkey_unavailable") {
+      setDiscoveryNoticeTone("warning");
+      setDiscoveryNotice(
+        isVi
+          ? "Đơn vị này chưa hỗ trợ đăng nhập trực tiếp bằng Passkey. Vui lòng nhập email và mật khẩu."
+          : "Direct Passkey sign-in is not available for this unit. Please sign in with email and password."
+      );
+      passwordInputRef.current?.focus();
+      return;
+    }
+    setDiscoveryNoticeTone("error");
+    setDiscoveryNotice(
+      isVi
+        ? "Không thể khởi tạo Passkey. Vui lòng thử lại hoặc đăng nhập bằng mật khẩu."
+        : "Could not start Passkey sign-in. Please try again or use your password."
+    );
   }
 
   async function handleForgotPasswordShortcut() {
@@ -1367,21 +1505,13 @@ export function App() {
                         ? isVi
                           ? "Đăng nhập"
                           : "Sign in"
-                        : loginPassword.length > 0
-                          ? verifiedUnitName
-                            ? isVi
-                              ? `Đăng nhập vào ${verifiedUnitName}`
-                              : `Sign in to ${verifiedUnitName}`
-                            : isVi
-                              ? "Đăng nhập"
-                              : "Sign in"
-                          : verifiedUnitName
-                            ? isVi
-                              ? `Tiếp tục đến ${verifiedUnitName}`
-                              : `Continue to ${verifiedUnitName}`
-                            : isVi
-                              ? "Tiếp tục"
-                              : "Continue"}
+                        : verifiedUnitName
+                          ? isVi
+                            ? `Đăng nhập vào ${verifiedUnitName}`
+                            : `Sign in to ${verifiedUnitName}`
+                          : isVi
+                            ? "Đăng nhập"
+                            : "Sign in"}
                   </button>
 
                   <div className="auth-divider" aria-hidden="true">
@@ -1693,6 +1823,28 @@ export function App() {
           </div>
         )}
 
+        {stepUpNotice && stepUpMaxAge === null && (
+          <div
+            role="status"
+            data-testid="step-up-success-notice"
+            className="border-b border-[var(--sem-green-border)] bg-[var(--sem-green-bg)] px-6 py-2.5 text-xs text-[var(--sem-green-text)] lg:px-10"
+          >
+            <div className="mx-auto flex max-w-[1400px] items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <CheckMarkIcon className="h-4 w-4 shrink-0" />
+                <span>{stepUpNotice}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setStepUpNotice(null)}
+                className="wm-btn-secondary h-7 px-2.5 text-[11px]"
+              >
+                {m.app.dismiss}
+              </button>
+            </div>
+          </div>
+        )}
+
         {sessionError && (
           <div
             role="alert"
@@ -1883,6 +2035,123 @@ export function App() {
             </button>
           </div>
         </div>
+      </ModalDialog>
+
+      <ModalDialog
+        open={stepUpModalOpen}
+        title={m.app.stepUpTitle}
+        subtitle={
+          currentUser
+            ? `${currentUser.email ?? currentUser.subject} · ${extractRealmSlugFromIssuer(currentUser.issuer)}`
+            : undefined
+        }
+        size="md"
+        closeLabel={m.common.close}
+        testId="step-up-modal"
+        onClose={() => {
+          if (stepUpSubmitting) return;
+          setStepUpModalOpen(false);
+          setStepUpPassword("");
+          setStepUpError(null);
+        }}
+      >
+        <form onSubmit={(e) => void handleStepUpPasswordSubmit(e)} className="space-y-4">
+          <p className="m-0 text-xs leading-relaxed text-[var(--text-secondary)]">
+            {isVi
+              ? "Nhập lại mật khẩu để xác nhận thao tác bảo mật ngay tại đây — không cần chuyển sang trang đăng nhập khác."
+              : "Re-enter your password to confirm this sensitive action right here without leaving the portal."}
+          </p>
+
+          <div>
+            <label
+              htmlFor="step-up-password-input"
+              className="mb-1.5 block text-[0.8125rem] font-medium text-[var(--text-primary)]"
+            >
+              {isVi ? "Mật khẩu" : "Password"}
+            </label>
+            <div className="auth-field-wrap pr-1.5">
+              <input
+                ref={stepUpPasswordInputRef}
+                id="step-up-password-input"
+                type={showStepUpPassword ? "text" : "password"}
+                data-testid="step-up-password-input"
+                value={stepUpPassword}
+                onChange={(e) => {
+                  setStepUpPassword(e.target.value);
+                  setStepUpError(null);
+                }}
+                autoComplete="current-password"
+                placeholder={isVi ? "Nhập mật khẩu hiện tại" : "Enter your current password"}
+                className="auth-field-input pl-3"
+              />
+              <button
+                type="button"
+                onClick={() => setShowStepUpPassword((prev) => !prev)}
+                aria-label={
+                  showStepUpPassword
+                    ? isVi
+                      ? "Ẩn mật khẩu"
+                      : "Hide password"
+                    : isVi
+                      ? "Hiện mật khẩu"
+                      : "Show password"
+                }
+                className="auth-inline-btn"
+              >
+                {showStepUpPassword ? (
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
+                    <circle cx="12" cy="12" r="3" />
+                  </svg>
+                ) : (
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M9.88 9.88a3 3 0 1 0 4.24 4.24" />
+                    <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c6.5 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68" />
+                    <path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3.5 7 10 7a9.74 9.74 0 0 0 5.39-1.61" />
+                    <line x1="2" x2="22" y1="2" y2="22" />
+                  </svg>
+                )}
+              </button>
+            </div>
+          </div>
+
+          {stepUpError && (
+            <p
+              role="alert"
+              data-testid="step-up-error"
+              className="wm-alert-error m-0 px-3 py-2 text-xs leading-relaxed"
+            >
+              {stepUpError}
+            </p>
+          )}
+
+          <div className="flex items-center justify-end gap-2 pt-1">
+            <button
+              type="button"
+              disabled={stepUpSubmitting}
+              onClick={() => {
+                setStepUpModalOpen(false);
+                setStepUpPassword("");
+                setStepUpError(null);
+              }}
+              className="wm-btn-secondary h-9 px-3.5 text-xs"
+            >
+              {m.common.cancel}
+            </button>
+            <button
+              type="submit"
+              disabled={stepUpSubmitting}
+              data-testid="step-up-submit-btn"
+              className="wm-btn-primary h-9 px-4 text-xs font-semibold"
+            >
+              {stepUpSubmitting
+                ? isVi
+                  ? "Đang xác nhận..."
+                  : "Verifying..."
+                : m.app.stepUpReauthButton}
+            </button>
+          </div>
+        </form>
       </ModalDialog>
 
       <QuickHelpDialog
