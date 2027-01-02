@@ -154,6 +154,30 @@ export function PeoplePage({ locale, currentUser }: PeoplePageProps) {
     return map;
   }, [govByTenant]);
 
+  // ADR-0005 Q3: When a tenant has QHRM (`hrm`) enabled, QHRM is the sole Source of Truth for
+  // employee creation/lifecycle; SSO PeoplePage focuses on Security controls (MFA, temp password,
+  // session revocation, lock/unlock, Legal Hold, Company Owner / App Admin).
+  const activeUnitGov = useMemo(() => {
+    const tid = isGlobalAdmin ? unitFilter : currentUser?.tenantId ?? "";
+    return tid ? govByTenant[tid] ?? null : null;
+  }, [isGlobalAdmin, unitFilter, currentUser?.tenantId, govByTenant]);
+
+  const hrmManagedUnit = useMemo(() => {
+    if (isGlobalAdmin) return false;
+    return Boolean(
+      activeUnitGov?.entitlements?.some(
+        (e) => e.productCode.toLowerCase() === "hrm" && e.enabled
+      )
+    );
+  }, [isGlobalAdmin, activeUnitGov]);
+
+  const hrmLaunchUrl = useMemo(() => {
+    const matched = (currentUser?.entitledApps ?? []).find(
+      (a) => a.productCode.toLowerCase() === "hrm" && Boolean(a.launchUrl)
+    );
+    return matched?.launchUrl ?? "https://hrm.qtsgroup.vn";
+  }, [currentUser?.entitledApps]);
+
   const filteredUsers = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return users.filter((u) => {
@@ -327,17 +351,36 @@ export function PeoplePage({ locale, currentUser }: PeoplePageProps) {
                 <span>{isVi ? "Đồng bộ HRM ngay" : "Sync HRM"}</span>
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => setShowAddModal(true)}
-              className="wm-btn-primary h-9 px-3.5 text-xs"
-            >
-              <PlusMarkIcon className="h-4 w-4" />
-              <span>{isVi ? "Thêm tài khoản nội bộ" : "Add internal account"}</span>
-            </button>
+            {hrmManagedUnit ? (
+              <a
+                href={hrmLaunchUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="wm-btn-primary h-9 px-3.5 text-xs inline-flex items-center gap-1.5"
+              >
+                <span>{isVi ? "Quản lý nhân sự tại QHRM ↗" : "Manage people in QHRM ↗"}</span>
+              </a>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setShowAddModal(true)}
+                className="wm-btn-primary h-9 px-3.5 text-xs"
+              >
+                <PlusMarkIcon className="h-4 w-4" />
+                <span>{isVi ? "Thêm tài khoản nội bộ" : "Add internal account"}</span>
+              </button>
+            )}
           </div>
         )}
       </div>
+
+      {hrmManagedUnit && (
+        <div className="wm-card border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-4 py-3 text-xs text-[var(--text-secondary)]">
+          {isVi
+            ? "Đơn vị đang sử dụng QHRM làm nguồn quản lý vòng đời nhân sự duy nhất (thêm mới, cập nhật, nghỉ việc tự đồng bộ sang SSO). Tại SSO, bạn quản lý bảo mật tài khoản (khóa/mở khẩn cấp, đặt mật khẩu tạm, thu hồi phiên, MFA) và chỉ định Quản trị ứng dụng."
+            : "This unit uses QHRM as the sole Source of Truth for employee lifecycle. Use SSO for account security (emergency lock, temporary password, session revocation, MFA) and App Admin governance."}
+        </div>
+      )}
 
       {/* One-time copyable credentials handoff card */}
       {issuedCredentials && (

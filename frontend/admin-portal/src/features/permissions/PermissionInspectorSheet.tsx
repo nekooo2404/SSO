@@ -153,6 +153,7 @@ export function PermissionInspectorSheet({
     }
   }
 
+  const isHrmProduct = product.productCode.trim().toLowerCase() === "hrm";
   const normalizedQuery = query.trim().toLowerCase();
   const filteredModules = product.modules
     .map((mod) => {
@@ -347,25 +348,50 @@ export function PermissionInspectorSheet({
                 />
               </div>
 
-              <div className="space-y-1 text-xs">
-                <span className="block font-medium text-[var(--text-secondary)]">
-                  {isVi ? "Vai trò trong phần mềm" : "Application role"}
-                </span>
-                <SelectMenu
-                  ariaLabel={isVi ? "Vai trò trong phần mềm" : "Application role"}
-                  value={draft.appRole ?? "EMPLOYEE"}
-                  onChange={(val) => setDraft((prev) => ({ ...prev, appRole: val }))}
-                  options={APP_ROLE_OPTIONS.map((role) => ({
-                    value: role,
-                    label: humanizeAppRole(role, locale)
-                  }))}
-                  className="h-9 text-xs"
-                />
-              </div>
+              {!isHrmProduct && (
+                <div className="space-y-1 text-xs">
+                  <span className="block font-medium text-[var(--text-secondary)]">
+                    {isVi ? "Vai trò trong phần mềm" : "Application role"}
+                  </span>
+                  <SelectMenu
+                    ariaLabel={isVi ? "Vai trò trong phần mềm" : "Application role"}
+                    value={draft.appRole ?? "EMPLOYEE"}
+                    onChange={(val) => setDraft((prev) => ({ ...prev, appRole: val }))}
+                    options={APP_ROLE_OPTIONS.map((role) => ({
+                      value: role,
+                      label: humanizeAppRole(role, locale)
+                    }))}
+                    className="h-9 text-xs"
+                  />
+                </div>
+              )}
             </div>
           )}
 
-          {scope === "PERSONAL" && (!availableProducts || availableProducts.length <= 1) && (
+          {scope === "PERSONAL" && isHrmProduct && (
+            <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-3 text-xs text-[var(--text-secondary)] space-y-2">
+              <div className="font-semibold text-[var(--text-primary)]">
+                {isVi
+                  ? "Phân quyền chi tiết QHRM được quản lý trực tiếp trong QHRM"
+                  : "Fine-grained QHRM roles are managed directly inside QHRM"}
+              </div>
+              <p className="m-0">
+                {isVi
+                  ? "Tại SSO chỉ quản lý quyền truy cập phần mềm, gói phân hệ và Quản trị ứng dụng (App Admin). Để phân quyền C&B, HR đa pháp nhân, Trưởng khối hoặc ủy quyền duyệt đơn, mở mục Phân quyền trong QHRM."
+                  : "SSO governs product ceiling and App Admins. Configure multi-entity HR/Payroll roles, department subtrees, and approval delegations inside QHRM Settings."}
+              </p>
+              <a
+                href="https://hrm.qtsgroup.vn/settings"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="wm-btn-secondary inline-flex h-8 px-3 text-xs"
+              >
+                {isVi ? "Mở Phân quyền trong QHRM ↗" : "Open QHRM Permissions ↗"}
+              </a>
+            </div>
+          )}
+
+          {scope === "PERSONAL" && !isHrmProduct && (!availableProducts || availableProducts.length <= 1) && (
             <div className="max-w-xs space-y-1 text-xs">
               <span className="block font-medium text-[var(--text-secondary)]">
                 {isVi ? "Vai trò trong phần mềm" : "Application role"}

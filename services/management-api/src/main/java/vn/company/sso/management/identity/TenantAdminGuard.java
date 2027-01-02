@@ -20,6 +20,17 @@ public class TenantAdminGuard {
     }
 
     @Transactional(readOnly = true)
+    public boolean isCompanyOwner(UUID tenantId, String issuer, String subject) {
+        if (tenantId == null || issuer == null || subject == null) {
+            return false;
+        }
+        List<AdminBindingEntity> activeBindings =
+                adminBindingRepository.findAllByIssuerAndSubjectAndActiveTrue(issuer, subject);
+        return activeBindings.stream()
+                .anyMatch(b -> b.isCompanyOwner() && tenantId.equals(b.getTenantId()));
+    }
+
+    @Transactional(readOnly = true)
     public boolean isLastActiveTenantAdmin(UUID tenantId, String issuer, String subject) {
         if (tenantId == null || issuer == null || subject == null) {
             return false;

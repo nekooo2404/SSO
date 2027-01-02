@@ -104,21 +104,17 @@ public class HrmSyncService {
 
         Optional<IdentityRecordEntity> existingOpt =
                 identityRecordRepository.findByTenantIdAndEmployeeCode(tenant.getId(), employeeCode);
+        if (existingOpt.isEmpty() && StringUtils.hasText(request.email())) {
+            existingOpt = identityRecordRepository.findByTenantIdAndEmailIgnoreCase(
+                    tenant.getId(),
+                    request.email().trim()
+            );
+        }
 
         if (existingOpt.isPresent()) {
             IdentityRecordEntity existing = existingOpt.get();
-            if (existing.getIdentitySource() != IdentitySource.HRM) {
-                recordAudit(correlationId, operationId, actor, tenant.getId(),
-                        "HRM_" + request.eventType().name(), existing.getId().toString(), "DENIED",
-                        Map.of("reason", "non_hrm_identity_source",
-                                "identitySource", existing.getIdentitySource().name(),
-                                "employeeCode", employeeCode));
-                throw new ConflictException(
-                        "Cannot apply HRM event to non-HRM identity " + employeeCode
-                                + " (source=" + existing.getIdentitySource() + ")"
-                );
-            }
-            if (existing.getSourceVersion() >= request.sourceVersion()) {
+            if (existing.getIdentitySource() == IdentitySource.HRM
+                    && existing.getSourceVersion() >= request.sourceVersion()) {
                 recordAudit(correlationId, operationId, actor, tenant.getId(),
                         "HRM_" + request.eventType().name(), existing.getId().toString(),
                         HrmSyncResult.OUTCOME_IGNORED_STALE,
@@ -146,7 +142,9 @@ public class HrmSyncService {
         }
 
         return switch (request.eventType()) {
-            case USER_CREATED -> handleUserCreated(tenant, existingOpt, request, employeeCode, operationId, correlationId, actor);
+            case USER_CREATED -> existingOpt.isPresent()
+                    ? handleUserUpdated(tenant, existingOpt, request, employeeCode, operationId, correlationId, actor)
+                    : handleUserCreated(tenant, existingOpt, request, employeeCode, operationId, correlationId, actor);
             case USER_UPDATED -> handleUserUpdated(tenant, existingOpt, request, employeeCode, operationId, correlationId, actor);
             case USER_DISABLED -> handleUserDisabled(tenant, existingOpt, request, employeeCode, operationId, correlationId, actor);
             case USER_ENABLED -> handleUserEnabled(tenant, existingOpt, request, employeeCode, operationId, correlationId, actor);
@@ -350,6 +348,33 @@ public class HrmSyncService {
         IdentityRecordEntity existing = existingOpt.orElseThrow(() ->
                 new NotFoundException("Identity not found for employeeCode=" + employeeCode + " in tenant " + tenant.getSlug()));
 
+        if (existing.isLegalHold()) {
+            recordAudit(correlationId, operationId, actor, tenant.getId(),
+                    "HRM_USER_DISABLED", existing.getId().toString(), "DENIED",
+                    Map.of("reason", "LEGAL_HOLD", "employeeCode", employeeCode));
+            throw new ConflictException(
+                    "LEGAL_HOLD: Identity " + employeeCode + " is under legal hold and cannot be disabled by HRM"
+            );
+        }
+
+        if (tenantAdminGuard.isCompanyOwner(tenant.getId(), existing.getIssuer(), existing.getSubject())) {
+            recordAudit(correlationId, operationId, actor, tenant.getId(),
+                    "HRM_USER_DISABLED", existing.getId().toString(), "DENIED",
+                    Map.of("reason", "COMPANY_OWNER_PROTECTED", "employeeCode", employeeCode));
+            throw new ConflictException(
+                    "COMPANY_OWNER_PROTECTED: HRM cannot disable an active Company Owner"
+            );
+        }
+
+        if (tenantAdminGuard.isLastActiveTenantAdmin(tenant.getId(), existing.getIssuer(), existing.getSubject())) {
+            recordAudit(correlationId, operationId, actor, tenant.getId(),
+                    "HRM_USER_DISABLED", existing.getId().toString(), "DENIED",
+                    Map.of("reason", "LAST_ADMIN", "employeeCode", employeeCode));
+            throw new ConflictException(
+                    "LAST_ADMIN: HRM cannot disable the last active TENANT_ADMIN"
+            );
+        }
+
         keycloakAdminGateway.setUserEnabled(tenant.getSlug(), existing.getSubject(), false);
         keycloakAdminGateway.revokeUserSessions(tenant.getSlug(), existing.getSubject());
 
@@ -497,6 +522,15 @@ public class HrmSyncService {
                     Map.of("reason", "LEGAL_HOLD", "employeeCode", employeeCode));
             throw new ConflictException(
                     "LEGAL_HOLD: Identity " + employeeCode + " is under legal hold and cannot be deleted"
+            );
+        }
+
+        if (tenantAdminGuard.isCompanyOwner(tenant.getId(), existing.getIssuer(), existing.getSubject())) {
+            recordAudit(correlationId, operationId, actor, tenant.getId(),
+                    "HRM_USER_DELETED", existing.getId().toString(), "DENIED",
+                    Map.of("reason", "COMPANY_OWNER_PROTECTED", "employeeCode", employeeCode));
+            throw new ConflictException(
+                    "COMPANY_OWNER_PROTECTED: cannot delete active Company Owner"
             );
         }
 

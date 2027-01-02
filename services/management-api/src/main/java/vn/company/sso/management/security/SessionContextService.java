@@ -225,7 +225,10 @@ public class SessionContextService {
                     && StringUtils.hasText(app.getFqdn())) {
                 String code = app.getAppCode().trim().toLowerCase(Locale.ROOT);
                 String fqdn = app.getFqdn().trim();
-                String url = fqdn.startsWith("http://") || fqdn.startsWith("https://") ? fqdn : ("https://" + fqdn);
+                String baseUrl = fqdn.startsWith("http://") || fqdn.startsWith("https://") ? fqdn : ("https://" + fqdn);
+                String url = "hrm".equals(code)
+                        ? baseUrl.replaceAll("/+$", "") + "/api/auth/login?tenant=" + tenant.getSlug()
+                        : baseUrl;
                 launchUrlByCode.putIfAbsent(code, url);
             }
         }

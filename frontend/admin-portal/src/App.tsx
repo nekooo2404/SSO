@@ -83,6 +83,41 @@ type SessionStatus = "loading" | "authenticated" | "unauthenticated" | "error";
 type ThemeMode = "light" | "dark";
 
 export const REMEMBERED_COMPANY_ID_KEY = "qts_sso_company_id";
+const CONTINUE_APP_STORAGE_KEY = "qts_sso_continue_app";
+
+function captureContinueAppIntent(): { appCode: string; returnTo: string | null } | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const fromUrl = params.get("continue_app")?.trim().toLowerCase();
+    const rawReturn = params.get("return_to")?.trim() ?? null;
+    const safeReturn =
+      rawReturn && rawReturn.startsWith("/") && !rawReturn.startsWith("//") ? rawReturn : null;
+    if (fromUrl && /^[a-z0-9_-]{2,32}$/.test(fromUrl)) {
+      const payload = { appCode: fromUrl, returnTo: safeReturn };
+      window.sessionStorage.setItem(CONTINUE_APP_STORAGE_KEY, JSON.stringify(payload));
+      return payload;
+    }
+    const stored = window.sessionStorage.getItem(CONTINUE_APP_STORAGE_KEY);
+    if (!stored) return null;
+    const parsed = JSON.parse(stored) as { appCode?: string; returnTo?: string | null };
+    if (parsed?.appCode && /^[a-z0-9_-]{2,32}$/.test(parsed.appCode)) {
+      return { appCode: parsed.appCode, returnTo: parsed.returnTo ?? null };
+    }
+  } catch {
+    // Ignore storage restrictions
+  }
+  return null;
+}
+
+function clearContinueAppIntent(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.removeItem(CONTINUE_APP_STORAGE_KEY);
+  } catch {
+    // Ignore storage restrictions
+  }
+}
 
 function readRememberedCompanyId(): string {
   if (typeof window === "undefined") return "";
@@ -257,6 +292,28 @@ export function App() {
       document.documentElement.setAttribute("data-theme", theme);
     }
   }, [theme]);
+
+  // ADR-0005 Q8: Seamless Multi-Tenant Return Handshake (`?continue_app=hrm`).
+  // Captures return intent before login and redirects strictly to the backend-verified
+  // `applications.fqdn` launchUrl as soon as the user has a valid SSO session.
+  useEffect(() => {
+    const intent = captureContinueAppIntent();
+    if (!intent || sessionStatus !== "authenticated" || !currentUser) return;
+    const targetApp = (currentUser.entitledApps ?? []).find(
+      (app) => app.productCode.toLowerCase() === intent.appCode && Boolean(app.launchUrl)
+    );
+    clearContinueAppIntent();
+    if (!targetApp?.launchUrl) return;
+    try {
+      const dest = new URL(targetApp.launchUrl);
+      if (intent.returnTo) {
+        dest.searchParams.set("returnTo", intent.returnTo);
+      }
+      window.location.assign(dest.toString());
+    } catch {
+      // Ignore invalid URL
+    }
+  }, [sessionStatus, currentUser]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
