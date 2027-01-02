@@ -15,6 +15,8 @@ if [ -f "$ENV_FILE" ]; then
   set +a
 fi
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
 send_telegram() {
   local text="$1"
   if [ -n "${ALERT_TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${ALERT_TELEGRAM_CHAT_ID:-}" ]; then
@@ -25,47 +27,24 @@ send_telegram() {
   fi
 }
 
-send_email_alert() {
-  local subject="$1"
-  local body="$2"
-  if [ -n "${ALERT_EMAIL_TO:-}" ] && [ -n "${SSO_REALM_SMTP_HOST:-}" ] && [ -n "${SSO_REALM_SMTP_USER:-}" ] && [ -n "${SSO_REALM_SMTP_PASSWORD:-}" ]; then
-    ALERT_SUBJECT="$subject" ALERT_BODY="$body" python3 - <<'PY' >/dev/null 2>&1 || true
-import os, smtplib
-from email.message import EmailMessage
-
-host = os.environ["SSO_REALM_SMTP_HOST"]
-port = int(os.environ.get("SSO_REALM_SMTP_PORT", "465"))
-user = os.environ["SSO_REALM_SMTP_USER"]
-pw = os.environ["SSO_REALM_SMTP_PASSWORD"]
-sender = os.environ.get("SSO_REALM_SMTP_FROM", user)
-rcpts = [r.strip() for r in os.environ["ALERT_EMAIL_TO"].split(",") if r.strip()]
-if not rcpts:
-    raise SystemExit(0)
-
-msg = EmailMessage()
-msg["From"] = f"QTS Ops Watchdog <{sender}>"
-msg["To"] = ", ".join(rcpts)
-msg["Subject"] = os.environ["ALERT_SUBJECT"]
-msg.set_content(os.environ["ALERT_BODY"] + "\n")
-
-if port == 465:
-    with smtplib.SMTP_SSL(host, port, timeout=15) as s:
-        s.login(user, pw)
-        s.send_message(msg)
-else:
-    with smtplib.SMTP(host, port, timeout=15) as s:
-        s.starttls()
-        s.login(user, pw)
-        s.send_message(msg)
-PY
-  fi
-}
-
 notify_ops() {
-  local subject="$1"
-  local text="$2"
-  send_telegram "$text"
-  send_email_alert "$subject" "$text"
+  local severity="$1"
+  local subject="$2"
+  local title="$3"
+  local summary="$4"
+  local detail_status="$5"
+  local detail_info="$6"
+  send_telegram "${subject} — ${detail_info}"
+  if [ -n "${ALERT_EMAIL_TO:-}" ] && [ -f "${SCRIPT_DIR}/send-qts-ops-email.py" ]; then
+    python3 "${SCRIPT_DIR}/send-qts-ops-email.py" \
+      --severity "$severity" \
+      --subject "$subject" \
+      --title "$title" \
+      --summary "$summary" \
+      --detail "Máy chủ=$(hostname)" \
+      --detail "Trạng thái=${detail_status}" \
+      --detail "Chi tiết=${detail_info}" >/dev/null 2>&1 || true
+  fi
 }
 
 ISSUES=()
@@ -73,15 +52,15 @@ ISSUES=()
 # 1. Check live SSO Trust Status endpoint
 SSO_BODY="$(curl -fsS --max-time 12 "$SSO_TRUST_URL" 2>/dev/null || true)"
 if [ -z "$SSO_BODY" ]; then
-  ISSUES+=("SSO Trust endpoint unreachable (${SSO_TRUST_URL})")
+  ISSUES+=("Không thể kết nối cổng trạng thái SSO (${SSO_TRUST_URL})")
 elif ! echo "$SSO_BODY" | grep -q '"overallStatus":"OPERATIONAL"'; then
-  ISSUES+=("SSO reported non-OPERATIONAL status")
+  ISSUES+=("Hệ thống SSO báo trạng thái chưa ổn định (DEGRADED)")
 fi
 
 # 2. Check live QSystem endpoint
 QS_CODE="$(curl -s -o /dev/null -w '%{http_code}' --max-time 12 "$QSYSTEM_URL" || echo "000")"
 if [ "$QS_CODE" != "200" ] && [ "$QS_CODE" != "302" ] && [ "$QS_CODE" != "307" ]; then
-  ISSUES+=("QSystem endpoint returned HTTP ${QS_CODE}")
+  ISSUES+=("Cổng QSystem phản hồi mã lỗi HTTP ${QS_CODE}")
 fi
 
 # 3. Check unhealthy/restarting/exited critical containers (excluding clean Exited (0) one-shot init/migrate jobs)
@@ -90,7 +69,7 @@ UNHEALTHY="$(docker ps -a --format '{{.Names}}:{{.Status}}' \
   | grep -vE -- '-(s3-init|migrate)(-[0-9]+)?:Exited \(0\)' \
   | grep -iE 'unhealthy|restarting|exited' || true)"
 if [ -n "$UNHEALTHY" ]; then
-  ISSUES+=("Unhealthy containers: ${UNHEALTHY}")
+  ISSUES+=("Container gặp sự cố: ${UNHEALTHY}")
 fi
 
 PREV_STATE="OK"
@@ -105,7 +84,12 @@ if [ "${#ISSUES[@]}" -gt 0 ]; then
   echo "[watchdog][${NOW_UTC}] ALERT: ${SUMMARY}"
   if [ "$PREV_STATE" != "ALERT" ]; then
     echo "ALERT" > "$STATE_FILE"
-    notify_ops "[QTS SLA ALERT] $(hostname)" "[QTS SLA ALERT] ${NOW_UTC} — ${SUMMARY}"
+    notify_ops "critical" \
+      "[QTS SSO] Cảnh báo sự cố hệ thống cần kiểm tra ngay" \
+      "Phát hiện sự cố trên hệ thống QTS SSO & QSystem" \
+      "Bộ giám sát tự động (Watchdog) vừa phát hiện thành phần dịch vụ hoạt động bất thường. Vui lòng kiểm tra ngay để đảm bảo dịch vụ không gián đoạn." \
+      "Đang cảnh báo (Cần xử lý)" \
+      "${SUMMARY}"
   fi
   exit 0
 fi
@@ -113,7 +97,12 @@ fi
 echo "[watchdog][${NOW_UTC}] OK (SSO=OPERATIONAL, QSystem=${QS_CODE})"
 if [ "$PREV_STATE" = "ALERT" ]; then
   echo "OK" > "$STATE_FILE"
-  notify_ops "[QTS SLA RECOVERED] $(hostname)" "[QTS SLA RECOVERED] ${NOW_UTC} — All QTS SSO & QSystem services back to OPERATIONAL."
+  notify_ops "resolved" \
+    "[QTS SSO] Hệ thống đã khôi phục hoạt động ổn định" \
+    "Toàn bộ dịch vụ QTS SSO & QSystem đã ổn định trở lại" \
+    "Bộ giám sát tự động xác nhận toàn bộ các thành phần cốt lõi đã quay lại trạng thái hoạt động bình thường." \
+    "Ổn định (OPERATIONAL)" \
+    "SSO=Hoạt động bình thường · QSystem HTTP ${QS_CODE}"
 else
   echo "OK" > "$STATE_FILE"
 fi

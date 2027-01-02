@@ -36,6 +36,7 @@ services:
       - "127.0.0.1:9093:9093"
     volumes:
       - ${ALERTMANAGER_CONFIG_FILE:-../observability/alertmanager.yml}:/etc/alertmanager/alertmanager.yml:ro
+      - ../observability/qts-email.tmpl:/etc/alertmanager/templates/qts-email.tmpl:ro
       - alertmanager_data:/alertmanager
     networks:
       - sso-internal

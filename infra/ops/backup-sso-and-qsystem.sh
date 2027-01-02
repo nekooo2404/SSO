@@ -23,6 +23,8 @@ OFFSITE_SSH_KEY="${BACKUP_OFFSITE_SSH_KEY:-/home/dev/.ssh/qts_backup_ed25519}"
 OFFSITE_SSH_PORT="${BACKUP_OFFSITE_SSH_PORT:-24700}"
 S3_URI="${BACKUP_S3_URI:-}"
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
 send_telegram() {
   local text="$1"
   if [ -n "${ALERT_TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${ALERT_TELEGRAM_CHAT_ID:-}" ]; then
@@ -33,54 +35,36 @@ send_telegram() {
   fi
 }
 
-send_email_alert() {
-  local subject="$1"
-  local body="$2"
-  if [ -n "${ALERT_EMAIL_TO:-}" ] && [ -n "${SSO_REALM_SMTP_HOST:-}" ] && [ -n "${SSO_REALM_SMTP_USER:-}" ] && [ -n "${SSO_REALM_SMTP_PASSWORD:-}" ]; then
-    ALERT_SUBJECT="$subject" ALERT_BODY="$body" python3 - <<'PY' >/dev/null 2>&1 || true
-import os, smtplib
-from email.message import EmailMessage
-
-host = os.environ["SSO_REALM_SMTP_HOST"]
-port = int(os.environ.get("SSO_REALM_SMTP_PORT", "465"))
-user = os.environ["SSO_REALM_SMTP_USER"]
-pw = os.environ["SSO_REALM_SMTP_PASSWORD"]
-sender = os.environ.get("SSO_REALM_SMTP_FROM", user)
-rcpts = [r.strip() for r in os.environ["ALERT_EMAIL_TO"].split(",") if r.strip()]
-if not rcpts:
-    raise SystemExit(0)
-
-msg = EmailMessage()
-msg["From"] = f"QTS Ops Alert <{sender}>"
-msg["To"] = ", ".join(rcpts)
-msg["Subject"] = os.environ["ALERT_SUBJECT"]
-msg.set_content(os.environ["ALERT_BODY"] + "\n")
-
-if port == 465:
-    with smtplib.SMTP_SSL(host, port, timeout=15) as s:
-        s.login(user, pw)
-        s.send_message(msg)
-else:
-    with smtplib.SMTP(host, port, timeout=15) as s:
-        s.starttls()
-        s.login(user, pw)
-        s.send_message(msg)
-PY
-  fi
-}
-
 notify_ops() {
-  local subject="$1"
-  local text="$2"
-  send_telegram "$text"
-  send_email_alert "$subject" "$text"
+  local severity="$1"
+  local subject="$2"
+  local title="$3"
+  local summary="$4"
+  local detail_status="$5"
+  local detail_info="$6"
+  send_telegram "${subject} — ${detail_info}"
+  if [ -n "${ALERT_EMAIL_TO:-}" ] && [ -f "${SCRIPT_DIR}/send-qts-ops-email.py" ]; then
+    python3 "${SCRIPT_DIR}/send-qts-ops-email.py" \
+      --severity "$severity" \
+      --subject "$subject" \
+      --title "$title" \
+      --summary "$summary" \
+      --detail "Máy chủ=$(hostname)" \
+      --detail "Trạng thái=${detail_status}" \
+      --detail "Chi tiết=${detail_info}" >/dev/null 2>&1 || true
+  fi
 }
 
 on_error() {
   local line="$1"
-  local msg="[QTS BACKUP FAILED] Host=$(hostname) Line=${line} Time=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-  echo "$msg" >&2
-  notify_ops "[QTS BACKUP FAILED] $(hostname)" "$msg"
+  local msg="Tiến trình sao lưu dữ liệu gặp lỗi tại dòng ${line} trên máy chủ $(hostname)."
+  echo "[QTS BACKUP FAILED] ${msg}" >&2
+  notify_ops "critical" \
+    "[QTS SSO] Cảnh báo: Sao lưu dữ liệu định kỳ thất bại" \
+    "Tiến trình sao lưu mã hóa QTS gặp sự cố" \
+    "Tác vụ sao lưu tự động cơ sở dữ liệu PostgreSQL & Vault Raft đã dừng đột ngột. Vui lòng kiểm tra nhật ký backup.log ngay." \
+    "Thất bại (Cần kiểm tra)" \
+    "${msg}"
   exit 1
 }
 trap 'on_error $LINENO' ERR
@@ -196,5 +180,10 @@ fi
 
 echo "[backup] Completed successfully (${SIZE_HUMAN}, ${OFFSITE_STATUS})"
 if [ "${ALERT_TELEGRAM_DAILY_BACKUP_OK:-false}" = "true" ]; then
-  notify_ops "[QTS BACKUP OK] ${STAMP}" "[QTS BACKUP OK] ${STAMP} · Size=${SIZE_HUMAN} · Offsite=${OFFSITE_STATUS}"
+  notify_ops "backup_ok" \
+    "[QTS SSO] Sao lưu dữ liệu mã hóa hằng ngày hoàn tất" \
+    "Bản sao lưu dữ liệu QTS đã được mã hóa & đồng bộ an toàn" \
+    "Hệ thống đã hoàn tất sao lưu PostgreSQL và Vault Raft Snapshot, mã hóa AES-256-CBC và đồng bộ sang máy chủ dự phòng." \
+    "Thành công" \
+    "Mã bản sao: ${STAMP} · Dung lượng: ${SIZE_HUMAN} · Lưu trữ: ${OFFSITE_STATUS}"
 fi

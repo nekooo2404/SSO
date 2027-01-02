@@ -8,8 +8,8 @@ groups:
           severity: critical
           service: keycloak
         annotations:
-          summary: "Keycloak instance is unreachable"
-          description: "Prometheus cannot scrape Keycloak management metrics on {{ $labels.instance }} for 30s."
+          summary: "Dịch vụ xác thực Keycloak không thể kết nối"
+          description: "Hệ thống giám sát không thể thu thập chỉ số từ Keycloak ({{ $labels.instance }}) trong hơn 30 giây."
 
       - alert: ManagementApiDown
         expr: up{job="management-api"} == 0
@@ -18,8 +18,8 @@ groups:
           severity: critical
           service: management-api
         annotations:
-          summary: "SSO management-api instance is down"
-          description: "Prometheus cannot scrape management-api on {{ $labels.instance }} for 30s."
+          summary: "Dịch vụ quản trị SSO (management-api) đang ngừng hoạt động"
+          description: "Hệ thống giám sát không thể thu thập chỉ số từ management-api ({{ $labels.instance }}) trong hơn 30 giây."
 
       - alert: SsoWorkerDown
         expr: up{job="sso-worker"} == 0
@@ -28,8 +28,8 @@ groups:
           severity: critical
           service: sso-worker
         annotations:
-          summary: "SSO outbox/probe worker is down"
-          description: "Prometheus cannot scrape sso-worker on {{ $labels.instance }} for 30s."
+          summary: "Tiến trình xử lý đồng bộ SSO (sso-worker) đang ngừng hoạt động"
+          description: "Hệ thống giám sát không thể thu thập chỉ số từ sso-worker ({{ $labels.instance }}) trong hơn 30 giây."
 
   - name: sso_auth_and_security
     rules:
@@ -40,8 +40,8 @@ groups:
           severity: critical
           component: auth
         annotations:
-          summary: "Elevated HTTP 5xx error rate across SSO services"
-          description: "Aggregate 5xx error ratio exceeded 5% (>= 3 errors) over the last 5 minutes."
+          summary: "Tỷ lệ lỗi máy chủ HTTP 5xx trên hệ thống SSO tăng cao"
+          description: "Tỷ lệ lỗi 5xx tổng hợp vượt quá 5% (từ 3 lỗi trở lên) trong 5 phút gần nhất."
 
       - alert: HighTokenEndpointLatencyP95
         expr: histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{job="keycloak",uri=~".*/protocol/(openid-connect|\\{protocol\\})/token.*"}[5m]))) > 1.5
@@ -50,8 +50,8 @@ groups:
           severity: warning
           service: keycloak
         annotations:
-          summary: "Keycloak token endpoint P95 latency exceeds 1.5s"
-          description: "P95 latency on OIDC token issuance/refresh exceeded 1.5 seconds over 5m."
+          summary: "Độ trễ cấp phát phiên đăng nhập (P95) vượt quá 1,5 giây"
+          description: "Độ trễ P95 tại điểm cấp phát/gia hạn token OIDC của Keycloak vượt quá 1,5 giây trong 5 phút gần nhất."
 
       - alert: BruteForceOrRateLimitSpike
         expr: (sum(rate(http_server_requests_seconds_count{status="429"}[5m])) > 1) or (sum(rate(http_server_requests_seconds_count{job="keycloak",status=~"401|403|429"}[5m])) > 2) or (sum(rate(sso_jwt_rejected_total[5m])) > 5) or (sum(rate(nginx_ingress_controller_requests{status="429"}[5m])) > 1)
@@ -60,8 +60,8 @@ groups:
           severity: warning
           component: edge-security
         annotations:
-          summary: "Spike in HTTP 429 rate-limit rejections or auth brute-force failures"
-          description: "Elevated HTTP 429 rate-limiting, Keycloak 401/403/429 rejections, or JWT validation rejections detected over 5m."
+          summary: "Phát hiện lưu lượng đăng nhập bất thường hoặc kích hoạt giới hạn tốc độ (HTTP 429)"
+          description: "Ghi nhận tỷ lệ chặn HTTP 429, lỗi xác thực 401/403 hoặc từ chối JWT tăng đột biến trong 5 phút gần nhất."
 
       - alert: JwtUnknownKidAttackStorm
         expr: sum(rate(sso_jwt_rejected_total{reason="UNKNOWN_KID"}[5m])) > 0.5
@@ -70,8 +70,8 @@ groups:
           severity: critical
           component: jwt-validation
         annotations:
-          summary: "Sustained unknown-kid JWT rejection storm detected"
-          description: "Applications are rejecting JWTs with UNKNOWN_KID at > 0.5 req/s (possible JWKS cache-busting attack)."
+          summary: "Phát hiện làn sóng yêu cầu JWT có mã khóa không hợp lệ (UNKNOWN_KID)"
+          description: "Các ứng dụng đang từ chối JWT với lý do UNKNOWN_KID ở mức trên 0,5 yêu cầu/giây (nghi ngờ tấn công làm tràn bộ đệm JWKS)."
 
       - alert: JwksRefreshFailureOrStaleActive
         expr: sum(increase(sso_jwt_rejected_total{reason="JWKS_UNAVAILABLE"}[5m])) > 0
@@ -80,8 +80,8 @@ groups:
           severity: critical
           component: jwks
         annotations:
-          summary: "JWKS refresh failure or stale-window exhaustion active"
-          description: "Applications rejected Bearer JWTs with JWKS_UNAVAILABLE during the last 5 minutes."
+          summary: "Lỗi làm mới khóa công khai JWKS hoặc hết hạn bộ đệm"
+          description: "Các ứng dụng đã từ chối Bearer JWT với lỗi JWKS_UNAVAILABLE trong 5 phút gần nhất."
 
   - name: sso_lifecycle_and_governance
     rules:
@@ -92,8 +92,8 @@ groups:
           severity: warning
           service: management-api
         annotations:
-          summary: "Lifecycle outbox pending backlog exceeds 100 events"
-          description: "Pending outbox events count is {{ $value }}, indicating relay slowdown or broker disruption."
+          summary: "Hàng đợi đồng bộ sự kiện tài khoản vượt quá 100 bản ghi"
+          description: "Hiện có {{ $value }} sự kiện đồng bộ đang chờ xử lý, cho thấy tốc độ đẩy sự kiện chậm hoặc gián đoạn RabbitMQ."
 
       - alert: OutboxDeliveryLagOver60s
         expr: sso_delivery_max_lag_seconds > 60
@@ -102,8 +102,8 @@ groups:
           severity: critical
           service: management-api
         annotations:
-          summary: "Lifecycle event delivery lag exceeded 60 seconds"
-          description: "Oldest pending per-app delivery has been unacknowledged for {{ $value }}s (SLA <= 60s)."
+          summary: "Độ trễ đồng bộ sự kiện tài khoản vượt ngưỡng 60 giây"
+          description: "Bản ghi đồng bộ cũ nhất chưa được ứng dụng xác nhận đã chờ {{ $value }} giây (vượt SLA 60 giây)."
 
       - alert: LifecycleDlqNonZero
         expr: sso_outbox_dlq_count > 0
@@ -112,8 +112,8 @@ groups:
           severity: critical
           service: management-api
         annotations:
-          summary: "Non-zero lifecycle outbox or delivery DLQ count"
-          description: "There are {{ $value }} FAILED/DLQ outbox events or deliveries requiring operator inspection/retry."
+          summary: "Phát hiện sự kiện đồng bộ bị lỗi trong hàng đợi DLQ"
+          description: "Hiện có {{ $value }} sự kiện/lượt gửi đồng bộ ở trạng thái FAILED/DLQ cần quản trị viên kiểm tra và gửi lại."
 
       - alert: SsrfProbeAttemptsDetected
         expr: sum(increase(sso_probe_ssrf_blocked_total[5m])) > 0
@@ -122,8 +122,8 @@ groups:
           severity: critical
           service: sso-worker
         annotations:
-          summary: "Anti-SSRF IP probe guard blocked one or more targets"
-          description: "sso-worker blocked {{ $value }} probe attempt(s) targeting restricted IPs, unapproved CIDRs, or forbidden redirects in the last 5m."
+          summary: "Cơ chế chống SSRF đã chặn một hoặc nhiều kết nối đáng ngờ"
+          description: "sso-worker đã chặn {{ $value }} lượt kiểm tra nhắm tới IP hạn chế, dải mạng chưa duyệt hoặc chuyển hướng bị cấm trong 5 phút gần nhất."
 
       - alert: HrmBulkThrottleTriggered
         expr: sum(increase(sso_hrm_bulk_throttled_total[5m])) > 0
@@ -132,8 +132,8 @@ groups:
           severity: warning
           service: management-api
         annotations:
-          summary: "HRM inbound bulk throttle triggered"
-          description: "management-api throttled {{ $value }} HRM identity sync request(s) in the last 5m."
+          summary: "Giới hạn tốc độ đồng bộ nhân sự hàng loạt từ HRM đã kích hoạt"
+          description: "management-api đã tiết lưu {{ $value }} yêu cầu đồng bộ danh tính từ HRM trong 5 phút gần nhất."
 
   - name: qsystem_slo_alerts
     interval: 30s
@@ -145,8 +145,8 @@ groups:
           severity: critical
           service: qsystem-api
         annotations:
-          summary: "QSystem API instance is unreachable"
-          description: "Prometheus cannot scrape {{ $labels.instance }} for more than 1 minute."
+          summary: "Dịch vụ QSystem API không thể kết nối"
+          description: "Hệ thống giám sát không thể kết nối tới {{ $labels.instance }} trong hơn 1 phút."
 
       - alert: QSystemHttp5xxRateHigh
         expr: |
@@ -160,8 +160,8 @@ groups:
           severity: critical
           service: qsystem-api
         annotations:
-          summary: "QSystem HTTP 5xx error rate exceeds 0.1% SLO"
-          description: "5xx error rate is {{ $value | humanizePercentage }} over the last 5m (SLO < 0.1%)."
+          summary: "Tỷ lệ lỗi HTTP 5xx của QSystem vượt ngưỡng cam kết 0,1%"
+          description: "Tỷ lệ lỗi 5xx đạt {{ $value | humanizePercentage }} trong 5 phút gần nhất (ngưỡng SLO dưới 0,1%)."
 
       - alert: QSystemReadLatencyP95High
         expr: qsystem_http_route_p95_ms{route=~"GET .*",route!~".*(analytics|dashboard|summary).*"} > 300
@@ -170,8 +170,8 @@ groups:
           severity: warning
           service: qsystem-api
         annotations:
-          summary: "QSystem Read API p95 latency exceeds 300ms SLO"
-          description: "Route {{ $labels.route }} p95 latency is {{ $value }}ms (SLO <= 300ms)."
+          summary: "Độ trễ API đọc dữ liệu (P95) của QSystem vượt quá 300ms"
+          description: "Đường dẫn {{ $labels.route }} có độ trễ P95 là {{ $value }}ms (ngưỡng SLO tối đa 300ms)."
 
       - alert: QSystemWriteLatencyP95High
         expr: qsystem_http_route_p95_ms{route=~"(POST|PUT|PATCH|DELETE) .*"} > 500
@@ -180,8 +180,8 @@ groups:
           severity: warning
           service: qsystem-api
         annotations:
-          summary: "QSystem Write API p95 latency exceeds 500ms SLO"
-          description: "Route {{ $labels.route }} p95 latency is {{ $value }}ms (SLO <= 500ms)."
+          summary: "Độ trễ API ghi dữ liệu (P95) của QSystem vượt quá 500ms"
+          description: "Đường dẫn {{ $labels.route }} có độ trễ P95 là {{ $value }}ms (ngưỡng SLO tối đa 500ms)."
 
       - alert: QSystemDashboardLatencyP95High
         expr: qsystem_http_route_p95_ms{route=~"GET .*(analytics|dashboard|summary).*"} > 1000
@@ -190,8 +190,8 @@ groups:
           severity: warning
           service: qsystem-api
         annotations:
-          summary: "QSystem Dashboard API p95 latency exceeds 1000ms SLO"
-          description: "Dashboard route {{ $labels.route }} p95 latency is {{ $value }}ms (SLO <= 1000ms)."
+          summary: "Độ trễ API báo cáo tổng quan (P95) của QSystem vượt quá 1.000ms"
+          description: "Đường dẫn báo cáo {{ $labels.route }} có độ trễ P95 là {{ $value }}ms (ngưỡng SLO tối đa 1.000ms)."
 
       - alert: QSystemEventLoopLagHigh
         expr: qsystem_event_loop_delay_p95_ms > 100
@@ -200,8 +200,8 @@ groups:
           severity: warning
           service: qsystem-api
         annotations:
-          summary: "QSystem Node.js event loop p95 lag > 100ms"
-          description: "API event loop p95 delay is {{ $value }}ms; inspect blocking CPU work or GC pressure."
+          summary: "Độ trễ vòng lặp xử lý (Event Loop P95) của QSystem vượt 100ms"
+          description: "Độ trễ Event Loop P95 đạt {{ $value }}ms; cần kiểm tra tác vụ chiếm CPU hoặc áp lực bộ nhớ."
 
       - alert: QSystemOutboxDeadLetterDetected
         expr: qsystem_outbox_events_depth{status="dead"} > 0
@@ -210,8 +210,8 @@ groups:
           severity: warning
           service: qsystem-api
         annotations:
-          summary: "QSystem outbox domain events in DEAD letter queue"
-          description: "{{ $value }} domain events require inspection and replay."
+          summary: "Phát hiện sự kiện nghiệp vụ QSystem bị lỗi (hàng đợi DEAD)"
+          description: "Hiện có {{ $value }} sự kiện nghiệp vụ cần kiểm tra và phát lại."
 
       - alert: QSystemBackgroundJobsDeadLetterDetected
         expr: qsystem_background_jobs_depth{status="dead"} > 0
@@ -220,8 +220,8 @@ groups:
           severity: warning
           service: qsystem-api
         annotations:
-          summary: "QSystem background jobs in DEAD letter queue"
-          description: "{{ $value }} background jobs entered DEAD status."
+          summary: "Phát hiện tác vụ nền QSystem chuyển sang trạng thái lỗi (DEAD)"
+          description: "Hiện có {{ $value }} tác vụ nền thất bại hoàn toàn và cần đội kỹ thuật kiểm tra."
 
       - alert: QSystemNotificationDeadLetterDetected
         expr: qsystem_notifications_depth{status="dead"} > 0
@@ -230,5 +230,5 @@ groups:
           severity: warning
           service: qsystem-api
         annotations:
-          summary: "QSystem notification outbox rows in DEAD status"
-          description: "{{ $value }} notification rows exhausted retries."
+          summary: "Phát hiện thông báo QSystem không thể gửi đi (DEAD)"
+          description: "Hiện có {{ $value }} bản ghi thông báo đã hết số lần thử lại."
