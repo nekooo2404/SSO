@@ -327,27 +327,47 @@ h2 {
     padding: 2.75rem 3rem;
     min-height: 100dvh;
     border-bottom: 0;
-    border-right: 1px solid #e2eaf4;
+    background: #061126;
+    color: rgba(226, 232, 240, 0.88);
+    border-right: 1px solid rgba(148, 163, 184, 0.16);
   }
 
   [data-theme="dark"] .auth-brand-panel {
-    border-right-color: rgba(226, 232, 240, 0.08);
+    background: #050d1e;
+    border-right-color: rgba(148, 163, 184, 0.14);
   }
 }
 
-.auth-brand-arcs {
+.auth-brand-artwork {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
+  object-fit: cover;
+  object-position: center;
   pointer-events: none;
-  color: #2563eb;
-  opacity: 0.08;
+  user-select: none;
+  transform: scale(1.015);
 }
 
-[data-theme="dark"] .auth-brand-arcs {
-  color: #93c5fd;
-  opacity: 0.09;
+.auth-brand-scrim {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(
+      112deg,
+      rgba(4, 11, 27, 0.72) 0%,
+      rgba(6, 17, 38, 0.34) 52%,
+      rgba(6, 17, 38, 0.08) 100%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(4, 11, 27, 0.32) 0%,
+      rgba(4, 11, 27, 0) 26%,
+      rgba(4, 11, 27, 0) 68%,
+      rgba(4, 11, 27, 0.68) 100%
+    );
 }
 
 .auth-brand-content {

@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import qtsLogo from "../assets/qts-logo.png";
+import loginHeroBg from "../assets/login-hero-bg.jpg";
 import { getMessages, localizeKeycloakMessage, resolveLang } from "./i18n";
 
 interface TemplateProps {
@@ -174,32 +175,23 @@ export function Template({
   return (
     <div className="auth-shell">
       <aside className="auth-brand-panel" aria-label={t.brandName}>
-        <svg
+        <img
+          src={loginHeroBg}
+          alt=""
           aria-hidden="true"
-          viewBox="0 0 420 820"
-          preserveAspectRatio="xMidYMid slice"
-          fill="none"
-          className="auth-brand-arcs"
-        >
-          <circle cx="380" cy="720" r="320" stroke="currentColor" strokeWidth="1" />
-          <circle cx="380" cy="720" r="220" stroke="currentColor" strokeWidth="1" />
-          <circle cx="380" cy="720" r="120" stroke="currentColor" strokeWidth="1" />
-          <path
-            d="M-40 180C90 120 210 155 310 260C365 318 405 385 440 460"
-            stroke="currentColor"
-            strokeWidth="1"
-          />
-        </svg>
+          className="auth-brand-artwork hidden lg:block"
+        />
+        <div className="auth-brand-scrim hidden lg:block" aria-hidden="true" />
 
         <div className="auth-brand-content flex items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-2.5">
+          <div className="flex min-w-0 items-center gap-3">
             {/* QTS-First Co-branding Lockup: QTS logo is always prominently anchored */}
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center lg:h-10 lg:w-10 lg:rounded-xl lg:bg-white/10 lg:p-1.5 lg:ring-1 lg:ring-white/15 lg:backdrop-blur-md">
               {!logoFailed ? (
                 <img
                   src={qtsLogo}
                   alt="QTS"
-                  className="h-8 w-8 object-contain"
+                  className="h-7 w-7 object-contain"
                   onError={() => setLogoFailed(true)}
                 />
               ) : (
@@ -210,7 +202,7 @@ export function Template({
             </div>
             {showTenantCoLogo && tenantBranding?.logoUrl && (
               <>
-                <span className="text-xs font-semibold text-[var(--text-secondary)]" aria-hidden="true">×</span>
+                <span className="text-xs font-semibold text-[var(--text-secondary)] lg:text-slate-300/80" aria-hidden="true">×</span>
                 <img
                   src={tenantBranding.logoUrl}
                   alt={realmLabel}
@@ -220,10 +212,10 @@ export function Template({
               </>
             )}
             <div className="min-w-0">
-              <div className="truncate text-sm font-semibold leading-tight tracking-tight text-[var(--text-primary)]">
+              <div className="truncate text-sm font-semibold leading-tight tracking-tight text-[var(--text-primary)] lg:text-white">
                 {t.brandName}
               </div>
-              <div className="truncate text-xs text-[var(--text-secondary)]">{realmLabel}</div>
+              <div className="truncate text-xs text-[var(--text-secondary)] lg:text-slate-300/80">{realmLabel}</div>
             </div>
           </div>
 
@@ -252,24 +244,27 @@ export function Template({
           </div>
         </div>
 
-        <div className="auth-brand-content hidden lg:block max-w-[34ch] my-auto py-10">
-          <p className="m-0 mb-3 text-xs font-medium text-[var(--accent-primary)]">
+        <div className="auth-brand-content hidden lg:block max-w-[30ch] my-auto py-10">
+          <p className="m-0 mb-3 text-xs font-medium text-sky-300/95">
             {t.signingIntoUnit}: {realmLabel}
           </p>
-          <div className="mb-5 h-0.5 w-9 rounded-full bg-[var(--accent-primary)]/40" aria-hidden="true" />
-          <h2 className="m-0 text-[1.375rem] font-medium leading-[1.35] tracking-[-0.02em] text-[var(--text-primary)] [text-wrap:balance]">
+          <div
+            className="mb-5 h-0.5 w-10 rounded-full bg-gradient-to-r from-sky-400 to-blue-400/30"
+            aria-hidden="true"
+          />
+          <h2 className="m-0 text-[1.5rem] font-semibold leading-[1.32] tracking-[-0.025em] text-white [text-wrap:balance] drop-shadow-[0_2px_12px_rgba(4,11,27,0.55)]">
             {t.brandHeadline}
           </h2>
-          <p className="mt-3.5 mb-0 text-[0.84375rem] leading-relaxed text-[var(--text-secondary)]">
+          <p className="mt-3.5 mb-0 text-[0.875rem] leading-relaxed text-slate-200/85 drop-shadow-[0_1px_8px_rgba(4,11,27,0.55)]">
             {t.brandDescription}
           </p>
         </div>
 
-        <div className="auth-brand-content hidden lg:flex items-center justify-between gap-3 text-xs text-[var(--text-secondary)]">
-          <span>{t.footerNotice}</span>
+        <div className="auth-brand-content hidden lg:flex items-center justify-between gap-3 text-xs text-slate-300/80">
+          <span className="font-medium text-slate-200/90">{t.footerNotice}</span>
           <a
             href="/trust"
-            className="shrink-0 font-medium text-[var(--accent-primary)] no-underline hover:underline"
+            className="shrink-0 font-medium text-sky-300 no-underline hover:text-sky-200 hover:underline"
           >
             {lang === "vi" ? "Trạng thái & Bảo mật" : "Trust & Status"}
           </a>
